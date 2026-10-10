@@ -71,11 +71,30 @@ def beacons(p, floor):
     return out
 
 
+def folded_beacon(p):
+    """Stack the capture in 102.4 ms slices so weak beacons add up while noise averages out.
+
+    Returns (level over floor dB, phase ms): linear power in the best ~380 us window of the
+    folded profile vs the profile median. Works far below the per-frame detection threshold.
+    """
+    per = int(round(BEACON_PERIOD / DT))  # 32000 blocks
+    n = len(p) // per
+    if n < 3:
+        return None, None
+    prof = (10 ** (p[: n * per] / 10)).reshape(n, per).mean(axis=0)
+    w = int(380e-6 / DT)
+    sm = np.convolve(np.r_[prof, prof[:w]], np.ones(w) / w, mode="valid")[:per]  # circular
+    i = int(np.argmax(sm))
+    return round(float(10 * np.log10(sm[i] / np.median(prof))), 2), round(i * DT * 1e3, 2)
+
+
 def stats(p, floor):
     fr = frames(p, floor, 6, 3)
     b = beacons(p, floor)
     lv = [f[2] for f in b]
+    fold, phase = folded_beacon(p)
     return {
+        "folded_beacon_dB": fold,
         "beacons": len(b),
         "beacon_level_dB": round(float(np.median(lv)), 1) if lv else None,
         "beacon_spread_dB": round(float(np.percentile(lv, 75) - np.percentile(lv, 25)), 1) if lv else None,
@@ -134,14 +153,15 @@ def main():
 
     print(f"\n=== {args.label or 'measurement'} @ {args.freq:.0f} MHz  LNA {args.lna} VGA {args.vga} "
           f"amp {'on' if args.amp else 'off'} ===")
-    print(f"{'':9}{'BEACON lvl':>11}{'(n, IQR)':>12}{'frame lvl':>11}{'frames':>8}{'p99':>7}{'busy%':>7}")
+    print(f"{'':9}{'FOLDED':>8}{'BEACON lvl':>11}{'(n, IQR)':>12}{'frame lvl':>11}{'frames':>8}{'p99':>7}{'busy%':>7}")
     for k in ("idle", "traffic"):
         s = res[k]
         bl = f"{s['beacon_level_dB']:.1f}dB" if s["beacon_level_dB"] is not None else "none"
         if k == "traffic":  # long data frames get mistaken for beacons during a download
             bl = "-"
         fl = f"{s['frame_level_dB']:.1f}dB" if s["frame_level_dB"] is not None else "none"
-        print(f"{k:9}{bl:>11}{'(' + str(s['beacons']) + ', ' + str(s['beacon_spread_dB']) + ')':>12}"
+        fo = f"{s['folded_beacon_dB']:.2f}dB" if k == "idle" and s["folded_beacon_dB"] is not None else "-"
+        print(f"{k:9}{fo:>8}{bl:>11}{'(' + str(s['beacons']) + ', ' + str(s['beacon_spread_dB']) + ')':>12}"
               f"{fl:>11}{s['frames']:>8}{s['p99_over_floor_dB']:>6.1f}{s['busy_pct']:>7.2f}")
     print(f"floor {floor:.1f} dBFS, clipping {res['clip_pct']}%, laptop link {link_dbm} dBm, "
           f"download {mbit:.1f} Mbit/s")

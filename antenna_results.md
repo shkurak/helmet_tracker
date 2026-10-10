@@ -9,7 +9,7 @@ Date: 2026-10-10
 | Receiver | HackRF One (fw n_250816), fixed in place, antenna mounted directly on the SMA port (horizontal) |
 | Gain | LNA 40 dB, VGA 20 dB, amp off. No ADC clipping. |
 | Capture | 5745 MHz (ch149, primary 20 MHz of the 80 MHz channel), 20 MS/s, 2 s idle + 2 s with traffic |
-| Signal source | Galaxy S24 FE hotspot "connection", ch149, 80 MHz wide (centre 5775 MHz), ~30 cm away, standing on its long edge, broadside to the antenna |
+| Signal source | Galaxy S24 FE hotspot "connection", ch149, 80 MHz wide (centre 5775 MHz), ~20 cm away, standing on its long edge, broadside to the antenna |
 | Client | Laptop (wlp42s0), position fixed. Its link RSSI is logged as a check that the setup hasn't moved. |
 | Antenna | SMA "4G" strip dipole: 26 mm strip (9 mm × 1 mm narrow + 17 mm × 5 mm wide), cut from the tip of the wide section |
 
@@ -120,3 +120,26 @@ the uncut value (13.6 dB) was measured with the old metric, and the phone was mo
 - A purpose-built 5.8 GHz antenna (FPV SMA, or a dual-band 2.4/5 GHz one with an RP-SMA → SMA adapter) is the real fix.
   Measure it with the same script and setup for a direct comparison.
 - Run: `for i in 1 2 3; do python3 wifi_measure.py --label <name>_$i | tail -5; done` (stop the SDR++ source first).
+
+## External LNA test (WYDZ-LNA-10M-6GHz, 20 dB)
+
+Chain: trimmed 12 mm antenna → LNA (own power) → HackRF. Phone **~2 m** from the antenna (the trimming series was at ~20 cm).
+The antenna had also been rotated and re-mounted.
+
+| Condition (5745 MHz, LNA 40 / VGA 20) | Folded beacon | Beacon level | Traffic p99 | Floor |
+|---|---|---|---|---|
+| No LNA | 0.7–2.1 dB | not detectable (each beacon below the noise) | 9.1–9.3 dB | −25.4 dBFS |
+| LNA connected, **unpowered** | 1.4–2.5 dB | not detectable | 2.3–3.0 dB | −25.4 dBFS |
+| **LNA powered**, HackRF amp off | 15.8–17.2 dB | **16.0–17.8 dB** | 17.1–19.9 dB | −24.8 dBFS |
+| LNA powered + HackRF amp on | 10.6–18.7 dB | 12.6–15.0 dB | 10.8–16.3 dB | −21.0 / −27.3 dBFS |
+
+- The powered LNA takes the phone's beacons from below the noise to about 16–18 dB above it, an improvement of roughly 15–25 dB.
+  The HackRF's own noise at 5.8 GHz is high, so nearly all of the LNA's gain shows up as better signal-to-noise.
+- Unpowered, the LNA loses about 22 dB (ARTEM at 2.4 GHz: 31 → 9 dB).
+- 2.4 GHz with the powered LNA: ARTEM 31 → 42 dB, but with 2% clipping at LNA 24. Use a lower HackRF `-l` (about 16) at 2.4 GHz.
+- Repeat with the same setup (old antenna + LNA, phone at 2 m): beacons 15.2–15.8 dB, folded 15.2–15.5 dB,
+  consistent with the first LNA run within ~1 dB.
+- Compared with the trimming series (12.4 dB at ~20 cm, no LNA): 10× the distance should cost about 20 dB in free space,
+  yet the level is now ~3 dB *higher*, so the LNA is worth roughly +20–25 dB of signal-to-noise. This is approximate:
+  indoor reflections and the antenna re-mounting add uncertainty.
+- Turning on the HackRF amp as well makes things worse (more noise and false activity, lower beacon level). Keep it **off**.
