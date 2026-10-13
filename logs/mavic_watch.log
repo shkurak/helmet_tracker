@@ -1,0 +1,369 @@
+
+##### 13:25:33
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.9 dB  3 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5770.2    1.4   4.0   3.3   6.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5775.7    1.4   4.0   2.9   6.4      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5797.3    1.8   5.0   3.1   6.5      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5805
+
+##### 13:25:36
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  2 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  31.0   5.1   8.9      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+  5775.5    2.7   6.5   5.0   9.0      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+
+##### 13:25:38
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.9 dB  3 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5755.2    1.4   4.0   3.8   5.0      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5745
+  5790.2    1.4   3.0   4.9   6.6      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+  5827.7    3.6   5.0   3.4   9.1      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+
+##### 13:25:41
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.8 dB  4 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  21.0   4.4   9.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5770.0    1.8   4.0   3.2   7.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5796.6    1.4   4.0   3.6   6.4      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+  5835.7    1.4   5.0   3.0   6.3      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+
+##### 13:25:43
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  4 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  25.0   4.7   8.8      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+  5769.3    2.3   5.0   3.4   7.2      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5776.4    1.8   4.0   3.3   6.3      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5796.1    1.4   8.0   4.4   6.8      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+
+##### 13:25:46
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5775.9    2.7   5.5   3.8   7.2      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+
+##### 13:25:49
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.9 dB  7 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  30.0   4.9   8.9      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+  5730.2    2.3   4.0   4.8   6.3      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5720
+  5769.3    2.3   4.0   5.2   7.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5775.0    1.8   3.0   4.7   6.4      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5808.2    1.8   3.5   3.2   5.9      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5805
+  5832.5    1.4   4.0   2.0   6.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5825
+  5835.9    1.8   4.5   2.8   6.6      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+
+##### 13:25:51
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  3 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  22.0   4.5   7.9      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5775.2    1.4   6.0   2.8   6.7      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5779.1    1.8   4.0   4.5   6.9      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+
+##### 13:25:54
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.9 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5779.1    1.8   3.0   5.9   6.5      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+
+##### 13:25:56
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  4 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  19.0   4.4   7.7      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5743.0    1.4   5.0   4.5   6.6      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5745
+  5770.0    1.8   3.5   5.2   6.7      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5775.9    2.7   4.0   4.2   7.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+
+##### 13:25:59
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  5 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  19.0   4.4   8.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5737.0    1.4   2.0   4.8   5.6      -      -         -          -     -        Wi-Fi 20 MHz @ 5745
+  5766.1    1.4   2.0   4.3   5.2      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5769.3    2.3   4.0   3.6   6.2      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5774.8    1.4   4.0   3.9   6.1      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+
+##### 13:26:02
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  2 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5736.6    1.4   3.0   4.5   6.4      -      -         -          -     -        Wi-Fi 20 MHz @ 5745
+  5775.7    2.3   5.0   6.5   9.8      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+
+##### 13:26:04
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  2 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  18.0   4.3   8.3      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5775.7    2.3   5.0   3.8   6.9      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+
+##### 13:26:07
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  3 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  21.0   4.6   8.4      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5742.0    1.4   3.0   4.8   7.0      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5745
+  5769.8    3.2   4.0   4.8   7.8      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+
+##### 13:26:09
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.9 dB  4 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  22.0   4.8   9.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5731.1    2.3   1.0   5.9   5.8      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5720
+  5781.6    1.4   4.0   5.1   6.7      -      -         -          -     -        Wi-Fi 20 MHz @ 5785
+  5793.6    2.7   3.5   4.8   6.3      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+
+##### 13:26:12
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.9 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  20.0   4.4   7.9      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:26:14
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  0 sources ===
+
+##### 13:26:17
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  23.0   4.5   8.3      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:26:20
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  0 sources ===
+
+##### 13:26:22
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  0 sources ===
+
+##### 13:26:25
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  23.0   4.7   8.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:26:27
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  21.0   4.4   8.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:26:30
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  26.0   4.8   8.6      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+
+##### 13:26:33
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  21.0   4.5   8.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:26:35
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  23.0   4.7   8.4      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:26:38
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  0 sources ===
+
+##### 13:26:40
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  27.0   4.6   8.4      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+
+##### 13:26:43
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  25.0   4.8   8.2      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+
+##### 13:26:46
+
+##### 13:27:12
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  24.0   4.7   7.8      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:27:14
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  25.0   4.8   9.0      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+
+##### 13:27:17
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  18.0   4.4   8.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:27:19
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  0 sources ===
+
+##### 13:27:22
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  21.0   4.6   8.3      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:27:25
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  19.0   4.5   8.7      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:27:27
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  0 sources ===
+
+##### 13:27:30
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  0 sources ===
+
+##### 13:27:32
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  19.0   4.5   8.3      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:27:35
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  0 sources ===
+
+##### 13:27:38
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  29.0   4.9   8.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+
+##### 13:27:40
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  0 sources ===
+
+##### 13:27:43
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  0 sources ===
+
+##### 13:27:45
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  6 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5767.7    1.8   1.5   3.4   5.3      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5775.2    2.3   4.0   5.7   6.3      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5797.3    1.8   4.5   3.4   6.6      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5805
+  5802.0    1.4   1.0   4.6   5.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5805
+  5830.2    1.4   3.0   3.0   5.7      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+  5835.9    1.8   5.0   3.0   6.4      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+
+##### 13:27:48
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -60.9 dB  6 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5738.2    2.7   4.0   3.3   7.0      -      -         -          -     -        Wi-Fi 20 MHz @ 5745
+  5745.5    1.8   4.0   2.6   6.3      -      -         -          -     -        Wi-Fi 20 MHz @ 5745
+  5769.8    2.3   5.0   3.4   7.7      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5774.8    1.4   4.0   2.7   6.2      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5802.7    1.8   3.0   6.6   6.0      -      -         -          -     -        Wi-Fi 20 MHz @ 5805
+  5827.3    4.5   5.5   4.5   8.1      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+
+##### 13:27:50
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  3 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  21.0   4.8   9.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5747.7    5.5   5.0   3.0   7.8    2.0     76       384 59.99(0.64)   0.0        Wi-Fi AP (102.4 ms beacons)
+  5776.1    1.4   7.0   2.8   7.4      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+
+##### 13:27:56
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  7 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  24.0   4.6   8.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5738.0    2.3   4.0   5.9   6.6      -      -         -          -     -        Wi-Fi 20 MHz @ 5745
+  5769.8    1.4   4.0   2.7   6.6      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5774.8    1.4   7.0   3.5   6.7      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5795.0    6.4   3.0   5.8   7.5    0.4     71        51 0.58(0.05)   0.0   NEW  Wi-Fi 40 MHz @ 5795
+  5829.3    3.2   3.0   6.2   7.6      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+  5834.5    1.8   6.0   4.8   7.5      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+
+##### 13:28:01
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  5 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5748.9    1.4   2.0   5.0   6.0      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5745
+  5766.1    1.4   5.0   5.1   6.3      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5765
+  5769.1    2.7   3.5   5.4   6.5      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5778.0    2.3   6.0   5.8   6.9      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+  5833.9    5.9   5.0   7.7  17.7    1.6     43       499 59.99(0.89)   0.0        Wi-Fi 20 MHz @ 5825
+
+##### 13:28:07
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  9 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  20.0   4.6   8.6      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+  5742.5    5.9   5.0   3.4   6.9    0.0      0         -          -   0.0   NEW  Wi-Fi 20 MHz @ 5745
+  5752.0    4.1   7.0   3.6   8.8      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5745
+  5769.3    2.3   4.0   5.1   6.9      -      -         -          -     -        Wi-Fi 20 MHz @ 5765
+  5781.6    4.1   4.0   5.6   7.2      -      -         -          -     -        Wi-Fi 20 MHz @ 5785
+  5791.8    2.7   2.5   5.2   6.3      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5785
+  5803.4    2.3   3.0   5.5   6.1      -      -         -          -     -        Wi-Fi 20 MHz @ 5805
+  5809.5    5.5   8.0   7.7   9.4    0.1     30        38 0.59(0.11)   0.0   NEW  Wi-Fi 20 MHz @ 5805
+  5835.7    2.3   4.0   4.3   7.6      -      -         -          -     -   NEW  Wi-Fi 20 MHz @ 5825
+
+##### 13:28:15
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  22.0   4.5   8.7      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:28:17
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  20.0   4.3   7.8      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:28:20
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  0 sources ===
+
+##### 13:28:22
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.2 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  23.0   4.8   8.3      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:28:25
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.1 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  26.0   4.6   8.7      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+
+##### 13:28:28
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  27.0   4.7   8.6      -      -         -          -     -        Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)
+
+##### 13:28:30
+
+=== 5700-5900 MHz  LNA 40 VGA 20  100 sweeps  floor -61.0 dB  1 sources ===
+  centre  width  occ%  mean  peak  duty% bursts  burst us  period ms clip%  base  type
+  5713.4    1.4  20.0   4.7   8.2      -      -         -          -     -        Wi-Fi 20 MHz @ 5720
+
+##### 13:28:33

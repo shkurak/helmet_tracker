@@ -2,6 +2,17 @@
 
 Date: 2026-10-10
 
+## Summary
+
+- The HackRF receives 5.8 GHz Wi-Fi with this antenna: the hotspot's beacons arrive 11–12 dB above the noise floor at ~20 cm,
+  and traffic shows up clearly when it is generated.
+- The strip is trimmed to its **final length of 12 mm** (9 mm narrow + 3 mm wide): beacon level 12.4 dB, +1.0 dB over 20.5 mm
+  and +2 dB over the worst length (18 mm). The uncut antenna was only measured with the old metric, so it can't be compared.
+- A powered external LNA (WYDZ-LNA-10M-6GHz, 20 dB) adds roughly +20–25 dB of signal-to-noise at 5.8 GHz. Keep the HackRF amp **off**.
+- Next: a purpose-built 5.8 GHz antenna (FPV SMA, or a dual-band 2.4/5 GHz one with an RP-SMA → SMA adapter) is the real fix.
+  Measure it with the same script and setup:
+  `for i in 1 2 3; do python3 wifi_measure.py --label <name>_$i | tail -5; done` (stop the SDR++ source first).
+
 ## Setup
 
 | Item | Value |
@@ -68,15 +79,7 @@ The idle frame level was roughly the beacon level when beacons made up most of t
 
 Raw data: `antenna_log.jsonl` (one JSON row per run).
 
-## Conclusions
-
-- The HackRF with this antenna does receive the 5.8 GHz Wi-Fi: beacons arrive about 11 dB above the noise floor,
-  and traffic clearly shows up when it's generated.
-- Trimming hasn't helped. −5 mm → −6 mm was a clean comparison and lost ~0.7–0.9 dB on both sources (phone and laptop).
-  The uncut → −5 mm drop (~1.6 dB) is mixed up with the phone being moved.
-- The reference for further cuts is now **beacon level 11.2 dB** at a laptop link of about −57 dBm.
-
-## Length analysis (strip now 20.5 mm = 9 mm narrow + 11.5 mm wide)
+## Length analysis (before the trimming series, at 20.5 mm = 9 mm narrow + 11.5 mm wide)
 
 - "4G" on an antenna usually means LTE (≈700–2700 MHz), not 4 GHz. A 26 mm wide strip is about λ/4 at ~2.6 GHz (LTE band 7),
   which fits that reading.
@@ -111,15 +114,6 @@ consistent with approaching the λ/4 resonance. 12.5 mm is the same as 13 mm wit
 
 Final result: +1.0 dB over 20.5 mm and +2 dB over the 18 mm minimum. Whether it beats the *uncut* antenna isn't known:
 the uncut value (13.6 dB) was measured with the old metric, and the phone was moved afterwards, so it isn't comparable.
-
-## Next steps
-
-- If the antenna isn't needed for LTE/2.4 GHz any more: cut in 2 mm steps down to ~14 mm total strip, then 1 mm steps
-  to ~11 mm, measuring after each step. Expect the level to get worse before it gets better. Keep the length that gives the best beacon level.
-- If you want to keep it as a 2.4 GHz/LTE antenna: stop now.
-- A purpose-built 5.8 GHz antenna (FPV SMA, or a dual-band 2.4/5 GHz one with an RP-SMA → SMA adapter) is the real fix.
-  Measure it with the same script and setup for a direct comparison.
-- Run: `for i in 1 2 3; do python3 wifi_measure.py --label <name>_$i | tail -5; done` (stop the SDR++ source first).
 
 ## External LNA test (WYDZ-LNA-10M-6GHz, 20 dB)
 

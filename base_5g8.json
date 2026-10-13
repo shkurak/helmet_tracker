@@ -1,0 +1,134 @@
+{
+ "time": "2026-10-13T13:25:13",
+ "label": "baseline_5g8_drone_off",
+ "bands": {
+  "5g8": {
+   "lna": 40,
+   "vga": 20,
+   "sweeps": 100,
+   "floor_dB": -60.9,
+   "sources": [
+    {
+     "lo_MHz": 5712.7,
+     "hi_MHz": 5714.1,
+     "centre_MHz": 5713.4,
+     "width_MHz": 1.4,
+     "occupancy_pct": 25.0,
+     "mean_dB": 4.7,
+     "peak_dB": 8.9,
+     "type": "Wi-Fi 20 MHz @ 5720; narrow constant line (likely HackRF spur)"
+    },
+    {
+     "lo_MHz": 5769.5,
+     "hi_MHz": 5770.9,
+     "centre_MHz": 5770.2,
+     "width_MHz": 1.4,
+     "occupancy_pct": 6.0,
+     "mean_dB": 4.8,
+     "peak_dB": 6.8,
+     "type": "Wi-Fi 20 MHz @ 5765"
+    },
+    {
+     "lo_MHz": 5780.9,
+     "hi_MHz": 5782.3,
+     "centre_MHz": 5781.6,
+     "width_MHz": 1.4,
+     "occupancy_pct": 4.0,
+     "mean_dB": 5.3,
+     "peak_dB": 6.9,
+     "type": "Wi-Fi 20 MHz @ 5785"
+    },
+    {
+     "lo_MHz": 5768.6,
+     "hi_MHz": 5770.5,
+     "centre_MHz": 5769.5,
+     "width_MHz": 1.8,
+     "occupancy_pct": 4.5,
+     "mean_dB": 3.0,
+     "peak_dB": 6.1,
+     "type": "Wi-Fi 20 MHz @ 5765"
+    },
+    {
+     "lo_MHz": 5800.9,
+     "hi_MHz": 5804.1,
+     "centre_MHz": 5802.5,
+     "width_MHz": 3.2,
+     "occupancy_pct": 5.0,
+     "mean_dB": 3.5,
+     "peak_dB": 7.3,
+     "type": "Wi-Fi 20 MHz @ 5805"
+    },
+    {
+     "lo_MHz": 5712.7,
+     "hi_MHz": 5714.1,
+     "centre_MHz": 5713.4,
+     "width_MHz": 1.4,
+     "occupancy_pct": 24.0,
+     "mean_dB": 4.5,
+     "peak_dB": 8.4,
+     "type": "Wi-Fi 20 MHz @ 5720"
+    },
+    {
+     "lo_MHz": 5745.5,
+     "hi_MHz": 5746.8,
+     "centre_MHz": 5746.1,
+     "width_MHz": 1.4,
+     "occupancy_pct": 6.0,
+     "mean_dB": 5.1,
+     "peak_dB": 6.6,
+     "type": "Wi-Fi 20 MHz @ 5745"
+    },
+    {
+     "lo_MHz": 5769.5,
+     "hi_MHz": 5770.9,
+     "centre_MHz": 5770.2,
+     "width_MHz": 1.4,
+     "occupancy_pct": 6.0,
+     "mean_dB": 5.2,
+     "peak_dB": 7.5,
+     "type": "Wi-Fi 20 MHz @ 5765"
+    },
+    {
+     "lo_MHz": 5840.9,
+     "hi_MHz": 5842.3,
+     "centre_MHz": 5841.6,
+     "width_MHz": 1.4,
+     "occupancy_pct": 5.0,
+     "mean_dB": 2.6,
+     "peak_dB": 6.6,
+     "type": "Wi-Fi 20 MHz @ 5845"
+    },
+    {
+     "lo_MHz": 5735.0,
+     "hi_MHz": 5738.2,
+     "centre_MHz": 5736.6,
+     "width_MHz": 3.2,
+     "occupancy_pct": 3.0,
+     "mean_dB": 3.9,
+     "peak_dB": 6.4,
+     "type": "Wi-Fi 20 MHz @ 5745"
+    },
+    {
+     "lo_MHz": 5775.5,
+     "hi_MHz": 5777.3,
+     "centre_MHz": 5776.4,
+     "width_MHz": 1.8,
+     "occupancy_pct": 4.0,
+     "mean_dB": 3.3,
+     "peak_dB": 6.2,
+     "type": "Wi-Fi 20 MHz @ 5765"
+    },
+    {
+     "lo_MHz": 5831.8,
+     "hi_MHz": 5833.2,
+     "centre_MHz": 5832.5,
+     "width_MHz": 1.4,
+     "occupancy_pct": 5.0,
+     "mean_dB": 2.7,
+     "peak_dB": 6.6,
+     "type": "Wi-Fi 20 MHz @ 5825"
+    }
+   ]
+  }
+ }
+}

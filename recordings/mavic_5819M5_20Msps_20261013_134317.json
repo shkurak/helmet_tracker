@@ -1,0 +1,6 @@
+{"file": "mavic_5819M5_20Msps_20261013_134317.cs8", "format": "interleaved int8 I/Q (cs8)", "centre_Hz": 5819500000, "sample_rate_Hz": 20000000,
+ "baseband_filter_Hz": 20000000, "duration_s": 5.0, "hackrf": {"lna_if_dB": 40, "vga_dB": 20, "amp": false},
+ "chain": "patch antenna -> 5.8 GHz filter -> WYDZ LNA 20 dB -> HackRF One",
+ "target": "DJI Mavic 3 (O3+, region Ukraine) video downlink, live view, drone a few m away",
+ "measured": {"block_MHz": [5810.5, 5828.5], "duty_pct": 40.2, "frame_period_ms": 10, "level_dB_over_floor_100ms": "8.4-9.7", "clip_pct": 0.0},
+ "recorded": "2026-10-13 13:43:17"}

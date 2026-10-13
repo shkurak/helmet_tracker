@@ -28,9 +28,9 @@ import sys
 
 import numpy as np
 
-BANDS = {"2g4": (2400, 2500), "5g": (5150, 5900)}
+BANDS = {"2g4": (2400, 2500), "5g": (5150, 5900), "5g8": (5700, 5900)}  # 5g8: behind a 5.8 GHz filter
 # Default HackRF gains with the external 20 dB LNA in front (2.4 GHz clips above -l ~24)
-GAIN = {"2g4": (16, 20), "5g": (40, 20)}
+GAIN = {"2g4": (16, 20), "5g": (40, 20), "5g8": (40, 20)}
 RATE = 20e6
 
 # Wi-Fi channel centres (20/40/80 MHz) to tell standard Wi-Fi from non-standard channels

@@ -1,0 +1,111 @@
+{"time": "13:30:35", "regions": [{"lo": 5737.0, "hi": 5755.2, "centre": 5746.1, "width": 18.7, "rise_dB": 8.6}, {"lo": 5757.0, "hi": 5764.3, "centre": 5760.7, "width": 7.7, "rise_dB": 4.5}, {"lo": 5765.2, "hi": 5773.4, "centre": 5769.3, "width": 8.6, "rise_dB": 5.0}, {"lo": 5776.6, "hi": 5785.2, "centre": 5780.9, "width": 9.1, "rise_dB": 4.8}, {"lo": 5810.2, "hi": 5828.9, "centre": 5819.5, "width": 19.1, "rise_dB": 6.7}]}
+{"time": "13:30:38", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 6.9}]}
+{"time": "13:30:42", "regions": [{"lo": 5808.9, "hi": 5828.9, "centre": 5818.9, "width": 20.5, "rise_dB": 4.1}]}
+{"time": "13:30:46", "regions": [{"lo": 5810.7, "hi": 5820.2, "centre": 5815.5, "width": 10.0, "rise_dB": 3.2}]}
+{"time": "13:30:50", "regions": []}
+{"time": "13:30:53", "regions": [{"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 3.5}]}
+{"time": "13:30:57", "regions": [{"lo": 5809.3, "hi": 5828.9, "centre": 5819.1, "width": 20.0, "rise_dB": 4.9}]}
+{"time": "13:31:01", "regions": [{"lo": 5810.2, "hi": 5830.2, "centre": 5820.2, "width": 20.5, "rise_dB": 4.9}]}
+{"time": "13:31:05", "regions": [{"lo": 5735.7, "hi": 5745.2, "centre": 5740.5, "width": 10.0, "rise_dB": 12.7}, {"lo": 5810.7, "hi": 5820.7, "centre": 5815.7, "width": 10.5, "rise_dB": 4.3}]}
+{"time": "13:31:09", "regions": [{"lo": 5740.2, "hi": 5755.2, "centre": 5747.7, "width": 15.5, "rise_dB": 18.8}, {"lo": 5810.7, "hi": 5823.9, "centre": 5817.3, "width": 13.6, "rise_dB": 4.2}]}
+{"time": "13:31:12", "regions": [{"lo": 5736.1, "hi": 5745.2, "centre": 5740.7, "width": 9.6, "rise_dB": 15.0}, {"lo": 5810.7, "hi": 5828.4, "centre": 5819.5, "width": 18.2, "rise_dB": 4.1}]}
+{"time": "13:31:16", "regions": [{"lo": 5811.1, "hi": 5819.3, "centre": 5815.2, "width": 8.6, "rise_dB": 3.6}]}
+{"time": "13:31:20", "regions": [{"lo": 5810.2, "hi": 5820.2, "centre": 5815.2, "width": 10.5, "rise_dB": 6.1}]}
+{"time": "13:31:24", "regions": [{"lo": 5735.7, "hi": 5741.6, "centre": 5738.6, "width": 6.4, "rise_dB": 7.0}, {"lo": 5765.7, "hi": 5773.0, "centre": 5769.3, "width": 7.7, "rise_dB": 4.2}, {"lo": 5810.7, "hi": 5820.2, "centre": 5815.5, "width": 10.0, "rise_dB": 3.7}]}
+{"time": "13:32:08", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 5.7}]}
+{"time": "13:32:12", "regions": [{"lo": 5810.7, "hi": 5828.4, "centre": 5819.5, "width": 18.2, "rise_dB": 5.1}]}
+{"time": "13:32:15", "regions": [{"lo": 5735.7, "hi": 5745.2, "centre": 5740.5, "width": 10.0, "rise_dB": 16.1}, {"lo": 5810.2, "hi": 5828.9, "centre": 5819.5, "width": 19.1, "rise_dB": 5.1}]}
+{"time": "13:32:19", "regions": [{"lo": 5810.7, "hi": 5830.2, "centre": 5820.5, "width": 20.0, "rise_dB": 4.7}]}
+{"time": "13:32:23", "regions": [{"lo": 5806.1, "hi": 5828.4, "centre": 5817.3, "width": 22.7, "rise_dB": 5.2}]}
+{"time": "13:32:27", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 4.7}]}
+{"time": "13:32:31", "regions": [{"lo": 5785.2, "hi": 5791.1, "centre": 5788.2, "width": 6.4, "rise_dB": 9.3}, {"lo": 5792.0, "hi": 5800.2, "centre": 5796.1, "width": 8.6, "rise_dB": 7.7}, {"lo": 5811.1, "hi": 5828.4, "centre": 5819.8, "width": 17.7, "rise_dB": 4.0}]}
+{"time": "13:32:34", "regions": [{"lo": 5772.0, "hi": 5780.2, "centre": 5776.1, "width": 8.6, "rise_dB": 5.5}, {"lo": 5810.7, "hi": 5830.2, "centre": 5820.5, "width": 20.0, "rise_dB": 4.1}]}
+{"time": "13:32:38", "regions": [{"lo": 5740.2, "hi": 5754.8, "centre": 5747.5, "width": 15.0, "rise_dB": 11.6}, {"lo": 5809.3, "hi": 5830.2, "centre": 5819.8, "width": 21.4, "rise_dB": 4.5}]}
+{"time": "13:32:42", "regions": [{"lo": 5810.7, "hi": 5829.3, "centre": 5820.0, "width": 19.1, "rise_dB": 4.8}]}
+{"time": "13:32:46", "regions": [{"lo": 5741.6, "hi": 5752.0, "centre": 5746.8, "width": 10.9, "rise_dB": 9.0}, {"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 4.3}]}
+{"time": "13:32:49", "regions": [{"lo": 5810.7, "hi": 5823.4, "centre": 5817.0, "width": 13.2, "rise_dB": 3.4}]}
+{"time": "13:32:53", "regions": [{"lo": 5739.3, "hi": 5745.2, "centre": 5742.3, "width": 6.4, "rise_dB": 8.2}, {"lo": 5810.7, "hi": 5830.7, "centre": 5820.7, "width": 20.5, "rise_dB": 5.3}]}
+{"time": "13:32:57", "regions": [{"lo": 5735.7, "hi": 5745.2, "centre": 5740.5, "width": 10.0, "rise_dB": 17.9}, {"lo": 5810.7, "hi": 5828.4, "centre": 5819.5, "width": 18.2, "rise_dB": 4.9}]}
+{"time": "13:33:01", "regions": [{"lo": 5735.7, "hi": 5743.4, "centre": 5739.5, "width": 8.2, "rise_dB": 8.4}, {"lo": 5810.7, "hi": 5823.4, "centre": 5817.0, "width": 13.2, "rise_dB": 4.4}]}
+{"time": "13:33:05", "regions": [{"lo": 5736.1, "hi": 5755.2, "centre": 5745.7, "width": 19.6, "rise_dB": 15.9}, {"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 4.2}]}
+{"time": "13:33:08", "regions": [{"lo": 5810.7, "hi": 5825.2, "centre": 5818.0, "width": 15.0, "rise_dB": 4.8}]}
+{"time": "13:33:12", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 6.7}]}
+{"time": "13:33:16", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 7.1}]}
+{"time": "13:33:20", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 5.9}]}
+{"time": "13:33:23", "regions": [{"lo": 5735.2, "hi": 5745.2, "centre": 5740.2, "width": 10.5, "rise_dB": 19.0}, {"lo": 5810.2, "hi": 5828.4, "centre": 5819.3, "width": 18.7, "rise_dB": 5.0}]}
+{"time": "13:33:27", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 4.9}]}
+{"time": "13:33:31", "regions": [{"lo": 5742.0, "hi": 5749.8, "centre": 5745.9, "width": 8.2, "rise_dB": 7.5}, {"lo": 5810.7, "hi": 5828.4, "centre": 5819.5, "width": 18.2, "rise_dB": 5.1}]}
+{"time": "13:33:35", "regions": [{"lo": 5810.2, "hi": 5828.9, "centre": 5819.5, "width": 19.1, "rise_dB": 4.8}]}
+{"time": "13:33:38", "regions": [{"lo": 5804.8, "hi": 5829.8, "centre": 5817.3, "width": 25.5, "rise_dB": 6.4}]}
+{"time": "13:33:42", "regions": [{"lo": 5810.2, "hi": 5828.9, "centre": 5819.5, "width": 19.1, "rise_dB": 7.0}]}
+{"time": "13:33:46", "regions": [{"lo": 5808.4, "hi": 5829.3, "centre": 5818.9, "width": 21.4, "rise_dB": 5.0}]}
+{"time": "13:33:50", "regions": [{"lo": 5737.5, "hi": 5752.5, "centre": 5745.0, "width": 15.5, "rise_dB": 5.5}, {"lo": 5755.7, "hi": 5762.0, "centre": 5758.9, "width": 6.8, "rise_dB": 6.6}, {"lo": 5810.7, "hi": 5828.4, "centre": 5819.5, "width": 18.2, "rise_dB": 4.6}]}
+{"time": "13:33:54", "regions": [{"lo": 5735.2, "hi": 5754.8, "centre": 5745.0, "width": 20.0, "rise_dB": 12.0}, {"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 4.7}]}
+{"time": "13:33:57", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 4.5}]}
+{"time": "13:34:01", "regions": [{"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 4.9}]}
+{"time": "13:49:43", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 7.4}]}
+{"time": "13:49:47", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 7.5}]}
+{"time": "13:49:51", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 5.8}]}
+{"time": "13:49:54", "regions": [{"lo": 5810.7, "hi": 5829.3, "centre": 5820.0, "width": 19.1, "rise_dB": 9.8}]}
+{"time": "13:49:58", "regions": [{"lo": 5738.9, "hi": 5745.2, "centre": 5742.0, "width": 6.8, "rise_dB": 13.2}, {"lo": 5746.1, "hi": 5753.9, "centre": 5750.0, "width": 8.2, "rise_dB": 10.0}, {"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 9.0}]}
+{"time": "13:50:02", "regions": [{"lo": 5757.5, "hi": 5765.2, "centre": 5761.4, "width": 8.2, "rise_dB": 5.9}, {"lo": 5807.5, "hi": 5830.7, "centre": 5819.1, "width": 23.7, "rise_dB": 5.6}]}
+{"time": "13:50:06", "regions": [{"lo": 5736.6, "hi": 5758.9, "centre": 5747.7, "width": 22.7, "rise_dB": 11.3}, {"lo": 5799.3, "hi": 5806.6, "centre": 5803.0, "width": 7.7, "rise_dB": 5.4}, {"lo": 5808.4, "hi": 5829.3, "centre": 5818.9, "width": 21.4, "rise_dB": 8.3}]}
+{"time": "13:50:10", "regions": [{"lo": 5736.1, "hi": 5753.4, "centre": 5744.8, "width": 17.7, "rise_dB": 10.0}, {"lo": 5757.0, "hi": 5764.3, "centre": 5760.7, "width": 7.7, "rise_dB": 5.6}, {"lo": 5765.7, "hi": 5772.0, "centre": 5768.9, "width": 6.8, "rise_dB": 4.1}, {"lo": 5777.5, "hi": 5787.0, "centre": 5782.3, "width": 10.0, "rise_dB": 5.1}, {"lo": 5810.7, "hi": 5830.2, "centre": 5820.5, "width": 20.0, "rise_dB": 7.8}]}
+{"time": "13:50:13", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 7.5}]}
+{"time": "13:50:17", "regions": [{"lo": 5740.2, "hi": 5754.8, "centre": 5747.5, "width": 15.0, "rise_dB": 7.1}, {"lo": 5778.9, "hi": 5785.2, "centre": 5782.0, "width": 6.8, "rise_dB": 3.5}, {"lo": 5810.7, "hi": 5830.2, "centre": 5820.5, "width": 20.0, "rise_dB": 6.6}]}
+{"time": "13:50:21", "regions": [{"lo": 5810.7, "hi": 5829.3, "centre": 5820.0, "width": 19.1, "rise_dB": 8.7}]}
+{"time": "13:50:25", "regions": [{"lo": 5737.0, "hi": 5746.6, "centre": 5741.8, "width": 10.0, "rise_dB": 5.2}, {"lo": 5807.0, "hi": 5828.9, "centre": 5818.0, "width": 22.3, "rise_dB": 7.2}]}
+{"time": "13:50:28", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 7.1}]}
+{"time": "13:50:32", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 5.6}]}
+{"time": "13:50:36", "regions": [{"lo": 5737.0, "hi": 5745.2, "centre": 5741.1, "width": 8.6, "rise_dB": 7.5}, {"lo": 5746.1, "hi": 5753.4, "centre": 5749.8, "width": 7.7, "rise_dB": 5.6}, {"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 9.0}]}
+{"time": "13:50:40", "regions": [{"lo": 5808.0, "hi": 5828.9, "centre": 5818.4, "width": 21.4, "rise_dB": 8.5}]}
+{"time": "13:50:44", "regions": [{"lo": 5745.2, "hi": 5753.0, "centre": 5749.1, "width": 8.2, "rise_dB": 6.7}, {"lo": 5809.3, "hi": 5829.3, "centre": 5819.3, "width": 20.5, "rise_dB": 8.5}]}
+{"time": "13:50:47", "regions": [{"lo": 5810.7, "hi": 5829.3, "centre": 5820.0, "width": 19.1, "rise_dB": 8.7}]}
+{"time": "13:50:51", "regions": [{"lo": 5800.2, "hi": 5806.6, "centre": 5803.4, "width": 6.8, "rise_dB": 4.7}, {"lo": 5808.4, "hi": 5829.8, "centre": 5819.1, "width": 21.8, "rise_dB": 6.9}]}
+{"time": "13:50:55", "regions": [{"lo": 5811.1, "hi": 5830.2, "centre": 5820.7, "width": 19.6, "rise_dB": 3.4}]}
+{"time": "13:50:59", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 5.5}]}
+{"time": "13:51:02", "regions": [{"lo": 5805.7, "hi": 5828.9, "centre": 5817.3, "width": 23.7, "rise_dB": 6.1}]}
+{"time": "13:51:06", "regions": [{"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 5.0}]}
+{"time": "13:51:10", "regions": [{"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 6.1}]}
+{"time": "13:51:14", "regions": [{"lo": 5740.2, "hi": 5752.0, "centre": 5746.1, "width": 12.3, "rise_dB": 11.5}, {"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 5.9}]}
+{"time": "13:51:18", "regions": [{"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 5.6}]}
+{"time": "13:51:21", "regions": [{"lo": 5810.2, "hi": 5828.9, "centre": 5819.5, "width": 19.1, "rise_dB": 6.2}]}
+{"time": "13:51:25", "regions": [{"lo": 5809.3, "hi": 5829.3, "centre": 5819.3, "width": 20.5, "rise_dB": 6.4}]}
+{"time": "13:51:29", "regions": [{"lo": 5811.1, "hi": 5830.2, "centre": 5820.7, "width": 19.6, "rise_dB": 5.2}]}
+{"time": "13:51:33", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 5.4}]}
+{"time": "13:51:36", "regions": [{"lo": 5808.9, "hi": 5829.3, "centre": 5819.1, "width": 20.9, "rise_dB": 5.6}]}
+{"time": "13:51:40", "regions": [{"lo": 5811.1, "hi": 5829.3, "centre": 5820.2, "width": 18.7, "rise_dB": 6.9}]}
+{"time": "13:51:44", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 6.1}]}
+{"time": "13:51:48", "regions": [{"lo": 5743.0, "hi": 5753.0, "centre": 5748.0, "width": 10.5, "rise_dB": 8.3}, {"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 7.4}]}
+{"time": "13:51:52", "regions": [{"lo": 5740.2, "hi": 5754.3, "centre": 5747.3, "width": 14.6, "rise_dB": 10.9}, {"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 6.6}]}
+{"time": "13:51:55", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 6.1}]}
+{"time": "13:51:59", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 7.2}]}
+{"time": "13:52:03", "regions": [{"lo": 5811.1, "hi": 5829.3, "centre": 5820.2, "width": 18.7, "rise_dB": 6.7}]}
+{"time": "13:52:07", "regions": [{"lo": 5808.4, "hi": 5828.9, "centre": 5818.6, "width": 20.9, "rise_dB": 6.7}]}
+{"time": "13:52:10", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 5.5}]}
+{"time": "13:52:14", "regions": [{"lo": 5811.1, "hi": 5829.8, "centre": 5820.5, "width": 19.1, "rise_dB": 5.2}]}
+{"time": "13:52:18", "regions": [{"lo": 5808.4, "hi": 5828.9, "centre": 5818.6, "width": 20.9, "rise_dB": 5.4}]}
+{"time": "13:52:22", "regions": [{"lo": 5811.1, "hi": 5829.3, "centre": 5820.2, "width": 18.7, "rise_dB": 4.5}]}
+{"time": "13:52:26", "regions": [{"lo": 5811.1, "hi": 5829.8, "centre": 5820.5, "width": 19.1, "rise_dB": 4.7}]}
+{"time": "13:52:29", "regions": [{"lo": 5810.2, "hi": 5829.3, "centre": 5819.8, "width": 19.6, "rise_dB": 5.0}]}
+{"time": "13:52:33", "regions": [{"lo": 5810.7, "hi": 5830.7, "centre": 5820.7, "width": 20.5, "rise_dB": 5.2}]}
+{"time": "13:52:37", "regions": [{"lo": 5810.7, "hi": 5830.2, "centre": 5820.5, "width": 20.0, "rise_dB": 7.5}]}
+{"time": "13:52:41", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 7.5}]}
+{"time": "13:52:44", "regions": [{"lo": 5810.2, "hi": 5828.9, "centre": 5819.5, "width": 19.1, "rise_dB": 7.0}]}
+{"time": "13:52:48", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 6.3}]}
+{"time": "13:52:52", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 6.5}]}
+{"time": "13:52:56", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 4.3}]}
+{"time": "13:53:00", "regions": [{"lo": 5811.1, "hi": 5823.4, "centre": 5817.3, "width": 12.7, "rise_dB": 3.2}]}
+{"time": "13:53:03", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 6.2}]}
+{"time": "13:53:07", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 7.0}]}
+{"time": "13:53:11", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 6.2}]}
+{"time": "13:53:15", "regions": [{"lo": 5748.4, "hi": 5754.3, "centre": 5751.4, "width": 6.4, "rise_dB": 9.4}, {"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 8.0}]}
+{"time": "13:53:18", "regions": [{"lo": 5735.7, "hi": 5742.0, "centre": 5738.9, "width": 6.8, "rise_dB": 9.1}, {"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 5.8}]}
+{"time": "13:53:22", "regions": [{"lo": 5810.7, "hi": 5828.9, "centre": 5819.8, "width": 18.7, "rise_dB": 7.0}]}
+{"time": "13:53:26", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 7.6}]}
+{"time": "13:53:30", "regions": [{"lo": 5810.7, "hi": 5830.7, "centre": 5820.7, "width": 20.5, "rise_dB": 7.1}]}
+{"time": "13:53:34", "regions": [{"lo": 5810.7, "hi": 5829.8, "centre": 5820.2, "width": 19.6, "rise_dB": 7.6}]}
+{"time": "13:53:37", "regions": [{"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 6.5}]}
+{"time": "13:53:41", "regions": [{"lo": 5811.1, "hi": 5828.9, "centre": 5820.0, "width": 18.2, "rise_dB": 3.8}]}
+{"time": "13:53:45", "regions": [{"lo": 5815.2, "hi": 5828.9, "centre": 5822.0, "width": 14.1, "rise_dB": 3.9}]}
+{"time": "13:53:49", "regions": [{"lo": 5811.1, "hi": 5830.2, "centre": 5820.7, "width": 19.6, "rise_dB": 4.7}]}
