@@ -1,6 +1,6 @@
 # PlutoSky R2: antenna comparison and receive-chain calibration
 
-Date: 2026-10-14, about 16:00–23:20, and 2026-10-15 morning (reboot test). Indoors, on a table, no LNA. Follows PLUTOSKY_BENCH_FINDINGS.md.
+Date: 2026-10-14, about 16:00–23:20, and 2026-10-15 09:35–12:10 (reboot test, fast sweep, parts and chain correction). Indoors, on a table, no LNA. Follows PLUTOSKY_BENCH_FINDINGS.md.
 
 ## Summary
 
@@ -20,6 +20,15 @@ Date: 2026-10-14, about 16:00–23:20, and 2026-10-15 morning (reboot test). Ind
   The four layouts add up to within 0.11 dB / 0.7°.
 - **The HackRF leaks too.** With 2× 20 dB attenuators in front of the splitter, its own radiation was only 10–15 dB below the
   cabled tone and shifted RX2−RX1 by up to 1.4 dB / 7°. With no attenuators (level set with `--txgain`) it is negligible.
+- **2026-10-15, parts and the field chains (section 3, steps 1–4 and final chains):**
+  - Sweeps now take ~25 s.
+  - The filters lose 3–4 dB at the Mavic frequency and the pair differs by up to 2.4 dB / 30°. They are left out for now.
+  - Each limiter has its own dip near 5630 MHz and one strongly reflecting end. Screwed onto the Pluto through a
+    barrel with the dot towards the cable, both read about +1.3 dB at 5820 against a bare cable. That is possible only
+    because the Pluto inputs are poorly matched (|Γ| ≳ 0.5). Limiters A and B match within 0.5 dB / 4°.
+  - **Chain correction for `cable → limiter → barrel → RX`, both paths: K = RX2/RX1 = −0.86 dB, +169.9° at
+    5810–5830, flat within ~4° over 5500–6000, in `cal/chain_cal_20261015.json`** (~0.2 dB / 1.5°).
+  - Two loose joints spoiled the first swap pair. Use the solved splitter as the acceptance test.
 
 ## 1. Over-the-air antenna comparison (HackRF source)
 
@@ -182,6 +191,249 @@ retunes the Pluto at every frequency.
   That's why only the ratio between the channels is used.
 - Not covered: wide temperature swings (outdoors, sun) and different RX gains.
 
+### Fast sweep (2026-10-15, 09:45–10:40, valid)
+
+`chain_compare.py` used to take ~10 min for 51 points. Most of that was overhead: six 105 ms captures per point at
+~1 s each over USB, and restarting `hackrf_transfer` (2–5 s). Changes:
+- The HackRF is driven through libhackrf (`hackrf_cw.py`, ctypes). It keeps streaming and only retunes, which takes
+  milliseconds. Amp and bias tee are forced off.
+- The HackRF LO sits 250 kHz below the tone, which is streamed as a complex tone at +250 kHz. With a plain DC
+  stream, the HackRF's LO leak sat on the tone frequency: for ~0.3 s after start it showed at −68 dBFS, 15 dB over
+  the noise, and once passed for a weak tone (a bad first row). Now a halted stream leaves nothing in the tone window
+  (tested by stopping it on purpose), so it counts as "no tone" and gets restarted.
+- Captures are 3.3 ms (65 536 samples), 5 per point. The noise of the RX2/RX1 ratio is read from its scatter between
+  the 8 blocks of each capture. The HackRF's phase noise is common to both channels and drops out; the "SNR" column
+  mostly measures that phase noise and is no guide. If one capture is noisier than 0.02 dB / 0.2°, the point is
+  taken again with 4× longer captures. If the 5 captures disagree by more than 6× that noise (floor
+  0.05 dB / 0.5°), the set is retaken; if that fails twice the row is flagged `unstable` and `part_solve.py` skips it.
+- The Pluto is configured once; each point only retunes the LO (and re-applies everything if it reads back wrong).
+- "Source off" for the HackRF means the tone is moved 50 MHz away.
+
+Validation on the M4 wiring (log `logs/chain_compare_speed_validation_20261015.jsonl`; the `robust V…` rows are the
+final code, earlier labels are intermediate versions). Reference: last night's slow `hk0 M4:` sweep.
+
+| Test | Time | vs slow sweep |
+|---|---|---|
+| Normal (txgain 27) | 25 s | max 0.03 dB / 0.3° |
+| Same, descending order (settling check) | 25 s | max 0.03 dB / 0.2°; vs ascending 0.01 dB / 0.1° |
+| Same, 26 ms captures | 2 min | max 0.03 dB / 0.2°; vs 3 ms 0.01 dB / 0.1° |
+| Every point 14 dB down (txgain 13, like a filter skirt) | 66 s | max 0.04 dB / 0.3° |
+| Every point 27 dB down (txgain 0) | 66 s | max 0.09 dB / 1.3°, mean phase +0.3…+0.45° |
+
+At 27 dB down a steady +0.4° stays even with long captures. Most likely the HackRF's radiated pickup does not drop
+with its gain setting as much as the cabled tone does, so the ~55 dB margin shrinks. A filter stopband shrinks it the
+same way, which is why `part_solve.py` marks rows where a part loses more than 20 dB. The predicted 1-sigma per row
+(`noise_db`, `noise_deg`) matched the observed scatter at every level. No row was flagged or retaken in the final
+runs. Not tested yet: a real transient (moving a cable during a sweep) to see the retake fire.
+
+### Part calibration, baseline (2026-10-15, 10:43–10:51)
+
+Wiring M1: `HackRF → barrel → splitter, out1 → A → RX1, out2 → B → RX2` (the field wiring from now on). Label
+`comp0 base:`, log `logs/chain_compare_comp0_base.log`. 27 s; row noise ~0.002 dB / 0.01°; no retakes or flags.
+RX2−RX1 at 5820: −1.26 dB, +173.2°.
+
+Against `hk0 M1:` (same wiring, last night, before both cables were unplugged at both ends for M2–M4 and back):
+mean −0.05 dB / −1.0°, up to 0.24 dB / 2.6°, rippling with frequency like the cable B−A ripple. The sweep method is
+not the cause (fast and slow sweeps agree within 0.03 dB / 0.3°), and neither is time (M4 repeated within
+0.04 dB / 0.3° overnight with nothing touched). So re-mating and re-laying the cables moves the result by up to a
+few tenths of a dB and a few degrees, more than the 4-layout closure (0.11 dB / 0.7°) suggested.
+
+Re-plug and bend test right after (labels `comp0 replug1:`, `comp0 replug2:`, `comp0 bend1:`, each against the sweep
+before it):
+
+| Change | Level | Phase |
+|---|---|---|
+| Cable A unscrewed and screwed back at splitter out1 | mean +0.02, max 0.05 dB | mean +0.14°, max 0.4° |
+| Same again | mean +0.03, max 0.06 dB | mean +0.13°, max 0.4° |
+| Both cables bent into a new position, nothing unscrewed | mean +0.01, max 0.06 dB | mean −0.42°, max 0.8° (grows with frequency: a slight length change) |
+
+Both re-plugs went the same way (+0.05 dB / +0.27° in total), which looks like the connector seating deeper with
+each tightening rather than random scatter. So one change at the splitter end costs ~0.05 dB / 0.5°, and part
+differences down to ~0.1 dB / 1° can be trusted if tightness stays the same and the cables are taped down.
+Neither effect alone explains the 0.24 dB / 2.6° change from last night, so the Pluto end was tested next
+(`comp0 plutoreplug1:`, cable A unscrewed and screwed back at RX1, against `comp0 bend1:`): level mean +0.02, max
+0.05 dB; phase mean +0.68°, max 1.0°, nearly flat across the band. A Pluto-end re-plug moves the phase about twice
+as much as a splitter-end one. After this re-plug the sweep was back within 1.6° of last night (mean −0.45°). So the
+change from last night is several handling steps adding up (both cables re-plugged at both ends several times, and
+re-laid), each worth ~0.5–1°. Consequence: the chain correction holds only while the Pluto-end connectors stay
+mated. Each re-plug there can shift the phase by ~1°.
+
+### Part calibration, step 1: filter A on the RX1 path (2026-10-15, 10:59–11:05)
+
+Parts on hand: filters A and B (SMA male–female), limiters A and B (female–female), barrels A, B, C (male–male;
+barrel D sits between the HackRF and the splitter). Wiring: `out1 ← filter A ← cable A → RX1`, RX2 path unchanged.
+Label `comp1 fltA@1:`, logs `logs/chain_compare_comp1_fltA.log`, `logs/part_solve_comp1_fltA.txt` (insert against
+`comp0 plutoreplug1:`).
+
+The apparent S21 of filter A swings from −5.75 to +0.85 dB, and the group delay from 0.17 to 2.7 ns (−3.7 dB,
++156°, 0.6 ns at 5810–5830).
+
+Position test (`comp1b fltA@RX1:`, `out1 ← cable A ← filter A → RX1`, filter screwed onto the Pluto, ~30 cm from
+the splitter; `logs/part_solve_comp1b_fltA_pluto.txt`): the same shape, −5.82 to +1.24 dB, group delay 0.18–2.9 ns;
+−4.25 dB, +160° at 5810–5830. So the shape is mostly filter A's own. It is not a reflection along cable A, and not
+coupling between the bare filter and the bare splitter; either would have changed a lot when the filter moved away.
+What does depend on the surroundings is ~0.6 dB / 5° in band (up to ~1.2 dB elsewhere).
+- S21 above 0 dB (up to +1.2 dB at 5920) is possible only relative to the baseline: with a poorly matched Pluto
+  input (|Γ| ~0.5 gives ~1.2 dB mismatch loss) a reactive part can match it better at some frequencies.
+- Single-channel levels cannot show coupling between the paths. Between `comp1` and `comp1b`, RX1 and RX2 dropped
+  together by 2–4.6 dB at 5820–5980 although RX2's path was untouched: the HackRF's output changes by several dB
+  between runs over whole frequency ranges. (An earlier reading of the RX2 change in `comp1` as coupling through the
+  splitter was wrong for this reason.) Only the RX2/RX1 ratio is usable.
+- Filter A loses ~4 dB at the Mavic frequency (more than the ≤ 2 dB assumed in PLUTOSKY_SETUP.md), and its phase
+  turns fast in places (2.9 ns group delay is ~21° across a 20 MHz signal). The correction must be per frequency
+  across the signal band, and it must come from the assembled chain; the ~0.6 dB / 5° position dependence means a
+  part's number measured in one place does not carry over exactly to another.
+
+### Part calibration, step 2: filter B in filter A's place (2026-10-15, 11:12)
+
+Wiring: `out1 ← filter B ← cable A → RX1`, RX2 path unchanged (filter A removed from the Pluto, cable A back on RX1).
+Label `comp2 fltB@1:`, 27 s, no retakes. Logs `logs/chain_compare_comp2_fltB.log`,
+`logs/part_solve_comp2_fltB.txt` (insert against `comp0 plutoreplug1:`) and `logs/part_solve_comp2_fltB_vs_fltA.txt`
+(`comp1 fltA@1:` as the base, which gives B − A with the rest of the chain cancelled).
+
+|              | 5500–6000 MHz          | worst loss          | 5810–5830 MHz            |
+|--------------|------------------------|---------------------|--------------------------|
+| filter A     | −5.75 to +0.85 dB      | −5.75 dB at 5740    | −3.68 dB, +156°, 0.60 ns |
+| filter B     | −6.62 to +1.14 dB      | −6.62 dB at 5600    | −3.12 dB, +159°, 0.61 ns |
+| B − A        | −2.36 to +2.05 dB, +3.5 to +30.5° |          | **+0.56 dB, +3.6°**      |
+
+- The two filters are not a matched pair. From 5800 MHz up they agree within 0.9 dB / 9° (B loses a little less),
+  and across 5810–5830 the difference is nearly flat: +0.68 → +0.43 dB, +3.6 → +3.5°. Below 5780 they part: B's
+  dip sits at 5600, A's at 5740, and the difference reaches 2.4 dB and 30° near 5600–5660. Both pass best at
+  5900–5920 and lose 3–4 dB at the Mavic frequency.
+- Between `comp1` and `comp2`, cable A was re-mated twice at RX1 and the filter screwed onto out1 again, so
+  ~0.1 dB / 1–2° of the in-band difference may be handling. The out-of-band difference is far above that.
+- For direction finding at 5819.5 MHz alone, one constant per chain would cover the filter mismatch. On another
+  channel (e.g. 5740: B − A 1.7 dB / 8.6°) it would not, so the correction has to be per frequency.
+- These numbers hold for this place (between the bare splitter and cable A). Elsewhere, e.g. behind an LNA in the
+  field, the mismatch around each filter changes, by ~0.6 dB / 5° going by the position test in step 1.
+
+Decision after step 2: **filters left out for now.** They cost 3–4 dB at 5819.5 MHz in front of the first amplifier
+(≈ 35% less free-space range), the pair differs by up to 2.4 dB / 30°, and they would block 2.4 GHz. Revisit
+when the LNA goes in (a filter right after it costs little sensitivity and protects against strong out-of-band
+signals). Only parts that will be used in the field get calibrated.
+
+### Part calibration, step 3: barrel A + limiter A on the RX1 path (2026-10-15, 11:23)
+
+Wiring: `out1 ← barrel A ← limiter A ← cable A → RX1`, RX2 path unchanged. Label `comp3 limA@1:`, 25 s, no retakes,
+row noise ≤ 0.008 dB / 0.04°. Logs `logs/chain_compare_comp3_limA.log`, `logs/part_solve_comp3_limA.txt` (insert
+against `comp0 plutoreplug1:`; barrel and limiter are measured as one unit).
+
+- Apparent S21 −0.20 dB at best (5780), **−10.2 dB at 5630** and −9.3 dB at 6000. In band 5810–5830: **−1.42 dB,
+  +40°**, but steep: −0.91 → −1.97 dB and +44.8° → +35.5° across those 20 MHz (group delay 1.3 ns).
+- Group delay swings from +2.2 ns at the best point to −1.4 ns at the worst. Positive delay at the peaks and negative
+  delay at the dips is the signature of a standing wave between two reflections, not of a part's own loss. The
+  ripple period (~300–500 MHz) fits a round trip along cable A (~30 cm), i.e. between the limiter and the Pluto input.
+  A 10 dB swing needs |Γ1·Γ2| ≈ 0.5. A cheap diode limiter is a shunt capacitance of the order of 1 pF, which at 5.8 GHz
+  alone gives |Γ| ≈ 0.7 and ~3 dB loss, and the Pluto input looked poorly matched in step 1 (|Γ| ~0.5), so this is
+  plausible. The level here (~−35 dBm) is far below where the diodes conduct.
+- Not yet proven: a position test (limiter at the Pluto end, `RX1 ← barrel A ← limiter A ← cable A ← out1`) would show
+  whether the ripple follows the cable.
+- Barrel check (`comp3b limA+brlC@1:`, barrel C in place of barrel A, 11:28; `logs/part_solve_comp3b_limA_brlC.txt`,
+  `logs/part_solve_comp3b_brlC_vs_brlA.txt`): the same ripple, −10.04 dB at 5630, best −0.09 dB at 5780, band −1.27 dB,
+  +40.8°. Barrel C − barrel A: +0.04 to +0.24 dB, 0 to +1.1° (band +0.15 dB, +0.8°), within handling. **The barrels
+  are not the cause**; the ripple comes from limiter A and what it sees.
+- Flip check (`comp3c limAflip+brlC@1:`, limiter A turned round, no markings on it, 11:31;
+  `logs/part_solve_comp3c_limAflip.txt`, `logs/part_solve_comp3c_flip_vs_normal.txt`): flipped − before ranges from
+  −1.72 to +2.72 dB and 0 to −29°. Band 5810–5830: **−2.99 dB, +27.0° flipped vs −1.27 dB, +40.8° before** (−1.72 dB,
+  −13.8°). The ripple keeps its period but shifts (best point 5780 → 5760) and is shallower (worst −10.0 → −7.9 dB).
+  Re-mating explains ≤ 0.2 dB / 1°. So the limiter is not symmetrical inside: transmission is the same both ways for a
+  passive part, but its two ends reflect differently (diodes likely nearer one end), and that changes the standing
+  wave along cable A. Its orientation must be marked and kept; at the splitter end the first orientation is 1.7 dB
+  better at the Mavic frequency.
+- Position test (`comp4 limA@RX1 dotPluto:`, `out1 ← cable A ← limiter A ← barrel C → RX1`, dot towards the Pluto,
+  i.e. the first orientation; 11:37; `logs/chain_compare_comp4_limA_pluto_dotPluto.log`,
+  `logs/part_solve_comp4_limA_pluto_dotPluto.txt`, `logs/part_solve_comp4_pluto_vs_splitter.txt`): **the same shape**,
+  −8.58 dB at 6000, −8.38 dB at 5630, +0.72 dB at 5770; band −1.13 dB (−0.56 to −1.71), +31.3°, 1.0 ns. Pluto end −
+  splitter end: +0.11 to +1.93 dB, −13.5 to +1.5° (band +0.14 dB, −9.5°, including one RX1 re-mate, ~1°).
+  **This rules out the standing wave along cable A** proposed above: with no cable between limiter and Pluto the
+  dip at 5630 is still there. The notch-and-peak shape travels with the limiter, so it is mostly the limiter's own
+  response. A plausible cause: a shunt diode's package inductance (~1 nH) and capacitance (~0.7 pF) resonate near
+  6 GHz and partly short the line (a shunt series-resonant notch also gives the negative group delay seen at the dip).
+  How it interacts with its neighbours still matters: up to 1.9 dB / 13° for position, up to 2.7 dB / 29° for
+  orientation. Only a VNA could separate the limiter's own S-parameters from the mismatches around it.
+- Flip at the Pluto end (`comp4b limA@RX1 dotCable:`, dot towards cable A, barrel C left in RX1; 11:40;
+  `logs/part_solve_comp4b_limA_pluto_dotCable.txt`, `logs/part_solve_comp4b_flip_vs_normal_pluto.txt`):
+  −9.96 dB at 5640, **+1.54 dB at 5800**; band **+1.26 dB (+0.83 to +1.53), +51.4°**, 14.9° across the 20 MHz
+  (2 ns). Versus dot towards the Pluto at the same place: +2.39 dB, +20.0° in band, up to ±2.5 dB / 31° elsewhere.
+
+  All four limiter A layouts, apparent S21 vs cable A straight on RX1:
+
+  | Place, orientation | 5810–5830 MHz | across the 20 MHz | dip near 5630 |
+  |---|---|---|---|
+  | splitter end, dot → Pluto (via cable) | −1.27 dB, +40.8° | 9.5° | −10.0 dB |
+  | splitter end, dot → splitter | −2.99 dB, +27.0° | 4.5° | −7.9 dB |
+  | Pluto end, dot → Pluto | −1.13 dB, +31.3° | 7.5° | −8.4 dB |
+  | Pluto end, dot → cable | **+1.26 dB**, +51.4° | 14.9° | −10.0 dB |
+
+  - The dip near 5630 and the roll-off above 5900 appear in all four: that part is the limiter's own S21.
+  - With the dot towards the Pluto, position barely matters (0.14 dB / 9.5° in band). With the dot away from the
+    Pluto, position changes the result by 4.25 dB / 24° in band. One reading fits all four (unproven without a VNA):
+    the dot end reflects little and the plain end reflects a lot, and what matters is how the plain end's reflection
+    combines with the Pluto input's. Straight on the Pluto (through a barrel) the two partly cancel near 5800; through
+    30 cm of cable the phase between them turns with frequency and they add at 5820.
+  - A passive part showing +1.5 dB over a plain cable means the cable-only baseline loses at least that much to
+    mismatch: **the Pluto RX1 input is poorly matched at 5.8 GHz (|Γ| ≳ 0.5)**, as suspected in step 1.
+  - Best layout found at 5819.5 MHz: limiter on the Pluto (through a barrel), plain end towards the Pluto, dot
+    towards the cable. Its weakly reflecting dot end faces the cable, so what is at the far end (splitter here,
+    antenna or LNA in the field) should matter little. The price is a steeper phase (2 ns), which per-frequency
+    correction handles.
+
+### Part calibration, step 4: limiter B (2026-10-15, 11:45)
+
+Limiter B (also unmarked) in limiter A's place: `out1 ← cable A ← limiter B ← barrel C → RX1`, the user's temporary
+mark towards the cable. Label `comp5 limB@RX1 markCable:`, 25 s, clean; `logs/chain_compare_comp5_limB_pluto_markCable.log`,
+`logs/part_solve_comp5_limB_pluto_markCable.txt`.
+
+- Band −0.91 dB (−0.35 to −1.46), +31.2°, 7.6° across the 20 MHz; dip −8.26 dB at 5630.
+- **Matches limiter A with its dot towards the Pluto to within +0.00…+0.41 dB and 1.0°** over 5500–6000 (band
+  +0.22 dB, −0.1°). Against A dot towards the cable it differs by up to 2.6 dB / 31°. So B's marked end behaves
+  like A's plain end, and the two limiters are close to identical (B ~0.2–0.4 dB less loss). To keep one rule for
+  both, B's dot goes on its other (unmarked) end.
+- B flipped (`comp5b limB@RX1 markPluto:`, temporary mark towards the Pluto, unmarked end towards the cable; 11:50;
+  `logs/part_solve_comp5b_limB_pluto_markPluto.txt`, `logs/part_solve_comp5b_limB_vs_limA_best.txt`): band **+1.25 dB**
+  (+0.79 to +1.57), +48.1°, 14.1° across the 20 MHz; dip −9.70 dB at 5640. As predicted, it matches A with its dot
+  towards the cable: **B − A −0.01 dB, −3.3° in band**, −0.05…+0.46 dB and −0.8…−4.2° over 5500–6000. Flipping B
+  changed it by 2.16 dB / 16.9° in band, like A. This confirms the four-layout reading in step 3, and that both
+  limiters have a weakly and a strongly reflecting end.
+- Rule for both limiters: on the Pluto through a barrel, **dot towards the cable** (B's dot: the end that faced the
+  cable in this run). In that orientation they match within 0.5 dB / 4° before calibration.
+
+### Final chains and the chain correction (2026-10-15, 11:56–12:10, valid from 12:06)
+
+`out1 ← cable A ← limiter A (dot to cable) ← barrel C → RX1`, `out2 ← cable B ← limiter B (dot to cable) ← barrel A → RX2`,
+then the same with the cable ends swapped at the splitter (M2: cable A on out2, cable B on out1).
+
+| Label | Time | At 5820: RX2/RX1 | Status |
+|---|---|---|---|
+| `comp6 final M1:` | 11:56 | +0.78 dB, +175.0° | loose joint somewhere, not used |
+| `comp6 final M2:` | 12:01 | +10.8 dB, −173.6° | badly loose joint, not used |
+| (user re-tightened every joint; splitter connectors solid) | | | |
+| `comp6 final M2b retight:` | 12:06 | −0.70 dB, +167.4° | valid |
+| `comp6 final M1b retight:` | 12:09 | −1.03 dB, +172.5° | valid; differs from M1 by up to 1.8 dB / 8° |
+
+- A swap at the splitter can only change RX2/RX1 by the splitter's (out2/out1)², a few tenths of a dB. The M2 run
+  was off by 10 dB and the first M1 by up to 1.8 dB, both before the re-tightening. **Check every joint before the
+  final pair, and use the splitter solved from the pair as the acceptance test.**
+- **Acceptance test passed for M1b + M2b:** the solved splitter is −0.24 to +0.14 dB, +0.6 to +3.1°; minus the
+  2026-10-14 value that is −0.26 to +0.29 dB, −1.3 to +2.4° (rms 0.16 dB / 1.3°). (M1 + M2b failed it: up to
+  0.73 dB / 3.5°.) `logs/part_solve_comp6_chain_M1b_M2b.txt`; the bad pairs in `logs/part_solve_comp6_chain_INVALID.txt`
+  and `logs/part_solve_comp6_chain_M1_M2b.txt`.
+- **Chain correction K = chain 2 / chain 1, from the cable ends at the splitter to the samples, at RX gain 50:
+  −0.86 dB, +169.9° at 5810–5830** (−0.88 to −0.83 dB, +169.9 to +170.0°); over 5500–6000 −1.07 to −0.64 dB,
+  +167.6 to +172.0°. Written to **`cal/chain_cal_20261015.json`** (per 10 MHz; divide RX2 by K, or multiply RX1 by K).
+  Bare cables gave −1.17 dB, +172.0° in band (hk0 M1/M2), so the limiters shifted it by +0.31 dB, −2.1°.
+- The limiters' steep phases cancel between the chains: K turns only ~4° over 500 MHz and is flat across the signal.
+- Uncertainty, roughly the acceptance-test scatter: ~0.2 dB / ~1.5°. With antennas λ/2 apart, a 1.5° phase error
+  moves the bearing by ~0.5° at broadside.
+- Limiter B on the RX2 path, against `comp4b limA@RX1 dotCable:` (assumes limiter A went back on RX1 as before;
+  `logs/part_solve_comp6_limB_on_RX2.txt`): band +1.40 dB vs +1.25 dB on the RX1 path (RX2 path − RX1 path +0.15 dB,
+  +2.3°; over the sweep −0.41 to +0.91 dB, −5.5 to +2.5°). The two inputs respond to the limiter alike. (Computed
+  first from the loose-joint M1, this read +1.96 dB and suggested a much worse RX2 input match; that was wrong.)
+- K holds only while nothing is re-mated between the cable ends and the Pluto (each Pluto-end re-mate ~1°), at this
+  RX gain and temperature. In the field the cable ends meet antennas or LNAs instead of the splitter; the limiters'
+  weakly reflecting ends face the cables, which should keep that effect small, but redo the pair with the LNAs in.
+
 ## 4. Rules for calibration
 
 - **No external attenuators in the cable path, whatever the source.** With the Pluto's TX1 that is because of the board leak
@@ -201,9 +453,20 @@ retunes the Pluto at every frequency.
 ## Next
 
 1. ~~Clean reboot test~~ done: repeatable within 0.05 dB / 0.3°. Still to test: temperature (e.g. outdoors, or warm the Pluto) and RX gain.
-2. Filters and limiters: keep the M1 wiring, add BPF+LIM behind each cable as in the real chains, sweep; then swap the
-   two BPF+LIM pairs between the paths. Half the change is the pair difference. If the old "notches" (all taken with
-   attenuators) show up again, split BPF from LIM.
+2. Filters, limiters, adapters: M1 wiring (out1 → A → RX1, out2 → B → RX2, also the field wiring), parts between
+   the splitter outputs and the cables in field order: `out -ad- BPF -ad- LIM =cable=> RX`. Change one thing per
+   sweep: add a part on one path (`part_solve.py insert`: its loss, phase, group delay), or swap two parts of one
+   type between the paths (`part_solve.py swap`: their difference, everything else cancelled). End with the
+   finished chains swapped at the splitter outputs: that pair of sweeps is the chain correction. Mark every part.
+   Done: filter A (step 1, with a position test) and filter B in the same place (step 2): B − A +0.56 dB / +3.6°
+   in band, up to 2.4 dB / 30° below 5780. Filters then left out for now. Step 3: barrel A + limiter A at out1,
+   −1.4 dB in band but a 10 dB standing-wave ripple across the band; barrel C gives the same, so not the barrel;
+   flipping the limiter changes it by up to 2.7 dB / 29°; at the Pluto end the shape stays (−1.13 dB in band), so
+   it is the limiter's own response, not the cable. Best: on the Pluto, dot towards the cable, +1.26 dB in band.
+   Limiter B matches A within 0.5 dB / 4° when oriented alike; best way round confirmed for both (+1.25 dB in
+   band). Final chains built (A on RX1, B on RX2) and swapped at the splitter: **K −0.86 dB, +169.9° in band,
+   `cal/chain_cal_20261015.json`** (after re-tightening two loose joints; acceptance test rms 0.16 dB / 1.3°).
+   `part_solve.py chain` checked against swap_solve on hk0 M1/M2 within 0.01 dB / 0.1°.
 3. Shielding for the field system: in the 2026-10-14 unscrew test the RX1 chain picked up the HackRF at −46 dBFS with no
    antenna at all, about as much as the patch antenna delivered on RX2 (−44). Box bare boards (copper-clad or tinplate,
    seams < 5 mm, bonded to every SMA body, lid ≥ 5–10 mm above the traces, black conductive foam inside against
@@ -213,14 +476,19 @@ retunes the Pluto at every frequency.
 ## Tools
 
 ```
-python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --freqs 5500:6000:10 --reps 3 --label "..."  # ~8 min
+python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --freqs 5500:6000:10 --label "..."   # 25-65 s
 python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --live --freqs 5820                          # live
 python3 swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4 "hk0 M4:"   # splitter / cable / input split
-python3 chain_compare.py --gain 30 --txatt 30 --freqs 5500:6000:5 --reps 2 --label "..."   # Pluto TX1 source, ~9 min
+python3 part_solve.py insert --base "<label>" --with "<label>" --path 1   # one part's loss / phase / group delay
+python3 part_solve.py swap --a "<label>" --b "<label>"                    # difference of two parts swapped between paths
+python3 part_solve.py chain --a "<label>" --b "<label>" --out cal/x.json  # chain 2 / chain 1, splitter cancelled, to JSON
+python3 chain_compare.py --gain 30 --txatt 30 --freqs 5500:6000:5 --reps 2 --label "..."   # Pluto TX1 source, ~40 s
 python3 antenna_compare.py --freqs 5650:5950:25 --label "..."    # HackRF CW over the air (Pluto gain 60, TX 47)
 python3 antenna_compare.py --live --freqs 5800                   # live RX1/RX2 while moving antennas
 ```
 
-Logs: `logs/chain_compare.jsonl` (valid: `run7-fine`, `hk0 M1:`…`hk0 M4:`, `reboot test A1…C`; see the invalid labels above), per-run text in
+Logs: `logs/chain_compare.jsonl` (valid: `run7-fine`, `hk0 M1:`…`hk0 M4:`, `reboot test A1…C`, `comp0`…`comp5b`,
+`comp6 final M1b/M2b retight`; see the invalid labels above), `logs/chain_compare_comp*.log`, `logs/part_solve_comp*.txt`,
+`cal/chain_cal_20261015.json` (the chain correction), per-run text in
 `logs/chain_compare_hk*.log`, `logs/swap_solve_hk0.txt`, `logs/reboot_test_20261015.log`, `logs/antenna_compare.jsonl`,
 `logs/antenna_compare_firstsweep_unreliable.jsonl` (sweeps before the HackRF restart fix), `logs/antenna_unscrew_20261014_*.log`.

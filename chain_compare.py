@@ -4,8 +4,8 @@
 TX1 sends a DDS tone at LO + --offset, through a splitter into both chains (filter, limiter, RX port).
 Both channels are captured at the same instant on the same clock, so the script reports the RX2-RX1 level difference
 and also the RX2-RX1 phase difference (the phase is only meaningful between the two channels, not in absolute terms).
-At every frequency it also captures once with TX1 turned down to -89.75 dB, to show spurs at the tone frequency.
-TX1 is turned down again when the script ends.
+At every frequency it also captures once with the source off (TX1 at -89.75 dB, or the HackRF carrier moved 50 MHz away),
+to show spurs at the tone frequency. TX1 is turned down again when the script ends.
 
   [TX1]-(M-M)->[splitter]=C=>[BPF1]-[LIM1]=>[RX1]
                          =D=>[BPF2]-[LIM2]=>[RX2]
@@ -23,8 +23,16 @@ but the HackRF's own radiation reaches the cables and the Pluto: with 2x 20 dB a
 splitter it was only 10-15 dB below the cabled tone and moved RX2-RX1 by up to 1.4 dB and 7 degrees. So the same rule
 holds: no attenuators in the cable path, set the level with --txgain. The HackRF is not locked to the Pluto's clock
 (about -15 ppm, so -90 kHz at 5.8 GHz), so the tone is searched within 0.2 MHz, and only the RX2-RX1 phase means
-anything (as before). At 5.8 GHz the HackRF sometimes streams without radiating; it is restarted until the tone shows
-(up to 4 times). Leak check: unplug at the splitter input and put 50 ohm on it; what is left is the radiation.
+anything (as before). The HackRF is driven through libhackrf (hackrf_cw.py): it keeps streaming and only retunes,
+and its own LO sits 250 kHz away from the tone, so a stalled HackRF shows as "no tone" instead of a weak one. If the
+tone does not show, the HackRF is retuned, then restarted (up to 4 tries).
+Each point takes --reps captures of 3 ms (--samples 65536). The noise of the RX2/RX1 ratio is read from its scatter
+between the 8192-sample blocks of each capture: if one capture is noisier than 0.02 dB / 0.2 deg (a weak tone, e.g.
+a filter skirt), the point is taken again with 4x longer captures ("weak, long captures"). If the captures disagree by
+more than 6x their noise (a touched cable, a glitch), the set is retaken up to twice; if it still disagrees the row is
+flagged UNSTABLE ("unstable": true in the log) and part_solve.py skips it. The log also keeps noise_db / noise_deg,
+the expected 1-sigma of each row. A 51-point sweep takes ~25 s with strong tones, ~65 s if every point is weak.
+Leak check: unplug at the splitter input and put 50 ohm on it; what is left is the radiation.
 
   [HackRF]-(barrel)-[splitter]=cable=>[RX1]
                               =cable=>[RX2]
@@ -34,11 +42,12 @@ import argparse
 import datetime
 import json
 import os
-import signal
 import subprocess
 import time
 
 import numpy as np
+
+from hackrf_cw import HackRFCW
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--uri", default="ip:192.168.2.1")
@@ -50,7 +59,8 @@ ap.add_argument("--source", choices=("pluto", "hackrf"), default="pluto",
                 help="pluto: TX1 DDS tone at LO+offset; hackrf: HackRF CW at F, the Pluto's TX switched off")
 ap.add_argument("--txatt", type=float, default=30, help="TX1 attenuation, dB (0 = full power, 89.75 = off)")
 ap.add_argument("--txgain", type=int, default=47, help="HackRF TX VGA gain 0-47, amp always off (--source hackrf)")
-ap.add_argument("--reps", type=int, default=5, help="105 ms captures per frequency")
+ap.add_argument("--reps", type=int, default=5, help="captures per frequency")
+ap.add_argument("--samples", type=int, default=1 << 16, help="samples per capture and channel (65536 = 3.3 ms at 20 MS/s)")
 ap.add_argument("--label", default="", help="note stored in the log, e.g. 'chains, C->RX1 D->RX2'")
 ap.add_argument("--log", default="logs/chain_compare.jsonl")
 ap.add_argument("--live", action="store_true", help="stay at the first frequency and print every capture")
@@ -58,8 +68,9 @@ args = ap.parse_args()
 if args.source == "pluto" and args.txatt < 10:
     ap.error("--txatt below 10 dB is refused: with TX1 cabled straight to the splitter that could approach the RX input limit")
 
-N = 1 << 21  # samples per buffer, both channels -> 105 ms at 20 MS/s
 NF = 8192  # FFT size -> 2.44 kHz bins at 20 MS/s
+N = max(args.samples // NF, 1) * NF  # samples per capture, both channels
+N_LONG = 4 * N  # for weak tones (see weak()): the Pluto's own noise no longer cancels, so average 4x longer
 WIN = np.blackman(NF)
 LOBE = 4  # bins either side of the peak that hold the windowed tone
 if ":" in args.freqs:
@@ -110,9 +121,22 @@ def configure(lo):
         raise RuntimeError("Pluto did not take the LO setting")
 
 
-def capture():
-    """Per-channel power spectra (Parseval-scaled, per bin), RX2*conj(RX1) cross-spectrum, clip fractions."""
-    raw = subprocess.run(["iio_readdev", "-u", args.uri, "-b", str(N), "-s", str(N), "cf-ad9361-lpc",
+def set_lo(lo):
+    """Retune only (the rest of configure() stays set). If the LO does not read back, the Pluto has probably
+    rebooted and lost every setting, so everything is applied again."""
+    attr("-c", "ad9361-phy", "altvoltage0", "frequency", str(int(lo)))
+    if args.source == "pluto":
+        attr("-c", "ad9361-phy", "altvoltage1", "frequency", str(int(lo)))
+    if abs(int(attr("-c", "ad9361-phy", "altvoltage0", "frequency")) - lo) > 1e3:
+        print("  (Pluto lost its settings, probably rebooted: re-applying)")
+        configure(lo)
+
+
+def capture(n=None):
+    """Per-channel power spectra (Parseval-scaled, per bin), RX2*conj(RX1) cross-spectrum, clip fractions, and the
+    per-block spectra of both channels inside the tone search window (for the noise of the RX2/RX1 ratio)."""
+    n = n or N
+    raw = subprocess.run(["iio_readdev", "-u", args.uri, "-b", str(n), "-s", str(n), "cf-ad9361-lpc",
                           "voltage0", "voltage1", "voltage2", "voltage3"],
                          check=True, capture_output=True, timeout=10).stdout
     d = np.frombuffer(raw, np.int16).reshape(-1, 4).astype(np.float32)
@@ -125,7 +149,7 @@ def capture():
     p1, p2 = (np.mean(np.abs(v) ** 2, axis=0) / norm for v in X)
     cross = np.mean(X[1] * np.conj(X[0]), axis=0) / norm
     clip = [(np.abs(d[:, k:k + 2]) >= 2047).any(1).mean() for k in (0, 2)]
-    return p1, p2, cross, clip
+    return p1, p2, cross, clip, (X[0][:, win], X[1][:, win])
 
 
 def tone(p, i):
@@ -156,44 +180,77 @@ def seen(p1, p2):
     return max(np.max(p[win]) / np.median(p) for p in (p1, p2)) > 30
 
 
-hackrf = None
+hackrf = HackRFCW(args.txgain) if args.source == "hackrf" else None
+FIXES = ("retune", "retune", "restart", "restart")
 
 
 def source_on(F):
-    """Switch the tone on at F MHz. The HackRF is restarted until the tone shows; returns False if it never did."""
-    global hackrf
+    """Switch the tone on at F MHz. The HackRF is retuned, then restarted, until the tone shows; returns False if it
+    never did (it is left on: the tone may just be weak, as in a leak check)."""
     if args.source == "pluto":
         tx_level(args.txatt)
         return True
-    for attempt in range(4):
-        hackrf = subprocess.Popen(["hackrf_transfer", "-c", "127", "-f", str(int(F * 1e6)), "-s", "10000000", "-a", "0",
-                                   "-x", str(args.txgain)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        time.sleep(1.0)
-        if hackrf.poll() is not None:
-            raise RuntimeError("hackrf_transfer exited: " + hackrf.stderr.read()[-300:])
-        for _ in range(6):
+    hackrf.tune(F * 1e6)
+    for attempt in range(len(FIXES) + 1):
+        t0 = time.time()
+        while time.time() - t0 < 1.0:  # the very first start takes a few hundred ms
             if seen(*capture()[:2]):
                 if attempt:
-                    print(f"  ({F:.1f} MHz: tone appeared after {attempt} HackRF restart(s))")
+                    print(f"  ({F:.1f} MHz: tone appeared after {', '.join(FIXES[:attempt])})")
                 return True
-        if attempt < 3:
-            source_off()
-    return False  # the HackRF is left running: the tone may just be weak (leak check)
+        if attempt == len(FIXES):
+            return False
+        if FIXES[attempt] == "retune":
+            hackrf.tune((F + 1) * 1e6)
+            hackrf.tune(F * 1e6)
+        else:
+            hackrf.restart()
 
 
-def source_off():
-    global hackrf
+def source_off(F):
+    """Pluto: TX1 down to -89.75 dB. HackRF: carrier 50 MHz away, outside the 20 MHz the Pluto sees, still streaming."""
     if args.source == "pluto":
         tx_level(89.75)
-    elif hackrf is not None:
-        hackrf.send_signal(signal.SIGINT)
-        try:
-            hackrf.wait(5)
-        except subprocess.TimeoutExpired:
-            hackrf.kill()
-            hackrf.wait()
-        hackrf = None
-        time.sleep(0.3)
+    else:
+        hackrf.tune((F + 50) * 1e6)
+
+
+def summarize(caps):
+    """Tone bin, per-capture levels, and robust averages: median level difference, and the circular mean of the phase
+    nudged by the median deviation from it, so one odd capture out of five barely moves either."""
+    i = peak(np.mean([c[0] for c in caps], 0), np.mean([c[1] for c in caps], 0))
+    t1, t2 = (np.array([tone(c[ch], i)[0] for c in caps]) for ch in (0, 1))
+    ph = np.angle([c[2][i] for c in caps])
+    phm = np.angle(np.mean(np.exp(1j * ph)))
+    dev = np.angle(np.exp(1j * (ph - phm)))
+    # Noise of the RX2/RX1 ratio, from its scatter between the 8192-sample blocks inside each capture. The HackRF's
+    # own phase noise is common to both channels and drops out; what is left is the Pluto's noise and any pickup.
+    j = int(np.searchsorted(np.flatnonzero(win), i))
+    v_db, v_ph = [], []
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for c in caps:
+            z = c[4][1][:, j] / c[4][0][:, j]
+            u = np.mean(z / np.abs(z))
+            v_ph.append(np.var(np.angle(z * np.conj(u)), ddof=1) / len(z))
+            v_db.append(np.var(20 * np.log10(np.abs(z)), ddof=1) / len(z))
+    return {"i": i, "caps": caps, "t1": t1, "t2": t2,
+            "noise_db": float(np.sqrt(np.mean(v_db))), "noise_deg": float(np.degrees(np.sqrt(np.mean(v_ph)))),
+            "s1": np.median([tone(c[0], i)[1] for c in caps]), "s2": np.median([tone(c[1], i)[1] for c in caps]),
+            "diff": np.median(t2 - t1), "diff_spread": np.ptp(t2 - t1),
+            "phase": np.degrees(np.angle(np.exp(1j * (phm + np.median(dev))))), "phase_spread": np.degrees(np.ptp(dev))}
+
+
+def weak(st):
+    """One capture's ratio noisier than 0.02 dB / 0.2 deg, so that 5 of them would miss 0.01 dB / 0.1 deg
+    (a strong tone gives ~0.006 dB / 0.03 deg)."""
+    return st["noise_db"] > 0.02 or st["noise_deg"] > 0.2
+
+
+def steady(st):
+    """Captures agree as well as their noise allows (5 draws span ~2.3 sigma, so 6 sigma is far out). Floors of
+    0.05 dB / 0.5 deg keep tiny drifts from counting; a touched cable moves things by tenths of a dB and degrees."""
+    return (st["diff_spread"] <= max(0.05, 6 * st["noise_db"]) and
+            st["phase_spread"] <= max(0.5, 6 * st["noise_deg"]))
 
 
 diffs, phases = [], []
@@ -216,7 +273,7 @@ try:
                 print("  (Pluto lost its settings, probably rebooted: re-applying)")
                 configure(lo)
             try:
-                p1, p2, cross, clip = capture()
+                p1, p2, cross, clip = capture()[:4]
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 print("  (Pluto not answering, retrying)")
                 continue
@@ -224,8 +281,7 @@ try:
                 miss += 1
                 print(f"{datetime.datetime.now():%H:%M:%S}  no tone")
                 if miss >= 5:
-                    print("  (restarting the HackRF)")
-                    source_off()
+                    print("  (retuning the HackRF)")
                     source_on(F)
                     miss = 0
                 continue
@@ -237,32 +293,46 @@ try:
             phases.append(np.exp(1j * np.radians(ph)))
             flag = "  CLIP" if max(clip) > 0 else ""
             print(f"{datetime.datetime.now():%H:%M:%S}  {t1:8.1f}  {t2:8.1f}  {t2 - t1:+6.2f}  {ph:+7.1f}{flag}", flush=True)
+            time.sleep(0.8)  # a capture is only 3 ms; about 1 line/s is enough to watch
     print("  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2")
     rows = []
+    configure((FREQS[0] - args.offset) * 1e6)
     for F in FREQS:
-        configure((F - args.offset) * 1e6)
+        set_lo((F - args.offset) * 1e6)
         capture()  # let the LO and calibration settle
         found = source_on(F)
-        caps = [capture() for _ in range(args.reps)]
-        source_off()
+        n = N
+        st = summarize([capture() for _ in range(args.reps)])
+        if found and weak(st):
+            # e.g. a filter skirt or stopband: 27 dB down gave errors up to 0.17 dB / 2 deg with short captures
+            n = N_LONG
+            st = summarize([capture(n) for _ in range(args.reps)])
+        retakes = 0
+        # Captures that disagree beyond their noise mean a transient (a touched cable, a HackRF glitch).
+        # Take the set again, keep the steadiest.
+        while found and not steady(st) and retakes < 2:
+            retakes += 1
+            st2 = summarize([capture(n) for _ in range(args.reps)])
+            if st2["phase_spread"] + 10 * st2["diff_spread"] < st["phase_spread"] + 10 * st["diff_spread"]:
+                st = st2
+        source_off(F)
         off = capture()
         if not found:
-            print(f"{F:7.1f}  | no tone after 4 HackRF restarts, the row below is noise")
-        i = peak(np.mean([c[0] for c in caps], 0), np.mean([c[1] for c in caps], 0))
-        t1, t2 = (np.array([tone(c[ch], i)[0] for c in caps]) for ch in (0, 1))
-        s1, s2 = (np.median([tone(c[ch], i)[1] for c in caps]) for ch in (0, 1))
-        ph = np.angle([c[2][i] for c in caps])
-        phm = np.angle(np.mean(np.exp(1j * ph)))
+            print(f"{F:7.1f}  | no tone after {len(FIXES)} HackRF retunes/restarts, the row below is noise")
+        i, caps = st["i"], st["caps"]
         row = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "label": args.label, "f_mhz": F,
                "gain": args.gain, "source": args.source, "tone_mhz": round(float(bins[i]), 4),
-               "rx1_dbfs": round(float(np.median(t1)), 2), "rx2_dbfs": round(float(np.median(t2)), 2),
-               "rx1_snr": round(float(s1), 1), "rx2_snr": round(float(s2), 1),
+               "rx1_dbfs": round(float(np.median(st["t1"])), 2), "rx2_dbfs": round(float(np.median(st["t2"])), 2),
+               "rx1_snr": round(float(st["s1"]), 1), "rx2_snr": round(float(st["s2"]), 1),
                "rx1_off_snr": round(float(tone(off[0], i)[1]), 1), "rx2_off_snr": round(float(tone(off[1], i)[1]), 1),
-               "diff_db": round(float(np.median(t2 - t1)), 2), "diff_spread": round(float(np.ptp(t2 - t1)), 2),
-               "phase_deg": round(float(np.degrees(phm)), 1),
-               "phase_spread": round(float(np.degrees(np.ptp(np.angle(np.exp(1j * (ph - phm)))))), 1),
+               "diff_db": round(float(st["diff"]), 2), "diff_spread": round(float(st["diff_spread"]), 2),
+               "phase_deg": round(float(st["phase"]), 1), "phase_spread": round(float(st["phase_spread"]), 1),
                "rx1_clip": round(float(max(c[3][0] for c in caps)) * 100, 3),
-               "rx2_clip": round(float(max(c[3][1] for c in caps)) * 100, 3)}
+               "rx2_clip": round(float(max(c[3][1] for c in caps)) * 100, 3),
+               "reps": args.reps, "samples": n, "retakes": retakes,
+               "noise_db": round(st["noise_db"] / np.sqrt(args.reps), 4),  # expected 1-sigma of diff_db
+               "noise_deg": round(st["noise_deg"] / np.sqrt(args.reps), 3),  # and of phase_deg
+               "unstable": bool(found and not steady(st))}
         if args.source == "hackrf":
             row.update(txgain=args.txgain, found=found)
         else:
@@ -272,6 +342,8 @@ try:
             fh.write(json.dumps(row) + "\n")
         flag = "  CLIP" if max(row["rx1_clip"], row["rx2_clip"]) > 0 else ""
         flag += "  (tone at -offset)" if bins[i] < 0 else ""
+        flag += "  UNSTABLE" if row["unstable"] else (f"  (steady after {retakes} retake(s))" if retakes else "")
+        flag += "  weak, long captures" if n == N_LONG else ""
         print(f"{F:7.1f}  | {row['rx1_dbfs']:7.1f} {row['rx1_snr']:5.1f} {row['rx1_off_snr']:5.1f}  | "
               f"{row['rx2_dbfs']:7.1f} {row['rx2_snr']:5.1f} {row['rx2_off_snr']:5.1f}  | {row['diff_db']:+6.2f} "
               f"{row['diff_spread']:5.2f} | {row['phase_deg']:+6.1f} {row['phase_spread']:5.1f} | "
@@ -286,7 +358,7 @@ except KeyboardInterrupt:
               f"phase {np.degrees(np.angle(np.mean(phases))):+.1f} deg")
 finally:
     if args.source == "hackrf":
-        source_off()
+        hackrf.close()
     else:
         try:
             tx_level(89.75)
