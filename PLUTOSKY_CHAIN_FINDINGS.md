@@ -1,6 +1,6 @@
 # PlutoSky R2: antenna comparison and receive-chain calibration
 
-Date: 2026-10-14, about 16:00–23:20. Indoors, on a table, no LNA. Follows PLUTOSKY_BENCH_FINDINGS.md.
+Date: 2026-10-14, about 16:00–23:20, and 2026-10-15 morning (reboot test). Indoors, on a table, no LNA. Follows PLUTOSKY_BENCH_FINDINGS.md.
 
 ## Summary
 
@@ -129,7 +129,7 @@ Wiring first: `HackRF → 20 dB → 20 dB → barrel → splitter → cable A/B 
   were also taken with 2 attenuators. Their gain step (50 → 62: −0.13 dB, +0.4°) still roughly holds, because the
   stray signal was the same at both gains.
 - The Pluto was power-cycled between the one-attenuator and no-attenuator runs. RX2−RX1 came back within 0.2 dB / 0.8°,
-  even with the attenuator change at the same time. A clean reboot test is still to do.
+  even with the attenuator change at the same time. The clean reboot test is below.
 
 ### Splitter, cables and Pluto inputs separated (swap method, valid)
 
@@ -163,6 +163,25 @@ Result (`python3 swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4
   combined measurements was this plus the cables (+5°) and the splitter (+1°).
 - Full M1 values at 5820: RX2−RX1 −1.15 dB, +173.4°.
 
+### Reboot test (2026-10-15, 09:35–09:44, valid)
+
+Same wiring as M4 (`out2 → B → RX1, out1 → A → RX2`), nothing touched. 9 frequencies (5500–6000 MHz), gain 50, TX
+gain 27. Two sweeps, a reboot over SSH, a sweep, another reboot, a sweep (`logs/reboot_test_20261015.log`). Each sweep
+retunes the Pluto at every frequency.
+
+| Compared with the first sweep | Max change in RX2−RX1 |
+|---|---|
+| Second sweep, retune only | 0.02 dB, 0.1° |
+| After reboot 1 | 0.03 dB, 0.1° |
+| After reboot 2 | 0.05 dB, 0.2° |
+| M4 from the night before (10.5 h earlier; the Pluto had freshly started before the test) | 0.04 dB, 0.3° |
+
+- **The Pluto's RX2−RX1 survives retunes, reboots and a night, to within 0.05 dB and 0.3°.** Stored corrections work, and no
+  calibration signal is needed at run time, at least at room temperature. The Pluto's sensor read 17.5–22.8 °C (not calibrated).
+- The HackRF's absolute level changed by up to 3 dB between runs (it restarts at every frequency), while RX2−RX1 didn't.
+  That's why only the ratio between the channels is used.
+- Not covered: wide temperature swings (outdoors, sun) and different RX gains.
+
 ## 4. Rules for calibration
 
 - **No external attenuators in the cable path, whatever the source.** With the Pluto's TX1 that is because of the board leak
@@ -181,7 +200,7 @@ Result (`python3 swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4
 
 ## Next
 
-1. Clean reboot test: sweep a few frequencies, reboot the Pluto, sweep again, with no wiring change.
+1. ~~Clean reboot test~~ done: repeatable within 0.05 dB / 0.3°. Still to test: temperature (e.g. outdoors, or warm the Pluto) and RX gain.
 2. Filters and limiters: keep the M1 wiring, add BPF+LIM behind each cable as in the real chains, sweep; then swap the
    two BPF+LIM pairs between the paths. Half the change is the pair difference. If the old "notches" (all taken with
    attenuators) show up again, split BPF from LIM.
@@ -202,6 +221,6 @@ python3 antenna_compare.py --freqs 5650:5950:25 --label "..."    # HackRF CW ove
 python3 antenna_compare.py --live --freqs 5800                   # live RX1/RX2 while moving antennas
 ```
 
-Logs: `logs/chain_compare.jsonl` (valid: `run7-fine`, `hk0 M1:`…`hk0 M4:`; see the invalid labels above), per-run text in
-`logs/chain_compare_hk*.log`, `logs/swap_solve_hk0.txt`, `logs/antenna_compare.jsonl`,
+Logs: `logs/chain_compare.jsonl` (valid: `run7-fine`, `hk0 M1:`…`hk0 M4:`, `reboot test A1…C`; see the invalid labels above), per-run text in
+`logs/chain_compare_hk*.log`, `logs/swap_solve_hk0.txt`, `logs/reboot_test_20261015.log`, `logs/antenna_compare.jsonl`,
 `logs/antenna_compare_firstsweep_unreliable.jsonl` (sweeps before the HackRF restart fix), `logs/antenna_unscrew_20261014_*.log`.
