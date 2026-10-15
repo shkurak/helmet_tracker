@@ -434,6 +434,21 @@ then the same with the cable ends swapped at the splitter (M2: cable A on out2, 
   RX gain and temperature. In the field the cable ends meet antennas or LNAs instead of the splitter; the limiters'
   weakly reflecting ends face the cables, which should keep that effect small, but redo the pair with the LNAs in.
 
+### Across the signal's width: the baseband test (2026-10-15, 12:35)
+
+Every sweep above puts the tone 1 MHz above the Pluto LO, so the two channels' analog baseband filters were only seen
+at +1 MHz, while a 20 MHz wide signal fills ±10 MHz. New mode `chain_compare.py --lo`: the Pluto stays at 5819.5 MHz
+(20 MS/s, RF bandwidth 20 MHz, gain 50) and the HackRF tone steps from −9 to +9 MHz (`bb1 LO5819.5 fs20 bw20`), then a
+normal sweep at the same tone frequencies (`bb1 ref offset+1`), same wiring as M1b. Their ratio leaves only the baseband
+part (`logs/chain_compare_bb1_lo5819.5.log`, `logs/chain_compare_bb1_ref.log`, `logs/bb1_baseband_vs_ref.txt`).
+
+- **Baseband part of RX2/RX1: −0.02 to +0.13 dB, −0.2 to +0.8° over ±9 MHz** (rms 0.07 dB / 0.39°; within ±7 MHz
+  ≤ 0.10 dB / 0.6°). The point at +1 MHz, set up identically in both sweeps, agrees to 0.01 dB / 0.0°.
+- So the two channels' baseband filters match, and K from the RF sweep holds across the whole 20 MHz signal.
+- Both channels lose ~6 dB at ±9 MHz with these settings (common roll-off, cancels in the ratio). If the receiving
+  software uses a different sample rate or RF bandwidth, repeat this test with `--fs`/`--rfbw` set to match (~40 s).
+- The normal sweep at 5820.5 (−1.02 dB, +172.7°) repeats the M1b sweep 25 minutes earlier (−1.03 dB, +172.5° at 5820).
+
 ## 4. Rules for calibration
 
 - **No external attenuators in the cable path, whatever the source.** With the Pluto's TX1 that is because of the board leak
@@ -478,6 +493,7 @@ then the same with the cable ends swapped at the splitter (M2: cable A on out2, 
 ```
 python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --freqs 5500:6000:10 --label "..."   # 25-65 s
 python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --live --freqs 5820                          # live
+python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --lo 5819.5 --offsets=-9:9:1 --label "..."     # baseband, ~20 s
 python3 swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4 "hk0 M4:"   # splitter / cable / input split
 python3 part_solve.py insert --base "<label>" --with "<label>" --path 1   # one part's loss / phase / group delay
 python3 part_solve.py swap --a "<label>" --b "<label>"                    # difference of two parts swapped between paths

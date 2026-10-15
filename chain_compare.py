@@ -37,6 +37,14 @@ Leak check: unplug at the splitter input and put 50 ohm on it; what is left is t
   [HackRF]-(barrel)-[splitter]=cable=>[RX1]
                               =cable=>[RX2]
   python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --freqs 5500:6000:10 --label "..."
+
+--lo (HackRF only): the Pluto stays tuned to --lo and the HackRF tone steps through --offsets around it, so the tone
+crosses the receiver's baseband instead of the RF band. A normal sweep always puts the tone at LO + 1 MHz, so it sees
+the RF parts at every frequency but the two channels' analog baseband filters only at +1 MHz. A 20 MHz wide signal
+uses the whole baseband, and filter differences between the channels show up towards its edges. Divide by a normal
+sweep at the same tone frequencies (same wiring) to get the baseband part alone. Offsets within 0.3 MHz of 0 (DC is
+removed) are skipped. --rfbw sets the analog bandwidth (default --fs); use what the receiving software will use.
+  python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --lo 5819.5 --offsets=-9:9:1 --label "..."
 """
 import argparse
 import datetime
@@ -54,6 +62,9 @@ ap.add_argument("--uri", default="ip:192.168.2.1")
 ap.add_argument("--freqs", default="5400:6000:50", help="MHz: list '5750,5800' or range 'start:stop:step'")
 ap.add_argument("--offset", type=float, default=1.0, help="tone offset above the LO, MHz")
 ap.add_argument("--fs", type=float, default=20, help="MS/s")
+ap.add_argument("--rfbw", type=float, help="analog RF bandwidth, MHz (default: --fs)")
+ap.add_argument("--lo", type=float, help="MHz: keep the Pluto here and step the HackRF tone through --offsets")
+ap.add_argument("--offsets", default="-9:9:1", help="MHz from --lo: list or range, as --freqs; write --offsets=-9:9:1 (with =) for negative values")
 ap.add_argument("--gain", type=int, default=15, help="RX gain, both channels")
 ap.add_argument("--source", choices=("pluto", "hackrf"), default="pluto",
                 help="pluto: TX1 DDS tone at LO+offset; hackrf: HackRF CW at F, the Pluto's TX switched off")
@@ -65,6 +76,8 @@ ap.add_argument("--label", default="", help="note stored in the log, e.g. 'chain
 ap.add_argument("--log", default="logs/chain_compare.jsonl")
 ap.add_argument("--live", action="store_true", help="stay at the first frequency and print every capture")
 args = ap.parse_args()
+if args.lo is not None and (args.source != "hackrf" or args.live):
+    ap.error("--lo needs --source hackrf and no --live")
 if args.source == "pluto" and args.txatt < 10:
     ap.error("--txatt below 10 dB is refused: with TX1 cabled straight to the splitter that could approach the RX input limit")
 
@@ -73,11 +86,23 @@ N = max(args.samples // NF, 1) * NF  # samples per capture, both channels
 N_LONG = 4 * N  # for weak tones (see weak()): the Pluto's own noise no longer cancels, so average 4x longer
 WIN = np.blackman(NF)
 LOBE = 4  # bins either side of the peak that hold the windowed tone
-if ":" in args.freqs:
-    a, b, s = (float(v) for v in args.freqs.split(":"))
-    FREQS = list(np.arange(a, b + s / 2, s))
+
+
+def mhz_list(text):
+    if ":" in text:
+        a, b, s = (float(v) for v in text.split(":"))
+        return [round(float(v), 6) for v in np.arange(a, b + s / 2, s)]
+    return [float(v) for v in text.split(",")]
+
+
+if args.lo is None:
+    FREQS = mhz_list(args.freqs)
+    OFFS = [args.offset] * len(FREQS)  # tone offset from the Pluto LO at each point
 else:
-    FREQS = [float(v) for v in args.freqs.split(",")]
+    OFFS = [o for o in mhz_list(args.offsets) if abs(o) >= 0.3]
+    if not OFFS or max(abs(o) for o in OFFS) > args.fs / 2 - 0.5:
+        ap.error(f"--offsets must lie within +-{args.fs / 2 - 0.5:g} MHz at --fs {args.fs:g}")
+    FREQS = [args.lo + o for o in OFFS]
 if args.source == "hackrf" and min(FREQS) < 4000 and args.txgain > 30:
     ap.error("below 4 GHz the HackRF puts out up to a few dBm even with its amp off; straight into the splitter that is "
              "close to the Pluto's +2.5 dBm input limit. Use --txgain 30 or less.")
@@ -94,7 +119,7 @@ def tx_level(att):
 def configure(lo):
     attr("-c", "ad9361-phy", "altvoltage0", "frequency", str(int(lo)))  # RX LO
     attr("-c", "ad9361-phy", "voltage0", "sampling_frequency", str(int(args.fs * 1e6)))
-    attr("-i", "-c", "ad9361-phy", "voltage0", "rf_bandwidth", str(int(args.fs * 1e6)))
+    attr("-i", "-c", "ad9361-phy", "voltage0", "rf_bandwidth", str(int((args.rfbw or args.fs) * 1e6)))
     for ch in ("voltage0", "voltage1"):
         attr("-i", "-c", "ad9361-phy", ch, "gain_control_mode", "manual")
         attr("-i", "-c", "ad9361-phy", ch, "hardwaregain", str(args.gain))
@@ -162,11 +187,17 @@ def tone(p, i):
 
 
 bins = (np.arange(NF) - NF / 2) * args.fs / NF  # MHz
-if args.source == "hackrf":
-    win = np.abs(bins - args.offset) < 0.2  # HackRF clock offset
-else:
+
+
+def window(off):
+    """Bins where the tone is searched, for a tone at LO + off MHz."""
+    if args.source == "hackrf":
+        return np.abs(bins - off) < 0.2  # HackRF clock offset
     # the tone sits at +offset; look at -offset too in case the DDS sideband comes out the other way round
-    win = (np.abs(np.abs(bins) - args.offset) < 0.02)
+    return np.abs(np.abs(bins) - off) < 0.02
+
+
+win = window(OFFS[0])
 os.makedirs(os.path.dirname(args.log) or ".", exist_ok=True)
 
 
@@ -254,7 +285,10 @@ def steady(st):
 
 
 diffs, phases = [], []
-if args.source == "hackrf":
+if args.lo is not None:
+    print(f"RX gain {args.gain} dB both channels, Pluto LO fixed at {args.lo} MHz ({args.fs:g} MS/s, RF bandwidth "
+          f"{args.rfbw or args.fs:g} MHz), HackRF CW at LO + offset (TX gain {args.txgain}, amp off), Pluto TX off. {args.label}")
+elif args.source == "hackrf":
     print(f"RX gain {args.gain} dB both channels, HackRF CW at F (TX gain {args.txgain}, amp off), Pluto LO at "
           f"F-{args.offset} MHz, Pluto TX off. {args.label}")
 else:
@@ -296,9 +330,10 @@ try:
             time.sleep(0.8)  # a capture is only 3 ms; about 1 line/s is enough to watch
     print("  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2")
     rows = []
-    configure((FREQS[0] - args.offset) * 1e6)
-    for F in FREQS:
-        set_lo((F - args.offset) * 1e6)
+    configure((FREQS[0] - OFFS[0]) * 1e6)
+    for F, ofs in zip(FREQS, OFFS):
+        win = window(ofs)
+        set_lo((F - ofs) * 1e6)
         capture()  # let the LO and calibration settle
         found = source_on(F)
         n = N
@@ -322,6 +357,7 @@ try:
         i, caps = st["i"], st["caps"]
         row = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "label": args.label, "f_mhz": F,
                "gain": args.gain, "source": args.source, "tone_mhz": round(float(bins[i]), 4),
+               "lo_mhz": round(F - ofs, 4), "offset_mhz": ofs, "fs": args.fs, "rfbw": args.rfbw or args.fs,
                "rx1_dbfs": round(float(np.median(st["t1"])), 2), "rx2_dbfs": round(float(np.median(st["t2"])), 2),
                "rx1_snr": round(float(st["s1"]), 1), "rx2_snr": round(float(st["s2"]), 1),
                "rx1_off_snr": round(float(tone(off[0], i)[1]), 1), "rx2_off_snr": round(float(tone(off[1], i)[1]), 1),
@@ -341,7 +377,7 @@ try:
         with open(args.log, "a") as fh:
             fh.write(json.dumps(row) + "\n")
         flag = "  CLIP" if max(row["rx1_clip"], row["rx2_clip"]) > 0 else ""
-        flag += "  (tone at -offset)" if bins[i] < 0 else ""
+        flag += "  (tone at -offset)" if bins[i] * ofs < 0 else ""
         flag += "  UNSTABLE" if row["unstable"] else (f"  (steady after {retakes} retake(s))" if retakes else "")
         flag += "  weak, long captures" if n == N_LONG else ""
         print(f"{F:7.1f}  | {row['rx1_dbfs']:7.1f} {row['rx1_snr']:5.1f} {row['rx1_off_snr']:5.1f}  | "
