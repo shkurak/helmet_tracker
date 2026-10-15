@@ -22,6 +22,19 @@ chain   --a: the finished chains on their own RX ports, chain 1 fed from splitte
         K itself would fail because K holds the ~170 deg between the Pluto inputs. --out writes K per frequency
         to a JSON file for the receiving software.
           python3 part_solve.py chain --a "final M1" --b "final M2" --out cal/chain_cal.json
+level   --run: a chain_compare.py --txgains run (HackRF level stepped at one frequency) with a limiter on path --path
+        and a plain reference path, each behind a 20 dB attenuator. The reference's level stands for the limiter's
+        input. The ratio limiter path / reference path, relative to the lowest steps, is the limiter's compression and
+        phase change; the HackRF and LNA's own compression and the HackRF's step errors cancel in it. Printed: where
+        the compression reaches 0.2-10 dB and the phase moves 1-10 deg, how much the output still rises over the top
+        6 dB of input, the amp's gain (from the TX gains run both with and without it), how far the HackRF + LNA
+        were compressed at the top, and the linearity check (top and a low step at lower RX gain). The limiter
+        reflects what it stops, and the splitter's finite isolation lets a little of that into the reference path,
+        so expect ~0.5 dB / few deg of extra wobble once it limits hard. --dbm0 (Pluto input in dBm that reads 0 dBFS
+        at RX gain 0, an estimate) adds estimated dBm at the limiter, counting --pad dB between it and the RX port.
+        --leak: the same run with the limiter path unscrewed at its input (chain_compare.py --open-path): per step,
+        how far the radiation stays below the limiter's output, and the worst error it can cause in the ratio.
+          python3 part_solve.py level --run "lim A dotCable" --path 1 --leak "lim A leak"
 
 Where a part stops more than --max-loss dB, its path is close to the pickup floor (~55 dB below the cabled
 level on this bench) and those rows are marked "?".
@@ -47,6 +60,14 @@ p = sub.add_parser("chain")
 p.add_argument("--a", required=True, help="label prefix: chain 1 from out1 to RX1, chain 2 from out2 to RX2")
 p.add_argument("--b", required=True, help="label prefix: the same chains, cable ends swapped at the splitter")
 p.add_argument("--out", help="JSON file for the correction K per frequency")
+p = sub.add_parser("level")
+p.add_argument("--run", required=True, help="label prefix of a chain_compare.py --txgains run")
+p.add_argument("--path", type=int, choices=(1, 2), required=True,
+               help="the limiter sits on the path to RX1 or RX2; the other path is the reference")
+p.add_argument("--base", type=int, default=5, help="number of lowest steps that set the small-signal ratio")
+p.add_argument("--dbm0", type=float, help="estimated Pluto input (dBm) that reads 0 dBFS at RX gain 0")
+p.add_argument("--pad", type=float, default=20, help="dB between each path and its RX port (for --dbm0)")
+p.add_argument("--leak", help="label prefix of the same run with the limiter path open at its input (--open-path)")
 args = ap.parse_args()
 
 rows = [json.loads(line) for line in open(args.log) if line.strip()]
@@ -73,6 +94,151 @@ def layout(prefix):
 db = lambda z: 20 * np.log10(np.abs(z))
 deg = lambda z: np.degrees(np.angle(z))
 lo, hi = (float(x) for x in args.band.split(":"))
+
+
+def zrow(r):
+    return 10 ** (r["diff_db"] / 20) * np.exp(1j * np.radians(r["phase_deg"]))
+
+
+def level_mode():
+    run = [r for r in rows if r.get("label", "").startswith(args.run) and "amp" in r]
+    if not run:
+        raise SystemExit(f"no level-mode rows with a label starting with {args.run!r} in {args.log}")
+    gains = [r["gain"] for r in run]
+    g0 = max(set(gains), key=gains.count)  # the run's RX gain; the linearity check used less
+    steps = {}
+    for r in run:  # latest row per step
+        if r["gain"] == g0:
+            steps[(r["txgain"], r["amp"])] = r
+    bad = [k for k, r in steps.items() if not r.get("found", True) or r.get("unstable", False)]
+    if bad:
+        print(f"skipped {len(bad)} steps with no tone or unstable captures: {sorted(bad)}")
+    ref_k, lim_k = ("rx2_dbfs", "rx1_dbfs") if args.path == 1 else ("rx1_dbfs", "rx2_dbfs")
+    main = sorted((r for k, r in steps.items() if k not in bad), key=lambda r: r[ref_k])
+    if len(main) < args.base + 2:
+        raise SystemExit(f"only {len(main)} usable steps")
+    sgn = -1 if args.path == 1 else 1  # limiter path / reference = (RX2/RX1)**sgn
+    q = np.array([zrow(r) ** sgn for r in main])
+    ref, lim = np.array([r[ref_k] for r in main]), np.array([r[lim_k] for r in main])
+    nb = args.base
+    qb = np.median(np.abs(q[:nb])) * np.exp(1j * np.angle(np.mean(q[:nb] / np.abs(q[:nb]))))
+    comp = db(q / qb)
+    dph = np.degrees(np.unwrap(np.angle(q / qb)))
+    xin = ref - np.median(ref[:nb])  # input rise over the small-signal steps
+    est = (lambda v: v - g0 + args.dbm0 + args.pad) if args.dbm0 is not None else None
+    print(f"limiter on path {args.path}, reference path {3 - args.path}; run {args.run!r}, RX gain {g0}, "
+          f"{run[0]['f_mhz']:g} MHz; sorted by the reference level")
+    print("TXg amp | ref dBFS  lim dBFS | lim/ref dB    deg | noise dB deg" + (" | est dBm in   out" if est else ""))
+    for j, r in enumerate(main):
+        line = (f"{r['txgain']:3d} {'ON ' if r['amp'] else 'off'} | {ref[j]:8.2f} {lim[j]:8.2f} | {comp[j]:+8.2f} "
+                f"{dph[j]:+7.1f} | {r['noise_db']:.3f} {r['noise_deg']:.2f}")
+        print(line + (f" | {est(ref[j]):+6.1f} {est(lim[j]):+6.1f}" if est else ""))
+    print()
+    print(f"small signal: the lowest {nb} steps ({ref[0]:.1f} to {ref[nb - 1]:.1f} dBFS) agree within "
+          f"{np.ptp(comp[:nb]):.2f} dB / {np.ptp(dph[:nb]):.1f} deg")
+
+    # The source chain (HackRF + LNA, seen through the reference path): level against the HackRF setting.
+    on = {r["txgain"]: r[ref_k] for r in main if r["amp"]}
+    off = {r["txgain"]: r[ref_k] for r in main if not r["amp"]}
+    both = sorted(set(on) & set(off))[:5]
+    amp_db = float(np.median([on[g] - off[g] for g in both])) if both else (0.0 if not on else np.nan)
+    if both:
+        print(f"amp gain {amp_db:+.1f} dB (TX gains {both[0]}-{both[-1]}, run with and without it)")
+    if np.isfinite(amp_db):
+        lin = np.array([r["txgain"] + (amp_db if r["amp"] else 0) for r in main])
+        o = np.argsort(lin)
+        sc = (ref - lin)[o]
+        sc -= np.median(sc[:nb])
+        print(f"source chain (HackRF + LNA, through the reference path): {sc[-1]:+.1f} dB from linear at the top step, "
+              f"the reference rose {ref.max() - ref.min():.1f} dB over a {lin.max() - lin.min():.1f} dB span of settings")
+
+    def cross(y, level):
+        """Interpolated index where y first reaches level (y falling or rising past it), or None."""
+        hit = np.flatnonzero((y >= level) if level > 0 else (y <= level))
+        if not len(hit) or hit[0] == 0:
+            return None
+        j = hit[0]
+        return j - 1 + (level - y[j - 1]) / (y[j] - y[j - 1])
+
+    def at(v, x):
+        return float(np.interp(x, np.arange(len(v)), v))
+
+    for c in (0.2, 0.5, 1, 3, 6, 10):
+        x = cross(comp, -c)
+        if x is None:
+            print(f"compression {c:g} dB: not reached (at most {-comp.min():.2f} dB)")
+            break
+        txt = (f"compression {c:4g} dB at {at(xin, x):5.1f} dB above the small-signal steps (ref {at(ref, x):6.1f} dBFS), "
+               f"output {at(lim, x):6.1f} dBFS, phase {at(dph, x):+6.1f} deg")
+        print(txt + (f"; est. limiter in {est(at(ref, x)):+.1f} dBm, out {est(at(lim, x)):+.1f} dBm" if est else ""))
+    for t in (1, 3, 10):
+        x = cross(np.abs(dph), t)
+        if x is None:
+            print(f"phase change {t} deg: not reached (at most {np.abs(dph).max():.1f} deg)")
+            break
+        print(f"phase change {t:2d} deg at {at(xin, x):5.1f} dB above the small-signal steps (ref {at(ref, x):6.1f} dBFS), "
+              f"compression {-at(comp, x):.2f} dB")
+    top = xin >= xin.max() - 6
+    if top.sum() >= 3 and np.ptp(ref[top]) >= 2:
+        k = np.polyfit(ref[top], lim[top], 1)[0]
+        print(f"top {np.ptp(ref[top]):.1f} dB of input: the output rises {k:.2f} dB per dB (1 = no limiting, 0 = flat)")
+    j = int(np.argmax(lim))
+    print(f"highest output {lim[j]:.1f} dBFS at ref {ref[j]:.1f} dBFS" + (f" (est. {est(lim[j]):+.1f} dBm at the limiter "
+          f"output; the Pluto's limit is +2.5 dBm)" if est else ""))
+
+    chk = [r for r in run if r["gain"] != g0 and r.get("found", True) and not r.get("unstable", False)]
+    if chk:
+        print(f"linearity check at RX gain {chk[0]['gain']} (vs {g0}):")
+        dd = []
+        for r in chk:
+            m = steps.get((r["txgain"], r["amp"]))
+            if m is None:
+                continue
+            d = zrow(r) / zrow(m)
+            dd.append(d)
+            print(f"  TX gain {r['txgain']} {'ON ' if r['amp'] else 'off'}: RX1 {r['rx1_dbfs'] - m['rx1_dbfs']:+.2f} dB, "
+                  f"RX2 {r['rx2_dbfs'] - m['rx2_dbfs']:+.2f} dB, RX2/RX1 {db(d):+.2f} dB {deg(d):+.1f} deg")
+        if len(dd) >= 2:
+            e = dd[-2] / dd[-1]
+            print(f"  top minus bottom: {db(e):+.2f} dB {deg(e):+.1f} deg (the Pluto is linear at the top if within "
+                  f"~0.1 dB / 1 deg; otherwise the reference channel was compressing)")
+
+    if args.leak:
+        lrun = [r for r in rows if r.get("label", "").startswith(args.leak) and "amp" in r]
+        if not lrun:
+            raise SystemExit(f"no level-mode rows with a label starting with {args.leak!r} in {args.log}")
+        lg = [r["gain"] for r in lrun]
+        lk = {(r["txgain"], r["amp"]): r for r in lrun if r["gain"] == max(set(lg), key=lg.count)}
+        snr_k, floor_k = ("rx1_snr", "rx1_floor") if args.path == 1 else ("rx2_snr", "rx2_floor")
+        print(f"leak check {args.leak!r}: path {args.path} open at the limiter's input; margin = limiter output in the "
+              f"main run minus what the open path still shows, both against the reference (the HackRF's drift cancels)")
+        print("TXg amp | margin dB | worst error dB  deg")
+        ms = []
+        for r in main:
+            L = lk.get((r["txgain"], r["amp"]))
+            if L is None or not L.get("found", True):
+                continue
+            floor = L[snr_k] < 6  # the open path showed (next to) nothing: count it at 6 dB over its noise, a bound
+            leak = L[floor_k] + 6 if floor and floor_k in L else L[lim_k]
+            m = (r[lim_k] - r[ref_k]) - (leak - L[ref_k])
+            a = 10 ** (-m / 20)
+            ms.append((m, floor))
+            print(f"{r['txgain']:3d} {'ON ' if r['amp'] else 'off'} | {'>=' if floor else '  '}{m:6.1f}  | "
+                  f"{20 * np.log10(1 + a):10.3f} {np.degrees(np.arcsin(min(a, 1))):5.2f}")
+        err = lambda m: (20 * np.log10(1 + 10 ** (-m / 20)), np.degrees(np.arcsin(min(10 ** (-m / 20), 1))))
+        seen_m = [m for m, floor in ms if not floor]
+        if seen_m:
+            print(f"where the open path showed the tone ({len(seen_m)} steps): smallest margin {min(seen_m):.1f} dB, so "
+                  f"the radiation moves the ratio by at most {err(min(seen_m))[0]:.3f} dB / {err(min(seen_m))[1]:.2f} deg")
+        if len(seen_m) < len(ms):
+            m = ms[-1][0]
+            print(f"{len(ms) - len(seen_m)} steps showed nothing on the open path; there the margin is only bounded by the "
+                  f"noise (at the top step >= {m:.1f} dB, at most {err(m)[0]:.3f} dB / {err(m)[1]:.2f} deg)")
+
+
+if args.mode == "level":
+    level_mode()
+    raise SystemExit
 
 if args.mode == "insert":
     A, B = layout(args.base), layout(args.withp)

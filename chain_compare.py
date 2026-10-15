@@ -17,7 +17,7 @@ fake notches and slopes. Without attenuators it sits about 40 dB below. To check
   python3 chain_compare.py --label "chains, C->RX1 D->RX2"
   python3 chain_compare.py --live --freqs 5800                 # one frequency, about 1 line/s
 
---source hackrf: the HackRF sends a CW carrier at F instead (amp always off, level with --txgain), and the Pluto's TX is
+--source hackrf: the HackRF sends a CW carrier at F instead (amp off, level with --txgain), and the Pluto's TX is
 switched off completely (DDS at zero, both TX outputs at -89.75 dB, TX LO powered down). There is no board leak then,
 but the HackRF's own radiation reaches the cables and the Pluto: with 2x 20 dB attenuators between the HackRF and the
 splitter it was only 10-15 dB below the cabled tone and moved RX2-RX1 by up to 1.4 dB and 7 degrees. So the same rule
@@ -45,11 +45,47 @@ uses the whole baseband, and filter differences between the channels show up tow
 sweep at the same tone frequencies (same wiring) to get the baseband part alone. Offsets within 0.3 MHz of 0 (DC is
 removed) are skipped. --rfbw sets the analog bandwidth (default --fs); use what the receiving software will use.
   python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --lo 5819.5 --offsets=-9:9:1 --label "..."
+
+--txgains (level mode, HackRF only, one frequency): the Pluto and the HackRF stay at --freqs, and the HackRF level steps
+through --txgains with its amp off, then through --amp-txgains with the amp on (+8...14 dB at 5.8 GHz; the overlap shows
+how much). Made for testing a limiter: the LNA between the HackRF and the splitter, the limiter on one path, a 20 dB
+attenuator in front of each RX port. The plain path is the reference for the limiter's input level, and
+`part_solve.py level` turns the run into the limiter's compression and phase change against its input.
+  [HackRF]-(D)-[LNA]-(B)-[splitter]=cable A=>[limiter A]-(C)-[20 dB]=>[RX1]
+                                   =cable B=>[20 dB]=>[RX2]
+  python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "..."
+Safety. The Pluto's RX limit is +2.5 dBm. The HackRF gives at most 0 dBm at 4-6 GHz (FAQ: -10...0 dBm, amp on), so
+only the LNA can push an RX port over the limit, and only if an attenuator is missing: with both in place an RX port
+gets at most the LNA's saturated output - 24 dB, under -2 dBm even for a +22 dBm LNA. The run guards that:
+- The first step must be amp off, TX gain <= 25: harmless even with no attenuators (<= about -10 dBm at an RX port).
+- Wiring check there, at RX gain 50 (where the bare chains were measured: HackRF -> splitter -> cables -> RX read
+  -25 dBFS at TX gain 27, 5820 MHz), so the gain table plays no part. Both channels must read the bare level -12/+8 dB
+  (+ --expect; LNA +20 with attenuators -20 makes 0): a missing attenuator shows as +20 dB (as +8 even if the LNA
+  only gave 8 dB). The two channels must agree within 8 dB: one missing attenuator shows as a 20 dB difference
+  whatever the HackRF's level or the LNA's gain. Too weak by 12 dB means the LNA is off (its powerbank switches off
+  at low load) or gives under 8 dB (then measure it and set --expect). Any of these stops the run. The same tone is
+  then read at --gain, and what the gain table loses against the nominal change is added to the cap below.
+- Steps may raise the level by at most 2 dB (the amp counted as +14 dB), checked before anything is sent.
+- After every step: a channel that rises more than 5 dB beyond the step (a joint or attenuator came loose), or a tone
+  that vanished (the level above it would be unchecked), stops the run; so does one that falls more than 10 dB beyond
+  the step (the LNA switched off: its powerbank cuts out at low load, the data would be useless). A channel at an estimated RX input of 0 dBm,
+  on a deliberately pessimistic scale (C_SAFE: as if the HackRF gave -10 dBm at TX gain 47 with the amp OFF, about 8 dB
+  more than expected; plus the measured gain-table loss), ends the stepping, as does clipping. The cap trusts the
+  Pluto's reading; it is the last line behind the wiring check, for the case of both attenuators missing.
+- SIGINT, SIGTERM and SIGHUP close the HackRF with its amp off; the amp is never on outside --amp-txgains steps.
+  A killed process (kill -9, a crash, a pulled cable) can leave the HackRF sending: unplug its USB before touching
+  the wiring after any run that did not end with "HackRF closed, amp off".
+At the end the last step and a low one (the strongest at least 10 dB below the top) are taken again with --check-gain
+dB less RX gain: if the Pluto itself stays linear at the top, RX2/RX1 changes the same at both.
+--open-path 1 (or 2): leak check, the same run with that path unscrewed at the limiter's input on purpose. The wiring
+check then requires the other channel at the bare level and the open one at least 15 dB below it; whatever the open
+channel still shows at each step is radiation (`part_solve.py level --leak`).
 """
 import argparse
 import datetime
 import json
 import os
+import signal
 import subprocess
 import time
 
@@ -69,15 +105,41 @@ ap.add_argument("--gain", type=int, default=15, help="RX gain, both channels")
 ap.add_argument("--source", choices=("pluto", "hackrf"), default="pluto",
                 help="pluto: TX1 DDS tone at LO+offset; hackrf: HackRF CW at F, the Pluto's TX switched off")
 ap.add_argument("--txatt", type=float, default=30, help="TX1 attenuation, dB (0 = full power, 89.75 = off)")
-ap.add_argument("--txgain", type=int, default=47, help="HackRF TX VGA gain 0-47, amp always off (--source hackrf)")
+ap.add_argument("--txgain", type=int, default=27, help="HackRF TX VGA gain 0-47 (--source hackrf), amp off")
+ap.add_argument("--txgains", help="level mode: HackRF TX gains to step through at one frequency, amp off, e.g. 25:47:1")
+ap.add_argument("--amp-txgains", help="level mode: then these TX gains with the amp on, e.g. 27:47:1")
+ap.add_argument("--expect", type=float, default=0,
+                help="dB the parts in front of the RX ports add relative to the bare chains, for the wiring check "
+                     "(LNA +20 with 20 dB attenuators: 0)")
+ap.add_argument("--open-path", type=int, choices=(1, 2),
+                help="level mode: leak check with this path unscrewed at the limiter's input on purpose")
+ap.add_argument("--check-gain", type=int, default=10,
+                help="level mode: repeat the last step and a low one with this many dB less RX gain (0: skip)")
 ap.add_argument("--reps", type=int, default=5, help="captures per frequency")
 ap.add_argument("--samples", type=int, default=1 << 16, help="samples per capture and channel (65536 = 3.3 ms at 20 MS/s)")
 ap.add_argument("--label", default="", help="note stored in the log, e.g. 'chains, C->RX1 D->RX2'")
 ap.add_argument("--log", default="logs/chain_compare.jsonl")
 ap.add_argument("--live", action="store_true", help="stay at the first frequency and print every capture")
 args = ap.parse_args()
+
+
+def _stop(signum, frame):
+    raise SystemExit(f"stopped by signal {signum}")  # runs the finally below: HackRF closed, amp off
+
+
+signal.signal(signal.SIGTERM, _stop)
+signal.signal(signal.SIGHUP, _stop)
 if args.lo is not None and (args.source != "hackrf" or args.live):
     ap.error("--lo needs --source hackrf and no --live")
+LEVEL = args.txgains is not None
+if LEVEL and (args.source != "hackrf" or args.live or args.lo is not None):
+    ap.error("--txgains needs --source hackrf and no --live / --lo")
+if args.amp_txgains and not LEVEL:
+    ap.error("--amp-txgains needs --txgains")
+if args.open_path and not LEVEL:
+    ap.error("--open-path needs --txgains")
+if LEVEL and not -10 <= args.gain - args.check_gain:
+    ap.error("--gain minus --check-gain must stay at or above -10 (the Pluto's lowest RX gain at 5.8 GHz)")
 if args.source == "pluto" and args.txatt < 10:
     ap.error("--txatt below 10 dB is refused: with TX1 cabled straight to the splitter that could approach the RX input limit")
 
@@ -86,6 +148,13 @@ N = max(args.samples // NF, 1) * NF  # samples per capture, both channels
 N_LONG = 4 * N  # for weak tones (see weak()): the Pluto's own noise no longer cancels, so average 4x longer
 WIN = np.blackman(NF)
 LOBE = 4  # bins either side of the peak that hold the windowed tone
+
+
+AMP_NOM = 14  # dB the amp is credited with when step sizes are checked (it gives about 8-14 dB at 5.8 GHz)
+
+
+def nominal(g, amp):
+    return g + (AMP_NOM if amp else 0)
 
 
 def mhz_list(text):
@@ -103,9 +172,29 @@ else:
     if not OFFS or max(abs(o) for o in OFFS) > args.fs / 2 - 0.5:
         ap.error(f"--offsets must lie within +-{args.fs / 2 - 0.5:g} MHz at --fs {args.fs:g}")
     FREQS = [args.lo + o for o in OFFS]
-if args.source == "hackrf" and min(FREQS) < 4000 and args.txgain > 30:
+STEPS = []  # level mode: (TX gain, amp) in order
+if LEVEL:
+    raw = [(g, False) for g in mhz_list(args.txgains)] + \
+          [(g, True) for g in (mhz_list(args.amp_txgains) if args.amp_txgains else [])]
+    if len(FREQS) != 1 or any(not 0 <= g <= 47 or g != int(g) for g, _ in raw):
+        ap.error("level mode needs one frequency in --freqs and whole TX gains 0-47")
+    STEPS = [(int(g), amp) for g, amp in raw]
+    if not 5500 <= FREQS[0] <= 6000:
+        ap.error("level mode runs at 5500-6000 MHz, where the bare-chain level for the wiring check was measured")
+    if STEPS[0][1] or STEPS[0][0] > 25:
+        ap.error("the first step must have the amp off and TX gain 25 or less: the wiring check runs there, at a level "
+                 "that is harmless even if an attenuator is missing")
+    top = nominal(*STEPS[0])
+    for g, amp in STEPS[1:]:
+        if nominal(g, amp) > top + 2:
+            ap.error(f"step {g}{' amp' if amp else ''} raises the level by more than 2 dB over the steps before it "
+                     f"(the amp counts as +{AMP_NOM} dB); every level must be checked before the next one")
+        top = max(top, nominal(g, amp))
+if args.source == "hackrf" and min(FREQS) < 4000 and max([g for g, _ in STEPS] if LEVEL else [args.txgain]) > 30:
     ap.error("below 4 GHz the HackRF puts out up to a few dBm even with its amp off; straight into the splitter that is "
              "close to the Pluto's +2.5 dBm input limit. Use --txgain 30 or less.")
+if args.source == "hackrf" and min(FREQS) < 4000 and args.amp_txgains:
+    ap.error("below 4 GHz the amp gives up to +15 dBm: refused")
 
 
 def attr(*a):
@@ -178,12 +267,14 @@ def capture(n=None):
 
 
 def tone(p, i):
-    """Tone power (dBFS) in the main lobe around bin i, noise-corrected, and its SNR over the noise in the lobe."""
+    """Tone power (dBFS) in the main lobe around bin i, noise-corrected, its SNR over the noise in the lobe, and that
+    noise (dBFS)."""
     f = np.arange(NF)
     near = (np.abs(f - i) > 3 * LOBE) & (np.abs(f - i) < 100)
     noise = np.median(p[near])
     lobe = p[i - LOBE:i + LOBE + 1].sum() - (2 * LOBE + 1) * noise
-    return 10 * np.log10(max(lobe, 1e-15)), 10 * np.log10(max(lobe / ((2 * LOBE + 1) * noise), 1e-6))
+    return (10 * np.log10(max(lobe, 1e-15)), 10 * np.log10(max(lobe / ((2 * LOBE + 1) * noise), 1e-6)),
+            10 * np.log10((2 * LOBE + 1) * noise))
 
 
 bins = (np.arange(NF) - NF / 2) * args.fs / NF  # MHz
@@ -211,7 +302,7 @@ def seen(p1, p2):
     return max(np.max(p[win]) / np.median(p) for p in (p1, p2)) > 30
 
 
-hackrf = HackRFCW(args.txgain) if args.source == "hackrf" else None
+hackrf = None  # opened inside the try below, so the finally always closes it
 FIXES = ("retune", "retune", "restart", "restart")
 
 
@@ -267,6 +358,7 @@ def summarize(caps):
     return {"i": i, "caps": caps, "t1": t1, "t2": t2,
             "noise_db": float(np.sqrt(np.mean(v_db))), "noise_deg": float(np.degrees(np.sqrt(np.mean(v_ph)))),
             "s1": np.median([tone(c[0], i)[1] for c in caps]), "s2": np.median([tone(c[1], i)[1] for c in caps]),
+            "n1": np.median([tone(c[0], i)[2] for c in caps]), "n2": np.median([tone(c[1], i)[2] for c in caps]),
             "diff": np.median(t2 - t1), "diff_spread": np.ptp(t2 - t1),
             "phase": np.degrees(np.angle(np.exp(1j * (phm + np.median(dev))))), "phase_spread": np.degrees(np.ptp(dev))}
 
@@ -284,16 +376,157 @@ def steady(st):
             st["phase_spread"] <= max(0.5, 6 * st["noise_deg"]))
 
 
+BARE_DBFS, BARE_GAIN, BARE_TX = -25.0, 50, 27  # bare chains (HackRF -> splitter -> cables -> limiters -> RX) at 5820 MHz,
+# amp off (comp6 final M1b/M2b, 2026-10-15); the HackRF drifted up to 3 dB within an hour that day
+C_SAFE = 41  # RX input dBm = dBFS - RX gain + C, pessimistic: the bare chains' -25 dBFS at gain 50 taken as -34 dBm,
+# i.e. a HackRF giving -10 dBm at TX gain 47 with the amp OFF (expected nearer -18, so C about 33)
+CAP_DBM = 0  # no step above an RX input estimated this high on the C_SAFE scale (the limit is +2.5 dBm)
+G_CORR = 6.0  # dB the cap adds for the RX gain table between gain 50 and --gain; the wiring check measures it
+
+
+def wiring_check(F, txgain):
+    """Before the level goes up (see the docstring): both channels at RX gain 50 against the bare chains, and against
+    each other; then the same tone at --gain, for the RX gain table. Stops the run (the HackRF is closed with its amp
+    off) on any doubt."""
+    global G_CORR
+    for ch in ("voltage0", "voltage1"):
+        attr("-i", "-c", "ad9361-phy", ch, "hardwaregain", str(BARE_GAIN))
+    capture()  # settle
+    if not seen(*capture()[:2]):
+        raise SystemExit("STOP (wiring check): no tone at all. Is the LNA powered (LED) and every joint made?")
+    caps = [capture() for _ in range(3)]
+    st = summarize(caps)
+    for ch in ("voltage0", "voltage1"):
+        attr("-i", "-c", "ad9361-phy", ch, "hardwaregain", str(args.gain))
+    capture()
+    stg = summarize([capture(N_LONG) for _ in range(3)])
+    exp = BARE_DBFS + (txgain - BARE_TX) + args.expect
+    d = [float(np.median(st[k])) - exp for k in ("t1", "t2")]
+    print(f"wiring check at TX gain {txgain}, amp off, RX gain {BARE_GAIN}: RX1 {d[0]:+.1f} dB, RX2 {d[1]:+.1f} dB from the "
+          f"bare chains{f' {args.expect:+g} dB' if args.expect else ''} (limits -12/+8 dB" +
+          (f", path {args.open_path} >= 15 dB below the other)" if args.open_path else ", channels within 8 dB)"))
+    if max(max(c[3]) for c in caps) > 0:
+        raise SystemExit("STOP (wiring check): clipping at RX gain 50 at the lowest level. An attenuator is missing.")
+    used = [2 - args.open_path] if args.open_path else [0, 1]
+    if max(d[k] for k in used) > 8:
+        raise SystemExit("STOP (wiring check): far stronger than expected. Is an attenuator missing in front of an RX port? "
+                         "Nothing was raised; the HackRF is off.")
+    if min(d[k] for k in used) < -12:
+        raise SystemExit("STOP (wiring check): far weaker than expected. Is the LNA on (LED; the powerbank switches off at "
+                         "low load), is it the right way round, and is every joint made?")
+    if args.open_path:
+        if d[args.open_path - 1] > d[2 - args.open_path] - 15:
+            raise SystemExit(f"STOP (wiring check): path {args.open_path} is not open (it reads within 15 dB of the other).")
+    elif abs(d[0] - d[1]) > 8:
+        raise SystemExit(f"STOP (wiring check): the channels differ by {abs(d[0] - d[1]):.1f} dB. An attenuator is missing "
+                         "on the stronger one, or a joint is open on the weaker one. Nothing was raised; the HackRF is off.")
+    # How much less the tone reads at --gain than the gain change says: the cap counts it (never less than 0)
+    err = [float(np.median(st[t]) - np.median(stg[t])) - (BARE_GAIN - args.gain)
+           for k, t, s in ((0, "t1", "s1"), (1, "t2", "s2")) if k in used and stg[s] >= 15]
+    if err:
+        G_CORR = max(0.0, max(err))
+        print(f"RX gain {BARE_GAIN} -> {args.gain}: the tone fell {BARE_GAIN - args.gain + max(err):.1f} dB for a "
+              f"{BARE_GAIN - args.gain} dB change; the power cap counts {G_CORR:.1f} dB extra")
+    else:
+        print(f"RX gain {BARE_GAIN} -> {args.gain}: tone too weak to measure the gain table (SNR "
+              f"{min(stg['s1'], stg['s2']):.0f} dB); the power cap counts {G_CORR:.1f} dB extra")
+
+
+def step_guard(row, prev, step, prev_step):
+    """After each step (see the docstring). Raises SystemExit on a vanished tone or a jump; returns a reason to stop
+    raising the level (cap, clipping) or None."""
+    if not row["found"]:
+        raise SystemExit("STOP: the tone vanished above a checked step, so the level is no longer watched. Did the LNA "
+                         "switch off (its powerbank cuts out at low load)? The rows so far are logged.")
+    if prev is not None:
+        dn = nominal(*step) - nominal(*prev_step)
+        for ch in ("rx1", "rx2"):
+            rise = row[ch + "_dbfs"] - prev[ch + "_dbfs"]
+            if row[ch + "_snr"] > 10 and prev[ch + "_snr"] > 10 and rise > dn + 5:
+                raise SystemExit(f"STOP: {ch.upper()} rose {rise:+.1f} dB on a {dn:+d} dB step. A joint or an attenuator "
+                                 "may have come loose (or the LNA came back on).")
+            if prev[ch + "_snr"] > 10 and rise < dn - 10:
+                raise SystemExit(f"STOP: {ch.upper()} fell {rise:+.1f} dB on a {dn:+d} dB step. Did the LNA switch off "
+                                 "(its powerbank cuts out at low load)? The rows so far are logged.")
+    est = max(row["rx1_dbfs"], row["rx2_dbfs"]) - args.gain + C_SAFE + G_CORR
+    if est > CAP_DBM:
+        return f"estimated RX input {est:+.1f} dBm on the pessimistic scale reached the {CAP_DBM:+g} dBm cap"
+    if max(row["rx1_clip"], row["rx2_clip"]) > 0:
+        return "clipping (lower --gain for the top of the range)"
+    return None
+
+
+def measure(F, ofs, key):
+    """One point at the HackRF's current level: tone on, captures (4x longer if weak, retaken if unsteady), tone off.
+    Logs and prints the row and returns it."""
+    found = source_on(F)
+    n = N
+    st = summarize([capture() for _ in range(args.reps)])
+    if found and weak(st):
+        # e.g. a filter skirt or stopband: 27 dB down gave errors up to 0.17 dB / 2 deg with short captures
+        n = N_LONG
+        st = summarize([capture(n) for _ in range(args.reps)])
+    retakes = 0
+    # Captures that disagree beyond their noise mean a transient (a touched cable, a HackRF glitch).
+    # Take the set again, keep the steadiest.
+    while found and not steady(st) and retakes < 2:
+        retakes += 1
+        st2 = summarize([capture(n) for _ in range(args.reps)])
+        if st2["phase_spread"] + 10 * st2["diff_spread"] < st["phase_spread"] + 10 * st["diff_spread"]:
+            st = st2
+    source_off(F)
+    off = capture()
+    if not found:
+        print(f"{key}  | no tone after {len(FIXES)} HackRF retunes/restarts, the row below is noise")
+    i, caps = st["i"], st["caps"]
+    row = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "label": args.label, "f_mhz": F,
+           "gain": args.gain, "source": args.source, "tone_mhz": round(float(bins[i]), 4),
+           "lo_mhz": round(F - ofs, 4), "offset_mhz": ofs, "fs": args.fs, "rfbw": args.rfbw or args.fs,
+           "rx1_dbfs": round(float(np.median(st["t1"])), 2), "rx2_dbfs": round(float(np.median(st["t2"])), 2),
+           "rx1_snr": round(float(st["s1"]), 1), "rx2_snr": round(float(st["s2"]), 1),
+           "rx1_floor": round(float(st["n1"]), 1), "rx2_floor": round(float(st["n2"]), 1),  # noise in the tone's lobe, dBFS
+           "rx1_off_snr": round(float(tone(off[0], i)[1]), 1), "rx2_off_snr": round(float(tone(off[1], i)[1]), 1),
+           "diff_db": round(float(st["diff"]), 2), "diff_spread": round(float(st["diff_spread"]), 2),
+           "phase_deg": round(float(st["phase"]), 1), "phase_spread": round(float(st["phase_spread"]), 1),
+           "rx1_clip": round(float(max(c[3][0] for c in caps)) * 100, 3),
+           "rx2_clip": round(float(max(c[3][1] for c in caps)) * 100, 3),
+           "reps": args.reps, "samples": n, "retakes": retakes,
+           "noise_db": round(st["noise_db"] / np.sqrt(args.reps), 4),  # expected 1-sigma of diff_db
+           "noise_deg": round(st["noise_deg"] / np.sqrt(args.reps), 3),  # and of phase_deg
+           "unstable": bool(found and not steady(st))}
+    if args.source == "hackrf":
+        row.update(txgain=hackrf.txgain, amp=hackrf.amp, found=found)
+    else:
+        row["txatt"] = args.txatt
+    with open(args.log, "a") as fh:
+        fh.write(json.dumps(row) + "\n")
+    flag = "  CLIP" if max(row["rx1_clip"], row["rx2_clip"]) > 0 else ""
+    flag += "  (tone at -offset)" if bins[i] * ofs < 0 else ""
+    flag += "  UNSTABLE" if row["unstable"] else (f"  (steady after {retakes} retake(s))" if retakes else "")
+    flag += "  weak, long captures" if n == N_LONG else ""
+    print(f"{key}  | {row['rx1_dbfs']:7.1f} {row['rx1_snr']:5.1f} {row['rx1_off_snr']:5.1f}  | "
+          f"{row['rx2_dbfs']:7.1f} {row['rx2_snr']:5.1f} {row['rx2_off_snr']:5.1f}  | {row['diff_db']:+6.2f} "
+          f"{row['diff_spread']:5.2f} | {row['phase_deg']:+6.1f} {row['phase_spread']:5.1f} | "
+          f"{row['rx1_clip']:5.2f} {row['rx2_clip']:5.2f}{flag}", flush=True)
+    return row
+
+
 diffs, phases = [], []
 if args.lo is not None:
     print(f"RX gain {args.gain} dB both channels, Pluto LO fixed at {args.lo} MHz ({args.fs:g} MS/s, RF bandwidth "
           f"{args.rfbw or args.fs:g} MHz), HackRF CW at LO + offset (TX gain {args.txgain}, amp off), Pluto TX off. {args.label}")
+elif LEVEL:
+    print(f"RX gain {args.gain} dB both channels, HackRF CW at {FREQS[0]:g} MHz stepping TX gain {args.txgains} amp off"
+          f"{', then ' + args.amp_txgains + ' amp ON' if args.amp_txgains else ''}, Pluto LO at F-{args.offset} MHz, "
+          f"Pluto TX off. {args.label}")
 elif args.source == "hackrf":
     print(f"RX gain {args.gain} dB both channels, HackRF CW at F (TX gain {args.txgain}, amp off), Pluto LO at "
           f"F-{args.offset} MHz, Pluto TX off. {args.label}")
 else:
     print(f"RX gain {args.gain} dB both channels, TX1 attenuation {args.txatt} dB, tone at LO+{args.offset} MHz. {args.label}")
 try:
+    if args.source == "hackrf":
+        hackrf = HackRFCW(STEPS[0][0] if LEVEL else args.txgain)  # opens with the amp off; sends nothing until tuned
     if args.live:
         F = FREQS[0]
         lo = (F - args.offset) * 1e6
@@ -328,62 +561,48 @@ try:
             flag = "  CLIP" if max(clip) > 0 else ""
             print(f"{datetime.datetime.now():%H:%M:%S}  {t1:8.1f}  {t2:8.1f}  {t2 - t1:+6.2f}  {ph:+7.1f}{flag}", flush=True)
             time.sleep(0.8)  # a capture is only 3 ms; about 1 line/s is enough to watch
-    print("  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2")
     rows = []
     configure((FREQS[0] - OFFS[0]) * 1e6)
+    if LEVEL:
+        F, ofs = FREQS[0], OFFS[0]
+        capture()  # let the LO and calibration settle
+        source_on(F)
+        wiring_check(F, STEPS[0][0])
+        print("TXg amp  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2")
+        done, prev = [], None
+        for g, amp in STEPS:
+            hackrf.set_level(g, amp)
+            set_lo((F - ofs) * 1e6)  # re-applies everything if the Pluto rebooted
+            row = measure(F, ofs, f"{g:3d} {'ON ' if amp else 'off'}")
+            rows.append(row)
+            done.append((g, amp))
+            why = step_guard(row, prev, (g, amp), done[-2] if len(done) > 1 else None)
+            if why:
+                print(f"{why}: no higher steps.")
+                break
+            prev = row
+        if args.check_gain:
+            args.gain -= args.check_gain
+            for ch in ("voltage0", "voltage1"):
+                attr("-i", "-c", "ad9361-phy", ch, "hardwaregain", str(args.gain))
+            # A low step: the strongest one at least 10 dB below the top, so it stays clear of the noise at the lower gain
+            top = max(rows[-1]["rx1_dbfs"], rows[-1]["rx2_dbfs"])
+            below = [(max(r["rx1_dbfs"], r["rx2_dbfs"]), k) for k, r in zip(done, rows)
+                     if max(r["rx1_dbfs"], r["rx2_dbfs"]) <= top - 10]
+            low = max(below)[1] if below else done[0]
+            print(f"linearity check: TX gain {done[-1][0]} and {low[0]} again at RX gain {args.gain}")
+            for g, amp in (done[-1], low):
+                hackrf.set_level(g, amp)
+                set_lo((F - ofs) * 1e6)
+                rows.append(measure(F, ofs, f"{g:3d} {'ON ' if amp else 'off'}"))
+        print(f"{len(rows)} rows logged; analyse with: python3 part_solve.py level --run \"{args.label}\" --path 1")
+        raise SystemExit
+    print("  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2")
     for F, ofs in zip(FREQS, OFFS):
         win = window(ofs)
         set_lo((F - ofs) * 1e6)
         capture()  # let the LO and calibration settle
-        found = source_on(F)
-        n = N
-        st = summarize([capture() for _ in range(args.reps)])
-        if found and weak(st):
-            # e.g. a filter skirt or stopband: 27 dB down gave errors up to 0.17 dB / 2 deg with short captures
-            n = N_LONG
-            st = summarize([capture(n) for _ in range(args.reps)])
-        retakes = 0
-        # Captures that disagree beyond their noise mean a transient (a touched cable, a HackRF glitch).
-        # Take the set again, keep the steadiest.
-        while found and not steady(st) and retakes < 2:
-            retakes += 1
-            st2 = summarize([capture(n) for _ in range(args.reps)])
-            if st2["phase_spread"] + 10 * st2["diff_spread"] < st["phase_spread"] + 10 * st["diff_spread"]:
-                st = st2
-        source_off(F)
-        off = capture()
-        if not found:
-            print(f"{F:7.1f}  | no tone after {len(FIXES)} HackRF retunes/restarts, the row below is noise")
-        i, caps = st["i"], st["caps"]
-        row = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "label": args.label, "f_mhz": F,
-               "gain": args.gain, "source": args.source, "tone_mhz": round(float(bins[i]), 4),
-               "lo_mhz": round(F - ofs, 4), "offset_mhz": ofs, "fs": args.fs, "rfbw": args.rfbw or args.fs,
-               "rx1_dbfs": round(float(np.median(st["t1"])), 2), "rx2_dbfs": round(float(np.median(st["t2"])), 2),
-               "rx1_snr": round(float(st["s1"]), 1), "rx2_snr": round(float(st["s2"]), 1),
-               "rx1_off_snr": round(float(tone(off[0], i)[1]), 1), "rx2_off_snr": round(float(tone(off[1], i)[1]), 1),
-               "diff_db": round(float(st["diff"]), 2), "diff_spread": round(float(st["diff_spread"]), 2),
-               "phase_deg": round(float(st["phase"]), 1), "phase_spread": round(float(st["phase_spread"]), 1),
-               "rx1_clip": round(float(max(c[3][0] for c in caps)) * 100, 3),
-               "rx2_clip": round(float(max(c[3][1] for c in caps)) * 100, 3),
-               "reps": args.reps, "samples": n, "retakes": retakes,
-               "noise_db": round(st["noise_db"] / np.sqrt(args.reps), 4),  # expected 1-sigma of diff_db
-               "noise_deg": round(st["noise_deg"] / np.sqrt(args.reps), 3),  # and of phase_deg
-               "unstable": bool(found and not steady(st))}
-        if args.source == "hackrf":
-            row.update(txgain=args.txgain, found=found)
-        else:
-            row["txatt"] = args.txatt
-        rows.append(row)
-        with open(args.log, "a") as fh:
-            fh.write(json.dumps(row) + "\n")
-        flag = "  CLIP" if max(row["rx1_clip"], row["rx2_clip"]) > 0 else ""
-        flag += "  (tone at -offset)" if bins[i] * ofs < 0 else ""
-        flag += "  UNSTABLE" if row["unstable"] else (f"  (steady after {retakes} retake(s))" if retakes else "")
-        flag += "  weak, long captures" if n == N_LONG else ""
-        print(f"{F:7.1f}  | {row['rx1_dbfs']:7.1f} {row['rx1_snr']:5.1f} {row['rx1_off_snr']:5.1f}  | "
-              f"{row['rx2_dbfs']:7.1f} {row['rx2_snr']:5.1f} {row['rx2_off_snr']:5.1f}  | {row['diff_db']:+6.2f} "
-              f"{row['diff_spread']:5.2f} | {row['phase_deg']:+6.1f} {row['phase_spread']:5.1f} | "
-              f"{row['rx1_clip']:5.2f} {row['rx2_clip']:5.2f}{flag}", flush=True)
+        rows.append(measure(F, ofs, f"{F:7.1f}"))
     if len(rows) > 1:
         d = [r["diff_db"] for r in rows]
         print(f"RX2-RX1 over {len(rows)} frequencies: median {np.median(d):+.2f} dB, range {min(d):+.2f} to {max(d):+.2f}")
@@ -393,9 +612,12 @@ except KeyboardInterrupt:
               f"p10 {np.percentile(diffs, 10):+.2f}, p90 {np.percentile(diffs, 90):+.2f}, "
               f"phase {np.degrees(np.angle(np.mean(phases))):+.1f} deg")
 finally:
-    if args.source == "hackrf":
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)  # a second Ctrl-C must not cut the cleanup short
+    if hackrf is not None:
         hackrf.close()
-    else:
+        print("HackRF closed, amp off")
+    elif args.source == "pluto":
         try:
             tx_level(89.75)
             print("TX1 turned down to -89.75 dB")

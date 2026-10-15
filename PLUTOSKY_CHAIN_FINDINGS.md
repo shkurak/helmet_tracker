@@ -474,6 +474,128 @@ Change of RX2/RX1 against gain 50, in band 5810–5830 (the six frequencies agre
   at 40 dB or less multiply K by +0.45 dB, +1.7°. Use manual gain for direction finding: the AGC changes the gain by
   itself, and crossing 40/41 in the middle of a capture would step the phase by 1.7°. Below 30 dB not tested.
 
+### Limiter power test (2026-10-15, prepared)
+
+Question: do the limiters limit, and is there sense in them? The Pluto's RX input is rated to +2.5 dBm. With the 14 dBi
+patch and no LNA, only a drone almost touching the antenna gets there (a full-power +33 dBm drone gives about −1 dBm
+at 1 m). With the 20 dB LNA in front, the LNA's output passes +2.5 dBm once its input reaches about −17 dBm (such a
+drone within ~7 m, or a friendly 20 W jammer within ~70 m), and it can put out its saturated level (probably +10…+15
+dBm at 5.8 GHz; no datasheet found). A limiter between the LNA and the Pluto helps only if what it lets through stays
+below +2.5 dBm. For direction finding it also matters where it starts to bend the phase.
+
+Wiring (the HackRF alone gives at most about −10 dBm at 5.8 GHz, too little to reach a limiter's knee, so the LNA
+goes in front of the splitter; the plain path is the reference for the limiter's input level):
+
+```
+[HackRF]-(D)-[LNA]-(B)-[splitter]=out1=cable A=>[limiter A]-(C)-[20 dB]=>[RX1]
+                                 =out2=cable B=>[20 dB]=>[RX2]
+```
+
+- **Safety (reviewed 2026-10-15, before the first run):** the HackRF gives at most 0 dBm at 4–6 GHz even with its
+  amp (HackRF FAQ: −10…0 dBm), so without the LNA nothing can reach +2.5 dBm at a Pluto input, and an unpowered LNA
+  passes even less. Only a powered LNA can, and only if an attenuator is missing: with both, an RX input stays below
+  about −4 dBm even if the limiter does nothing and the LNA puts out +20 dBm. The script guards that:
+  - The first step must be amp off, TX gain ≤ 25 (harmless with no attenuators at all); steps may rise by ≤ 2 dB,
+    the amp counted as +14 dB; level mode only runs at 5500–6000 MHz. All checked before anything is sent.
+  - Wiring check at the first step, at RX gain 50 (where the bare chains read −25 dBFS at TX gain 27), so the gain
+    table plays no part: each channel within −12/+8 dB of the bare level (LNA +20, attenuators −20; a missing
+    attenuator shows as +20, as +8 even with an 8 dB LNA), the two within 8 dB of each other (one missing attenuator:
+    ~20 dB apart), no clipping. Too weak: the LNA is off. Any failure stops the run before the level rises.
+  - The same tone at the run gain measures the gain table; what it loses against the nominal change is added to the cap.
+  - After every step: a channel rising > 5 dB beyond the step (a joint or attenuator came loose) or a vanished tone
+    stops the run; an estimated RX input of 0 dBm on a pessimistic scale (HackRF assumed 8 dB hotter than expected)
+    or clipping ends the stepping.
+  - SIGINT/SIGTERM/SIGHUP close the HackRF with its amp off. libhackrf 0.6 (2021.03.1) has no TX underrun stop, so a
+    killed process could leave it sending: after any run that doesn't end with "HackRF closed, amp off", unplug the
+    HackRF's USB before touching the wiring.
+  - Simulated: one attenuator missing, both missing, a wrong (11.5 dB) attenuator, LNA off, an attenuator falling off
+    mid-run, the tone lost mid-run, a hot LNA (Psat +30), each signal mid-run: all stopped or capped as intended. The
+    worst case (both attenuators missing, an LNA of only 8 dB, the HackRF 8 dB hotter than expected) passes the
+    wiring check and is stopped by the cap at about +1 dBm. What is left: that case plus the AD9361 compressing at
+    gain 10 before 0 dBm, which would hide power from the cap. The physical rules below rule it out.
+  - Physical rules: LNA power on only once both attenuators are on and every joint is tight; LNA off before any
+    rewiring; never rewire while a script runs; take apart in the order LNA off → LNA out → attenuators last; touch
+    an SMA shell before a connector (ESD). The Pluto's RX gain does not change what reaches its input; clipping
+    is harmless.
+- **Bench, 2026-10-15 13:50:** the first run stopped at the wiring check ("no tone at all"): both channels ~43 dB
+  below the expected level, the same as this LNA's ~22 dB loss when unpowered (antenna_results.md) predicts. Live
+  meter at TX gain 25, RX gain 62 (`logs/chain_compare_limpow_lna_check.log`): unpowered −56 / −58 dBFS; LNA switched
+  on at 13:55:09 → −10.3 / −11.9 dBFS (bare level +4.7 / +3.1 dB, channels 1.6 dB apart: both attenuators in), then
+  back to −54 / −56 at 13:55:35, ~25 s later: the powerbank cuts out at this load. The run needs steady 5 V (USB
+  charger, laptop port, or a powerbank with a low-current mode). The script now also stops if a channel falls
+  > 10 dB beyond a step, or the tone vanishes, naming the LNA.
+- **Run 1, limiter A dot towards cable A (2026-10-15 14:01, LNA on a second powerbank, held 75 s on the live meter
+  first):** `limpow A dotCable`, `logs/chain_compare_limpow_A_dotCable.log`, `logs/part_solve_limpow_A_dotCable.txt`.
+  Wiring check RX1 +1.2 / RX2 −0.2 dB from the bare level; gain 50 → 10 lowered the tone by 37.5 dB (2.5 dB less than
+  nominal); all 44 steps, no clipping, cap not reached; the Pluto was linear at the top (linearity check top minus
+  bottom −0.01 dB / 0.0°). The HackRF's amp gives only +7.2 dB at 5820. The source chain (HackRF + LNA) was 2.2 dB
+  compressed at the top, so the LNA's own saturation set the end of the range: the limiter was driven only into its knee.
+  - Limiter A: flat (within ~0.2 dB, a slight 0.15 dB rise between the lowest steps and the mid range) up to 21 dB
+    above the lowest steps; compression 0.2 dB at 21.1 dB, 0.5 dB at 22.3, 1 dB at 23.7; at most 1.8 dB at the top,
+    where its output still rises 0.67 dB per dB. Phase 1° at 0.3 dB compression, 3° at 1 dB, 6.3° at the top.
+  - Absolute (only ±5 dB: HackRF assumed −9 dBm at TX 47 with amp, A = 7.2, gain-table 2.5 dB → `--dbm0 32.3`):
+    1 dB compression at about +3.7 dBm into the limiter; the highest output about +4.2 dBm, i.e. at or above the
+    Pluto's +2.5 dBm and still rising. If the HackRF gives the FAQ's lowest −10 dBm, everything is 1 dB lower; if −5,
+    4 dB higher.
+  - Reading: this limiter only starts to bite around the Pluto's limit. Behind this LNA without a pad it would not
+    keep a very strong signal under +2.5 dBm; what capped the level here was the LNA saturating. Its phase change
+    stays ≤ 3° until 1 dB of compression, which only happens for signals strong enough that the bearing hardly matters.
+- **Run 2, leak check (14:2x):** `limpow A leak`, cable A unscrewed at the limiter (`--open-path 1`),
+  `logs/chain_compare_limpow_A_leak.log`; analysis appended to `logs/part_solve_limpow_A_dotCable.txt`. RX1 showed
+  nothing at any step (SNR below 0 dB, floor −87.6 dBFS at the top), so the radiation is at least 45 dB below the
+  limiter's output at the top steps: at most 0.05 dB / 0.3° on run 1's compression numbers. At the lowest steps the
+  bound is only ~23 dB (run 1's own noise there), but those steps agree within 0.09 dB anyway. RX2 read +5 dB more
+  than in run 1 at the first step (+1.4 dB at the top, where the LNA compresses): the open cable on out1 changes the
+  split, and the chain was warmer; harmless, and it cancels in the ratio.
+- **Run 3, limiter A flipped, dot towards barrel C / the Pluto:** `limpow A dotPluto`,
+  `logs/chain_compare_limpow_A_dotPluto.log`, `logs/part_solve_limpow_A_dotPluto.txt` (same `--dbm0 32.3`). Clean run
+  (wiring check +3.1 / +3.1 dB, Pluto linear at the top within 0.02 dB / 0.1°; the HackRF amp gave only +4.7 dB this
+  time, the reference still reached −37.0 dBFS). Against run 1 at the same reference level:
+  - the knee is the same: 1 dB compression at ref −38.2 dBFS (run 1: −38.6), about +4 dBm into the limiter; at most
+    1.85 dB at the top, output still rising 0.67 dB per dB;
+  - this way round it loses 1.33 dB more at small signal (and turns the phase 12°), so its output is ~1.1 dB lower
+    everywhere (top: est. +3.1 dBm instead of +4.2): that is insertion loss, not better limiting;
+  - more phase change with level: 3° at 0.5 dB compression, 10° at 1.6 dB (run 1: 3° at 1 dB, 6.3° at most).
+  - So the orientation doesn't move the knee. Dot towards the cable stays the better way round (less loss, less phase).
+- **Run 4, limiter B, dot towards cable A:** `limpow B dotCable`, `logs/chain_compare_limpow_B_dotCable.log`,
+  `logs/part_solve_limpow_B_dotCable.txt`. Clean (wiring check +4.1 / +2.7 dB; Pluto linear at the top within
+  0.04 dB / 0.1°). B matches A (same orientation) closely: small signal within 0.06 dB / 1.0°; 1 dB compression at
+  ref −38.9 dBFS (A: −38.6), about +3.4 dBm in; at most 1.9 dB at the top, output still rising 0.65 dB per dB, est.
+  +3.9 dBm out (A: +4.2); phase 3° at 1 dB compression, 6.6° at most (A: 3°, 6.3°).
+- **Verdict of the limiter power test:** both limiters work as diode limiters and are a matched pair, but their knee
+  (1 dB compression at roughly +3…+4 dBm in, ±5 dB absolute) sits at the Pluto's +2.5 dBm limit, and their output was
+  still rising at the top of what the HackRF + LNA can deliver (the LNA itself was ~2.3 dB compressed there). They do
+  not keep the Pluto below +2.5 dBm on their own; what they do at +10…+30 dBm (their real job) is untested. Behind
+  the LNA, a fixed 10–12 dB attenuator would bound the Pluto's input by the LNA's saturated output minus the pad, for
+  under 1 dB of sensitivity (the LNA gives its full ~20 dB at 5820). If a limiter is used, its place is in front of
+  the LNA, to protect the LNA, at the cost of its ~1 dB loss. For DF, the limiters' phase change stays ≤ 3° up to 1 dB
+  of compression. Dot towards the cable is the better orientation (1.3 dB less loss, less phase change).
+- Level mode (`--txgains`, `--amp-txgains`): one frequency, the HackRF steps 25…47 with its amp off, then 27…47 with it on
+  (the overlap gives the amp's gain), Pluto gain 10. At the end the top and the strongest step ≥ 10 dB below it are
+  repeated at RX gain 0: RX2/RX1 must change the same at both, otherwise the Pluto itself was compressing at the top.
+- `part_solve.py level`: limiter path / reference path against the reference level, relative to the low steps: where it
+  compresses by 0.2–10 dB, where the phase moves 1–10°, how much the output still rises at the top, the amp's gain,
+  the HackRF + LNA's own compression. The limiter reflects what it stops, and part of that crosses the splitter into
+  the reference path, so expect ~0.5 dB / a few degrees of extra wobble once it limits hard.
+- Absolute scale: there is no power meter, so dBm rest on the HackRF's spec (about −9 dBm at 5.8 GHz, TX gain 47 with
+  the amp). With the amp's measured gain A, the bare-chain level gives `--dbm0` ≈ 42 − A (Pluto input in dBm that
+  reads 0 dBFS at RX gain 0), about ±5 dB. If the limited output comes out near +2.5 dBm, only a power meter settles it.
+- Checked before the bench run against a simulated Pluto and HackRF (soft limiter, saturating LNA, gain-table
+  error): the analysis recovered the model (amp gain, compression points, linearity check within 0.1 dB).
+- Leak check: the same stepped run with cable A unscrewed at the limiter on purpose (`--open-path 1`; the wiring
+  check then wants RX2 at the bare level and RX1 ≥ 15 dB below it). `part_solve.py level --leak` gives per step how
+  far the radiation stays below the limited output and the worst error it can cause; steps where RX1 showed nothing
+  are bounded by its noise.
+- Run order: (1) limiter A, dot towards cable A; (2) leak check; (3) limiter A flipped; (4) limiter B in the better
+  orientation; (5) afterwards restore the final chains (no LNA, no attenuators) and redo the chain pair and the
+  splitter acceptance test: this rewiring voids K.
+
+```
+python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "limpow A dotCable"
+python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --open-path 1 --label "limpow A leak"
+python3 part_solve.py level --run "limpow A dotCable" --path 1 --leak "limpow A leak" --dbm0 <42 - A>
+```
+
 ## 4. Rules for calibration
 
 - **No external attenuators in the cable path, whatever the source.** With the Pluto's TX1 that is because of the board leak
@@ -514,6 +636,8 @@ Change of RX2/RX1 against gain 50, in band 5810–5830 (the six frequencies agre
    seams < 5 mm, bonded to every SMA body, lid ≥ 5–10 mm above the traces, black conductive foam inside against
    cavity resonance) and use a metal case for the Pluto.
 4. Antennas one after another on the same chain (patch, trimmed, open input), later with the LNA in front.
+5. ~~Limiter power test~~ done (section 3): the limiters' knee is at the Pluto's limit; a pad after the LNA is the
+   real protection. Restore the final chains and redo K (the rewiring voided it).
 
 ## Tools
 
@@ -525,6 +649,8 @@ python3 swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4 "hk0 M4:
 python3 part_solve.py insert --base "<label>" --with "<label>" --path 1   # one part's loss / phase / group delay
 python3 part_solve.py swap --a "<label>" --b "<label>"                    # difference of two parts swapped between paths
 python3 part_solve.py chain --a "<label>" --b "<label>" --out cal/x.json  # chain 2 / chain 1, splitter cancelled, to JSON
+python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "..."  # level steps, ~1 min
+python3 part_solve.py level --run "<label>" --path 1 [--leak "<label>"] [--dbm0 X]   # limiter compression / phase against input
 python3 chain_compare.py --gain 30 --txatt 30 --freqs 5500:6000:5 --reps 2 --label "..."   # Pluto TX1 source, ~40 s
 python3 antenna_compare.py --freqs 5650:5950:25 --label "..."    # HackRF CW over the air (Pluto gain 60, TX 47)
 python3 antenna_compare.py --live --freqs 5800                   # live RX1/RX2 while moving antennas

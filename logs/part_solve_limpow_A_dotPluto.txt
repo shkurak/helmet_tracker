@@ -1,0 +1,63 @@
+limiter on path 1, reference path 2; run 'limpow A dotPluto', RX gain 10, 5820 MHz; sorted by the reference level
+TXg amp | ref dBFS  lim dBFS | lim/ref dB    deg | noise dB deg | est dBm in   out
+ 25 off |   -61.21   -61.51 |    +0.09    +0.3 | 0.042 0.36 |  -18.9  -19.2
+ 26 off |   -60.25   -60.63 |    +0.00    -0.1 | 0.018 0.15 |  -18.0  -18.3
+ 27 off |   -59.31   -59.73 |    -0.00    +0.0 | 0.020 0.15 |  -17.0  -17.4
+ 28 off |   -58.44   -58.83 |    +0.01    -0.2 | 0.018 0.16 |  -16.1  -16.5
+ 29 off |   -57.52   -57.95 |    -0.01    -0.2 | 0.018 0.10 |  -15.2  -15.7
+ 30 off |   -56.66   -57.07 |    +0.02    -0.2 | 0.014 0.09 |  -14.4  -14.8
+ 31 off |   -55.81   -56.20 |    +0.05    -0.2 | 0.012 0.09 |  -13.5  -13.9
+ 32 off |   -54.97   -55.30 |    +0.09    +0.0 | 0.012 0.07 |  -12.7  -13.0
+ 33 off |   -54.11   -54.41 |    +0.10    -0.2 | 0.011 0.07 |  -11.8  -12.1
+ 28 ON  |   -53.70   -53.96 |    +0.14    -0.1 | 0.011 0.07 |  -11.4  -11.7
+ 34 off |   -53.22   -53.51 |    +0.13    -0.1 | 0.009 0.07 |  -10.9  -11.2
+ 29 ON  |   -52.85   -53.10 |    +0.16    -0.1 | 0.010 0.07 |  -10.6  -10.8
+ 35 off |   -52.36   -52.62 |    +0.16    -0.2 | 0.014 0.06 |  -10.1  -10.3
+ 27 ON  |   -52.12   -52.38 |    +0.17    -0.1 | 0.013 0.06 |   -9.8  -10.1
+ 30 ON  |   -52.02   -52.28 |    +0.16    -0.1 | 0.011 0.07 |   -9.7  -10.0
+ 36 off |   -51.43   -51.69 |    +0.17    -0.1 | 0.007 0.04 |   -9.1   -9.4
+ 31 ON  |   -51.18   -51.42 |    +0.16    -0.2 | 0.008 0.06 |   -8.9   -9.1
+ 37 off |   -50.59   -50.83 |    +0.17    -0.2 | 0.006 0.04 |   -8.3   -8.5
+ 32 ON  |   -50.14   -50.39 |    +0.17    -0.2 | 0.029 0.14 |   -7.8   -8.1
+ 38 off |   -49.66   -49.90 |    +0.19    -0.2 | 0.006 0.04 |   -7.4   -7.6
+ 33 ON  |   -49.35   -49.59 |    +0.17    -0.1 | 0.006 0.04 |   -7.1   -7.3
+ 39 off |   -48.77   -48.99 |    +0.19    -0.1 | 0.005 0.03 |   -6.5   -6.7
+ 34 ON  |   -48.32   -48.56 |    +0.17    -0.3 | 0.006 0.05 |   -6.0   -6.3
+ 40 off |   -47.81   -48.05 |    +0.20    -0.2 | 0.008 0.06 |   -5.5   -5.8
+ 35 ON  |   -47.43   -47.68 |    +0.16    -0.2 | 0.006 0.04 |   -5.1   -5.4
+ 41 off |   -46.92   -47.15 |    +0.20    -0.2 | 0.007 0.06 |   -4.6   -4.9
+ 36 ON  |   -46.60   -46.86 |    +0.17    -0.1 | 0.007 0.03 |   -4.3   -4.6
+ 42 off |   -46.06   -46.28 |    +0.20    -0.2 | 0.008 0.05 |   -3.8   -4.0
+ 37 ON  |   -45.66   -45.92 |    +0.15    +0.0 | 0.005 0.04 |   -3.4   -3.6
+ 43 off |   -45.13   -45.35 |    +0.22    -0.2 | 0.006 0.04 |   -2.8   -3.1
+ 38 ON  |   -44.76   -45.05 |    +0.13    -0.1 | 0.007 0.07 |   -2.5   -2.8
+ 44 off |   -44.26   -44.46 |    +0.22    -0.2 | 0.003 0.02 |   -2.0   -2.2
+ 39 ON  |   -44.04   -44.35 |    +0.10    +0.0 | 0.003 0.02 |   -1.7   -2.1
+ 45 off |   -43.35   -43.56 |    +0.21    -0.3 | 0.005 0.04 |   -1.1   -1.3
+ 40 ON  |   -43.21   -43.59 |    +0.05    +0.2 | 0.006 0.04 |   -0.9   -1.3
+ 46 off |   -42.55   -42.77 |    +0.21    -0.2 | 0.004 0.03 |   -0.2   -0.5
+ 41 ON  |   -42.28   -42.71 |    -0.01    +0.6 | 0.008 0.05 |   +0.0   -0.4
+ 47 off |   -41.83   -42.04 |    +0.21    -0.2 | 0.005 0.03 |   +0.5   +0.3
+ 42 ON  |   -41.14   -41.69 |    -0.13    +1.0 | 0.008 0.03 |   +1.2   +0.6
+ 43 ON  |   -40.32   -41.03 |    -0.29    +2.0 | 0.005 0.04 |   +2.0   +1.3
+ 44 ON  |   -39.39   -40.34 |    -0.53    +3.2 | 0.004 0.03 |   +2.9   +2.0
+ 45 ON  |   -38.43   -39.72 |    -0.86    +5.1 | 0.004 0.02 |   +3.9   +2.6
+ 46 ON  |   -37.63   -39.36 |    -1.32    +7.6 | 0.003 0.02 |   +4.7   +2.9
+ 47 ON  |   -36.95   -39.21 |    -1.85   +11.5 | 0.002 0.01 |   +5.3   +3.1
+
+small signal: the lowest 5 steps (-61.2 to -57.5 dBFS) agree within 0.10 dB / 0.5 deg
+amp gain +4.7 dB (TX gains 27-31, run with and without it)
+source chain (HackRF + LNA, through the reference path): -2.3 dB from linear at the top step, the reference rose 24.3 dB over a 26.7 dB span of settings
+compression  0.2 dB at  18.5 dB above the small-signal steps (ref  -40.8 dBFS), output  -41.4 dBFS, phase   +1.5 deg; est. limiter in +1.5 dBm, out +0.9 dBm
+compression  0.5 dB at  19.8 dB above the small-signal steps (ref  -39.5 dBFS), output  -40.4 dBFS, phase   +3.1 deg; est. limiter in +2.8 dBm, out +1.9 dBm
+compression    1 dB at  21.1 dB above the small-signal steps (ref  -38.2 dBFS), output  -39.6 dBFS, phase   +5.9 deg; est. limiter in +4.1 dBm, out +2.7 dBm
+compression 3 dB: not reached (at most 1.85 dB)
+phase change  1 deg at  18.1 dB above the small-signal steps (ref  -41.2 dBFS), compression 0.11 dB
+phase change  3 deg at  19.7 dB above the small-signal steps (ref  -39.6 dBFS), compression 0.48 dB
+phase change 10 deg at  22.1 dB above the small-signal steps (ref  -37.2 dBFS), compression 1.64 dB
+top 5.6 dB of input: the output rises 0.67 dB per dB (1 = no limiting, 0 = flat)
+highest output -39.2 dBFS at ref -37.0 dBFS (est. +3.1 dBm at the limiter output; the Pluto's limit is +2.5 dBm)
+linearity check at RX gain 0 (vs 10):
+  TX gain 47 ON : RX1 -10.14 dB, RX2 -10.31 dB, RX2/RX1 -0.15 dB -0.7 deg
+  TX gain 35 ON : RX1 -10.30 dB, RX2 -10.41 dB, RX2/RX1 -0.13 dB -0.8 deg
+  top minus bottom: -0.02 dB +0.1 deg (the Pluto is linear at the top if within ~0.1 dB / 1 deg; otherwise the reference channel was compressing)

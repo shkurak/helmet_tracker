@@ -1,0 +1,110 @@
+limiter on path 1, reference path 2; run 'limpow A dotCable', RX gain 10, 5820 MHz; sorted by the reference level
+TXg amp | ref dBFS  lim dBFS | lim/ref dB    deg | noise dB deg | est dBm in   out
+ 25 off |   -64.21   -63.22 |    +0.05    -0.3 | 0.040 0.23 |  -21.9  -20.9
+ 26 off |   -63.24   -62.33 |    +0.00    +0.1 | 0.040 0.24 |  -20.9  -20.0
+ 27 off |   -62.28   -61.37 |    +0.00    +0.1 | 0.033 0.18 |  -20.0  -19.1
+ 28 off |   -61.39   -60.55 |    -0.03    -0.1 | 0.041 1.15 |  -19.1  -18.2
+ 29 off |   -60.44   -59.58 |    -0.04    +0.4 | 0.021 0.21 |  -18.1  -17.3
+ 30 off |   -59.47   -58.61 |    -0.06    +0.2 | 0.022 0.14 |  -17.2  -16.3
+ 31 off |   -58.71   -57.82 |    -0.02    -0.1 | 0.023 0.16 |  -16.4  -15.5
+ 32 off |   -57.73   -56.83 |    -0.01    -0.0 | 0.016 0.11 |  -15.4  -14.5
+ 33 off |   -56.88   -55.93 |    +0.04    -0.0 | 0.017 0.11 |  -14.6  -13.6
+ 34 off |   -55.90   -54.90 |    +0.07    -0.0 | 0.018 0.09 |  -13.6  -12.6
+ 35 off |   -55.24   -54.23 |    +0.10    +0.1 | 0.012 0.10 |  -12.9  -11.9
+ 27 ON  |   -55.01   -54.01 |    +0.11    +0.2 | 0.013 0.09 |  -12.7  -11.7
+ 36 off |   -54.27   -53.24 |    +0.11    +0.1 | 0.012 0.09 |  -12.0  -10.9
+ 28 ON  |   -54.17   -53.16 |    +0.11    -0.0 | 0.016 0.09 |  -11.9  -10.9
+ 37 off |   -53.28   -52.24 |    +0.12    -0.1 | 0.012 0.08 |  -11.0   -9.9
+ 29 ON  |   -53.27   -52.27 |    +0.11    +0.2 | 0.011 0.08 |  -11.0  -10.0
+ 38 off |   -52.50   -51.46 |    +0.14    -0.0 | 0.010 0.07 |  -10.2   -9.2
+ 30 ON  |   -52.25   -51.21 |    +0.13    -0.0 | 0.010 0.06 |  -10.0   -8.9
+ 39 off |   -51.48   -50.44 |    +0.15    +0.1 | 0.007 0.10 |   -9.2   -8.1
+ 31 ON  |   -51.40   -50.37 |    +0.13    +0.2 | 0.015 0.07 |   -9.1   -8.1
+ 40 off |   -50.69   -49.63 |    +0.16    +0.1 | 0.012 0.06 |   -8.4   -7.3
+ 32 ON  |   -50.50   -49.46 |    +0.13    +0.2 | 0.011 0.06 |   -8.2   -7.2
+ 41 off |   -49.74   -48.67 |    +0.17    +0.2 | 0.009 0.04 |   -7.4   -6.4
+ 33 ON  |   -49.64   -48.59 |    +0.14    +0.1 | 0.008 0.04 |   -7.3   -6.3
+ 42 off |   -48.91   -47.83 |    +0.16    +0.2 | 0.011 0.05 |   -6.6   -5.5
+ 34 ON  |   -48.73   -47.68 |    +0.14    +0.2 | 0.006 0.04 |   -6.4   -5.4
+ 35 ON  |   -48.01   -46.96 |    +0.15    +0.3 | 0.006 0.04 |   -5.7   -4.7
+ 43 off |   -47.95   -46.87 |    +0.17    +0.2 | 0.007 0.04 |   -5.7   -4.6
+ 44 off |   -47.07   -45.98 |    +0.18    +0.2 | 0.009 0.05 |   -4.8   -3.7
+ 36 ON  |   -47.04   -46.01 |    +0.14    +0.2 | 0.006 0.04 |   -4.7   -3.7
+ 45 off |   -46.20   -45.12 |    +0.17    +0.2 | 0.004 0.03 |   -3.9   -2.8
+ 37 ON  |   -46.05   -45.01 |    +0.13    +0.2 | 0.004 0.03 |   -3.8   -2.7
+ 46 off |   -45.26   -44.16 |    +0.18    +0.2 | 0.004 0.02 |   -3.0   -1.9
+ 38 ON  |   -45.17   -44.16 |    +0.10    +0.3 | 0.006 0.05 |   -2.9   -1.9
+ 47 off |   -44.56   -43.48 |    +0.17    +0.1 | 0.008 0.05 |   -2.3   -1.2
+ 39 ON  |   -44.21   -43.22 |    +0.09    +0.2 | 0.008 0.05 |   -1.9   -0.9
+ 40 ON  |   -43.33   -42.38 |    +0.04    +0.3 | 0.004 0.03 |   -1.0   -0.1
+ 41 ON  |   -42.61   -41.72 |    -0.03    +0.5 | 0.007 0.04 |   -0.3   +0.6
+ 42 ON  |   -41.49   -40.71 |    -0.13    +0.7 | 0.005 0.04 |   +0.8   +1.6
+ 43 ON  |   -40.69   -40.07 |    -0.29    +1.1 | 0.004 0.02 |   +1.6   +2.2
+ 44 ON  |   -39.85   -39.47 |    -0.53    +1.7 | 0.004 0.03 |   +2.4   +2.8
+ 45 ON  |   -38.87   -38.81 |    -0.86    +2.6 | 0.005 0.03 |   +3.4   +3.5
+ 46 ON  |   -38.00   -38.38 |    -1.28    +4.0 | 0.004 0.03 |   +4.3   +3.9
+ 47 ON  |   -37.21   -38.12 |    -1.82    +6.3 | 0.003 0.02 |   +5.1   +4.2
+
+small signal: the lowest 5 steps (-64.2 to -60.4 dBFS) agree within 0.09 dB / 0.7 deg
+amp gain +7.2 dB (TX gains 27-31, run with and without it)
+source chain (HackRF + LNA, through the reference path): -2.2 dB from linear at the top step, the reference rose 27.0 dB over a 29.2 dB span of settings
+compression  0.2 dB at  21.1 dB above the small-signal steps (ref  -41.1 dBFS), output  -40.4 dBFS, phase   +0.8 deg; est. limiter in +1.2 dBm, out +1.9 dBm
+compression  0.5 dB at  22.3 dB above the small-signal steps (ref  -40.0 dBFS), output  -39.5 dBFS, phase   +1.6 deg; est. limiter in +2.3 dBm, out +2.8 dBm
+compression    1 dB at  23.7 dB above the small-signal steps (ref  -38.6 dBFS), output  -38.7 dBFS, phase   +3.0 deg; est. limiter in +3.7 dBm, out +3.6 dBm
+compression 3 dB: not reached (at most 1.82 dB)
+phase change  1 deg at  21.5 dB above the small-signal steps (ref  -40.8 dBFS), compression 0.27 dB
+phase change  3 deg at  23.7 dB above the small-signal steps (ref  -38.6 dBFS), compression 0.99 dB
+phase change 10 deg: not reached (at most 6.3 deg)
+top 5.4 dB of input: the output rises 0.67 dB per dB (1 = no limiting, 0 = flat)
+highest output -38.1 dBFS at ref -37.2 dBFS (est. +4.2 dBm at the limiter output; the Pluto's limit is +2.5 dBm)
+linearity check at RX gain 0 (vs 10):
+  TX gain 47 ON : RX1 -10.24 dB, RX2 -10.39 dB, RX2/RX1 -0.16 dB -0.7 deg
+  TX gain 34 ON : RX1 -10.11 dB, RX2 -10.25 dB, RX2/RX1 -0.15 dB -0.7 deg
+  top minus bottom: -0.01 dB +0.0 deg (the Pluto is linear at the top if within ~0.1 dB / 1 deg; otherwise the reference channel was compressing)
+leak check 'limpow A leak': path 1 open at the limiter's input; margin = limiter output in the main run minus what the open path still shows, both against the reference (the HackRF's drift cancels)
+TXg amp | margin dB | worst error dB  deg
+ 25 off | >=  23.4  |      0.567  3.87
+ 26 off | >=  24.2  |      0.519  3.53
+ 27 off | >=  25.1  |      0.471  3.20
+ 28 off | >=  25.8  |      0.433  2.93
+ 29 off | >=  26.7  |      0.392  2.64
+ 30 off | >=  27.6  |      0.356  2.39
+ 31 off | >=  28.4  |      0.324  2.18
+ 32 off | >=  29.4  |      0.288  1.94
+ 33 off | >=  30.2  |      0.264  1.77
+ 34 off | >=  28.7  |      0.313  2.10
+ 35 off | >=  29.6  |      0.281  1.89
+ 27 ON  | >=  29.6  |      0.284  1.90
+ 36 off | >=  30.4  |      0.257  1.72
+ 28 ON  | >=  30.4  |      0.257  1.72
+ 37 off | >=  31.4  |      0.231  1.55
+ 29 ON  | >=  31.5  |      0.228  1.53
+ 38 off | >=  32.2  |      0.210  1.40
+ 30 ON  | >=  32.4  |      0.206  1.37
+ 39 off | >=  33.2  |      0.187  1.25
+ 31 ON  | >=  33.2  |      0.189  1.26
+ 40 off | >=  34.1  |      0.170  1.14
+ 32 ON  | >=  34.0  |      0.171  1.14
+ 41 off | >=  35.0  |      0.153  1.02
+ 33 ON  | >=  35.1  |      0.151  1.00
+ 42 off | >=  35.8  |      0.140  0.93
+ 34 ON  | >=  35.9  |      0.138  0.92
+ 35 ON  | >=  36.8  |      0.125  0.83
+ 43 off | >=  36.7  |      0.126  0.83
+ 44 off | >=  37.8  |      0.111  0.74
+ 36 ON  | >=  37.5  |      0.115  0.76
+ 45 off | >=  38.5  |      0.103  0.68
+ 37 ON  | >=  38.6  |      0.102  0.68
+ 46 off | >=  39.4  |      0.092  0.61
+ 38 ON  | >=  39.4  |      0.093  0.62
+ 47 off | >=  40.1  |      0.086  0.57
+ 39 ON  | >=  40.1  |      0.085  0.56
+ 40 ON  | >=  41.1  |      0.076  0.51
+ 41 ON  | >=  41.8  |      0.071  0.47
+ 42 ON  | >=  42.7  |      0.063  0.42
+ 43 ON  | >=  43.4  |      0.059  0.39
+ 44 ON  | >=  43.9  |      0.055  0.37
+ 45 ON  | >=  44.5  |      0.052  0.34
+ 46 ON  | >=  44.8  |      0.050  0.33
+ 47 ON  | >=  44.9  |      0.049  0.32
+44 steps showed nothing on the open path; there the margin is only bounded by the noise (at the top step >= 44.9 dB, at most 0.049 dB / 0.32 deg)
