@@ -567,7 +567,8 @@ goes in front of the splitter; the plain path is the reference for the limiter's
   still rising at the top of what the HackRF + LNA can deliver (the LNA itself was ~2.3 dB compressed there). They do
   not keep the Pluto below +2.5 dBm on their own; what they do at +10…+30 dBm (their real job) is untested. Behind
   the LNA, a fixed 10–12 dB attenuator would bound the Pluto's input by the LNA's saturated output minus the pad, for
-  under 1 dB of sensitivity (the LNA gives its full ~20 dB at 5820). If a limiter is used, its place is in front of
+  under 1 dB of sensitivity (the LNA gives its full ~20 dB at 5820). [Corrected by the LNA need test below: with this
+  Pluto a 10 dB pad after the LNA costs ~2–2.5 dB of SNR.] If a limiter is used, its place is in front of
   the LNA, to protect the LNA, at the cost of its ~1 dB loss. For DF, the limiters' phase change stays ≤ 3° up to 1 dB
   of compression. Dot towards the cable is the better orientation (1.3 dB less loss, less phase change).
 - Level mode (`--txgains`, `--amp-txgains`): one frequency, the HackRF steps 25…47 with its amp off, then 27…47 with it on
@@ -594,6 +595,108 @@ goes in front of the splitter; the plain path is the reference for the limiter's
 python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "limpow A dotCable"
 python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --open-path 1 --label "limpow A leak"
 python3 part_solve.py level --run "limpow A dotCable" --path 1 --leak "limpow A leak" --dbm0 <42 - A>
+```
+
+### LNA need test (2026-10-15, 14:30–15:50, valid)
+
+Question: is the WYDZ 20 dB LNA (10 MHz–6 GHz) in front of the Pluto worth having, and do the limiters help or hurt?
+
+**Conclusions**
+
+1. **At the Mavic's channel (5820) this LNA adds +4.5 dB of SNR to the current chain (cable + limiter), 1.7× the
+   free-space range; +6.3 dB against a plain cable.** That is close to the ceiling for any LNA here (~+6.5 dB over a
+   plain cable): the fit puts this LNA's noise figure near 1 dB, so a better or higher-gain LNA buys < ~0.5 dB at 5820.
+2. **More LNA gain does not raise SNR, only lowers the Pluto gain needed.** Delivered LNA gain 13.8 → 20.1 dB moved
+   SNR only 5.9 → 6.3 dB. The ceiling is set by the first stage's noise figure.
+3. **Pluto RX gain: higher is always better for SNR.** Without an LNA C/N0 rises all the way to 62 (64.9 at 40 →
+   74.5 at 62 dB-Hz): the Pluto's noise is added after its variable gain. With the LNA it levels off above ~50
+   (78.4 at 50, 79.2 at 62), so 56 there leaves 6 dB of headroom for free. Lowering Pluto gain never improves SNR.
+4. **Limiters: a narrow bump at 5800, a loss elsewhere.** On the Pluto (dot to cable) against a plain cable: +1.5 dB
+   at 5800, +1.3 at 5820, but −5.1 at 5720, −3.5 at 5900, −10 at 5640 (about −1 dB averaged over DJI's 5725–5850,
+   −9.5 dB at analog FPV R1 5658). Without an LNA the Pluto makes the noise, so these are SNR changes 1:1 (measured:
+   +1.6 dB at 5820, −8.7 dB at 5655). Their protection is marginal (knee at the Pluto's limit, section "Limiter power
+   test"). After the LNA, limiter A cost −6.5 dB of signal at 5820 (only −0.4 dB of SNR).
+5. **Mismatch dominates the frequency response.** The Pluto inputs (|Γ| ≳ 0.5), the limiters' reflective end and the
+   LNA's output make standing waves along the cable: the LNA's delivered gain ripples 11–24 dB over 5500–6000 with
+   limiter A, 16–25 dB without. Every part between antenna and Pluto changes gain and phase per frequency: calibrate K
+   per frequency with exactly the field parts, and judge parts in the band that matters (DJI 5725–5850).
+6. **A 10 dB pad after the LNA (the limiter test's protection idea) would cost ~2–2.5 dB of SNR** (estimate from the
+   fit, not measured), leaving ~+2.5 dB over cable + limiter. The limiter test's "< 1 dB" assumed a quieter Pluto.
+7. Recommendation (decision pending with the user): no LNA for the direction-finding bring-up (simpler, no LNA
+   gain/phase drift between channels, overload only within ~1 m instead of ~7 m); keep this LNA as a later range
+   upgrade, without a limiter after it. Final chains: plain cables straight to RX1/RX2 recommended over the limiters
+   (flatter band, better SNR on most channels, −1.3 dB at 5820). Decide before the K pair.
+
+**Method.** `snr_test.py`: at RX gains 20–62 the noise density N0 with the HackRF closed (median over 0.5–8 MHz
+either side of the LO, so Wi-Fi bursts drop out), then the HackRF tone (TX gain ≤ 10 enforced, amp never on), then
+the noise again. C/N0 = tone − N0 (dB-Hz); SNR in 20 MHz = C/N0 − 73. ~12 s per run. `--compare` takes the LNA's
+gain from the tone against RX2, so the HackRF's drift cancels. Tested first on a simulated Pluto (LNA noise model,
+Wi-Fi bursts, LNA power dropping mid-run, HackRF left transmitting, SIGTERM/Ctrl-C).
+
+```
+[HackRF]-(D)-[splitter]=out1-(B)-[LNA]=cable A=>[lim A]-(C)=>[RX1]     variants of chain 1 below
+                       =out2=cable B=>[lim B]-(A)=>[RX2]               chain 2 unchanged: the reference
+```
+
+**Results at 5820 MHz, RX gain 62** (RX2-referenced; each row its own run):
+
+| chain 1 | label | delivered gain | noise rise | SNR vs plain cable | vs cable + limiter |
+|---|---|---|---|---|---|
+| plain cable A | `snr bare nolim 5820` | – | – | 0 | −1.6 dB |
+| cable A + limiter A (final chain) | `snr bare`, `snr bare2 5820` | +1.7 dB | 0 | +1.6 dB | 0 |
+| LNA + cable A + limiter A | `snr LNA@1`, `… repeat` | +13.8 dB | +7.9 dB | +5.9 dB | +4.3 dB |
+| LNA + cable A, no limiter | `snr LNA@1 nolim` | +20.1 dB | +13.8 dB | +6.3 dB | +4.7 dB |
+
+C/N0 against RX gain, 5820:
+
+| RX gain | 20 | 30 | 40 | 50 | 56 | 62 |
+|---|---|---|---|---|---|---|
+| cable + limiter, dB-Hz | 49.9 | 61.6 | 64.9 | 67.0 | 71.0 | 74.5 |
+| LNA + limiter | 62.3 | 72.0 | 74.6 | 76.3 | 78.1 | 78.8 |
+| LNA, no limiter | 67.5 | 75.5 | 77.4 | 78.4 | 79.1 | 79.2 |
+
+**At 5655** (limiter dip): plain cable 83.2 dB-Hz, LNA + limiter 83.5 (+0.3 dB: gain +12.3, noise +12.0), cable +
+limiter A −9.3 dB of signal / −8.7 dB of SNR against the plain cable (`snr bare nolim 5655`, `snr LNA@1 5655`,
+`snr bare2 5655`). The "+9 dB from the LNA at 5655" first seen against RX2 came from limiter B's dip in the reference
+chain, not from the LNA.
+
+**Sweeps** (5500–6000, gain 62, against the bare final chains `comp6 final M1b retight`; K is flat over 41–62):
+LNA + limiter A (`lnasweep LNA@1 g62 tx5`): +11.2 dB at 5800, +21.5 at 5655, +23.5 at 6000, ~10 dB peak to peak with
+a ~290 MHz period (a standing wave over ~35 cm of PTFE cable); 5810–5830 sits in the trough. LNA without limiter
+(`lnasweep LNA@1 nolim g62 tx2: …`): +16.4…+24.6 dB, +18.3 at 5820 (≈ +19.5 against a plain cable, the nominal 20).
+Not a high-frequency roll-off.
+
+**Side findings**
+- The HackRF's output changes ~2.7 dB (seen up to ~5 dB) from one open to the next and wanders ±1 dB while
+  streaming. Raw levels across runs are useless; only ratios to RX2 in the same run count.
+- Coupling: with the HackRF streaming and the LNA switched off → on → off (live meter), RX2 moved 0.17 dB, so the LNA's
+  output couples into chain 2 at ≲ −34 dB (≲ 1° of phase error). A −2.4 dB step on both channels a second before
+  the LNA came on was the source side.
+- The LNA powered vs unpowered: 35.7 dB, i.e. ~23.7 dB loss when off (antenna_results.md: ~22). The limiter test's
+  wiring check had suggested ~20 dB with the LNA in front of the splitter: consistent with the 20.1 dB found here
+  without the limiter.
+- Bare, RX1 and RX2 have the same noise within 0.3 dB and C/N0 within 0.7 dB. Gain 20 is noisier than 30 (gain
+  table). Absolute noise figures need a power meter or a calibrated noise source; all numbers here are relative.
+- Superseded during the session: "the LNA's effective gain is 12 dB" (true only with limiter A after it, at 5820);
+  "any LNA adds at most ~5 dB" (a one-point model; ~+6.5 dB over a plain cable with two points); "+9 dB at 5655"
+  (bad reference); "a pad after the LNA costs < 1 dB" (limiter test).
+- Script and tool notes: the `snr_test.py` LNA-drop check uses only gains where both tones are ≥ 15 dB clear of the
+  noise (the first `snr bare nolim 5655` run was falsely marked invalid by the weak tone at gain 20; rerun valid).
+  `timeout` without `--foreground` sends SIGTERM to the whole pipeline (tee died, the "HackRF closed" line was lost;
+  the HackRF was checked silent afterwards): use `timeout --foreground` for timed live meters.
+- Safety held throughout: TX gain ≤ 10 with the LNA, amp never on; RX1 got about −40 dBm at most (+2.5 dBm limit).
+
+Logs: `logs/snr_test.jsonl` (labels above), `logs/snr_test_*.log`, `logs/snr_compare_{LNA1,LNA1_nolim,bare_nolim,
+5655_LNA_vs_cable}.txt`, `logs/chain_compare_lna_toggle.log`, `logs/chain_compare_lnasweep_LNA1{,_nolim}.log`,
+`logs/part_solve_lnasweep_{LNA1,LNA1_nolim,limA_after_LNA}.txt`; limiter vs plain cable across the band:
+`logs/part_solve_comp4b_limA_pluto_dotCable.txt`.
+
+```
+python3 snr_test.py --label "snr bare"                     # ~12 s; --freq, --txgain 0-10, --gains
+python3 snr_test.py --label "snr LNA@1"
+python3 snr_test.py --compare "snr bare" "snr LNA@1" --path 1
+python3 chain_compare.py --source hackrf --txgain 5 --gain 62 --freqs 5500:6000:10 --label "lnasweep ..."
+python3 part_solve.py insert --base "comp6 final M1b retight" --with "lnasweep ..." --path 1
 ```
 
 ## 4. Rules for calibration
@@ -638,6 +741,9 @@ python3 part_solve.py level --run "limpow A dotCable" --path 1 --leak "limpow A 
 4. Antennas one after another on the same chain (patch, trimmed, open input), later with the LNA in front.
 5. ~~Limiter power test~~ done (section 3): the limiters' knee is at the Pluto's limit; a pad after the LNA is the
    real protection. Restore the final chains and redo K (the rewiring voided it).
+6. ~~LNA need test~~ done (section 3): +4.5 dB of SNR at 5820 over the current chain (+6.3 over a plain cable), near
+   the ceiling for any LNA; limiters are a narrow +1.3 dB bump at 5820 and a loss across most of the band. Decide:
+   LNA (recommended: not yet) and limiters (recommended: out), then redo K with exactly those parts.
 
 ## Tools
 
@@ -651,6 +757,7 @@ python3 part_solve.py swap --a "<label>" --b "<label>"                    # diff
 python3 part_solve.py chain --a "<label>" --b "<label>" --out cal/x.json  # chain 2 / chain 1, splitter cancelled, to JSON
 python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "..."  # level steps, ~1 min
 python3 part_solve.py level --run "<label>" --path 1 [--leak "<label>"] [--dbm0 X]   # limiter compression / phase against input
+python3 snr_test.py --label "..."; python3 snr_test.py --compare "<without>" "<with>" --path 1   # SNR vs RX gain, ~12 s
 python3 chain_compare.py --gain 30 --txatt 30 --freqs 5500:6000:5 --reps 2 --label "..."   # Pluto TX1 source, ~40 s
 python3 antenna_compare.py --freqs 5650:5950:25 --label "..."    # HackRF CW over the air (Pluto gain 60, TX 47)
 python3 antenna_compare.py --live --freqs 5800                   # live RX1/RX2 while moving antennas

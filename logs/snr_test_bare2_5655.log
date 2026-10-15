@@ -1,0 +1,30 @@
+5655 MHz, Pluto LO 5654 MHz, 20 MS/s; RX gains [20, 30, 40, 50, 56, 62]; HackRF TX gain 5, amp off. snr bare2 5655
+noise pass 1 (HackRF closed)
+  noise, RX gain 20: RX1 -126.28  RX2 -125.92 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 30: RX1 -130.73  RX2 -130.20 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 40: RX1 -124.12  RX2 -123.71 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 50: RX1 -116.57  RX2 -116.49 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 56: RX1 -114.63  RX2 -114.48 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 62: RX1 -111.74  RX2 -111.82 dBFS/Hz  (busy 0% / 0%)
+tone pass (HackRF at 5655 MHz)
+  tone,  RX gain 20: RX1  -70.64 dBFS (SNR 13.5)  RX2  -70.89 dBFS (SNR 12.8)
+  tone,  RX gain 30: RX1  -62.99 dBFS (SNR 26.2)  RX2  -63.21 dBFS (SNR 25.6)
+  tone,  RX gain 40: RX1  -53.25 dBFS (SNR 27.5)  RX2  -53.47 dBFS (SNR 26.8)
+  tone,  RX gain 50: RX1  -43.47 dBFS (SNR 28.3)  RX2  -44.11 dBFS (SNR 27.5)
+  tone,  RX gain 56: RX1  -37.57 dBFS (SNR 31.4)  RX2  -38.30 dBFS (SNR 30.5)
+  tone,  RX gain 62: RX1  -30.84 dBFS (SNR 33.7)  RX2  -31.62 dBFS (SNR 33.2)
+noise pass 2 (HackRF closed)
+  noise, RX gain 20: RX1 -126.38  RX2 -125.97 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 30: RX1 -130.77  RX2 -130.27 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 40: RX1 -124.20  RX2 -123.74 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 50: RX1 -116.62  RX2 -116.49 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 56: RX1 -114.64  RX2 -114.48 dBFS/Hz  (busy 0% / 0%)
+  noise, RX gain 62: RX1 -111.74  RX2 -111.82 dBFS/Hz  (busy 0% / 0%)
+gain |  RX1 N0 (pass 1/2)   S dBFS   C/N0 | RX2 N0 (pass 1/2)   S dBFS   C/N0 |  dB-Hz; SNR 20 MHz = C/N0 - 73
+  20 | -126.28 -126.38   -70.64   55.7 | -125.92 -125.97   -70.89   55.0 |
+  30 | -130.73 -130.77   -62.99   67.8 | -130.20 -130.27   -63.21   67.0 |
+  40 | -124.12 -124.20   -53.25   70.9 | -123.71 -123.74   -53.47   70.3 |
+  50 | -116.57 -116.62   -43.47   73.1 | -116.49 -116.49   -44.11   72.4 |
+  56 | -114.63 -114.64   -37.57   77.1 | -114.48 -114.48   -38.30   76.2 |
+  62 | -111.74 -111.74   -30.84   80.9 | -111.82 -111.82   -31.62   80.2 |
+logged to logs/snr_test.jsonl; compare with: python3 snr_test.py --compare "<without>" "<with>" --path 1
