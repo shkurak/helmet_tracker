@@ -1,0 +1,16 @@
+g40 tx37 (level-matched)       band +0.46 dB +1.63 deg | all: +0.45..+0.49 dB, +0.9..+1.7 deg | RX1 -25.1 dBFS clip 0.00
+g41 tx36 (level-matched)       band -0.03 dB -0.03 deg | all: -0.04..-0.03 dB, -0.3..-0.0 deg | RX1 -25.0 dBFS clip 0.00
+g40 tx27 (txgain-swap)         band +0.44 dB +1.67 deg | all: +0.44..+0.49 dB, +1.1..+1.7 deg | RX1 -36.8 dBFS clip 0.00
+g41 tx37 (txgain-swap)         band -0.04 dB +0.03 deg | all: -0.05..-0.04 dB, -0.2..+0.1 deg | RX1 -27.1 dBFS clip 0.00
+g40 tx37 (repeat)              band +0.45 dB +1.70 deg | all: +0.45..+0.49 dB, +1.1..+1.7 deg | RX1 -28.0 dBFS clip 0.00
+g30 tx47 (level-matched)       band +0.44 dB +1.70 deg | all: +0.43..+0.48 dB, +1.1..+1.8 deg | RX1 -29.0 dBFS clip 0.00
+g31 tx46 (level-matched)       band +0.45 dB +1.73 deg | all: +0.44..+0.48 dB, +1.1..+1.8 deg | RX1 -28.6 dBFS clip 0.00
+g32 tx45 (level-matched)       band +0.45 dB +1.67 deg | all: +0.44..+0.48 dB, +1.1..+1.7 deg | RX1 -28.3 dBFS clip 0.00
+g33 tx44 (level-matched)       band +0.45 dB +1.70 deg | all: +0.44..+0.48 dB, +1.1..+1.7 deg | RX1 -28.5 dBFS clip 0.00
+g34 tx43 (level-matched)       band +0.44 dB +1.67 deg | all: +0.44..+0.48 dB, +1.1..+1.7 deg | RX1 -28.4 dBFS clip 0.00
+g35 tx42 (level-matched)       band +0.44 dB +1.67 deg | all: +0.44..+0.48 dB, +1.1..+1.7 deg | RX1 -28.3 dBFS clip 0.00
+g36 tx41 (level-matched)       band +0.44 dB +1.67 deg | all: +0.43..+0.48 dB, +1.1..+1.7 deg | RX1 -28.1 dBFS clip 0.00
+g37 tx40 (level-matched)       band +0.44 dB +1.67 deg | all: +0.44..+0.48 dB, +1.1..+1.7 deg | RX1 -28.2 dBFS clip 0.00
+g38 tx39 (level-matched)       band +0.45 dB +1.67 deg | all: +0.44..+0.48 dB, +1.1..+1.7 deg | RX1 -28.0 dBFS clip 0.00
+g39 tx38 (level-matched)       band +0.45 dB +1.67 deg | all: +0.44..+0.49 dB, +1.1..+1.7 deg | RX1 -28.1 dBFS clip 0.00
+g50 tx27 (ref-end2)            band -0.05 dB +0.10 deg | all: -0.05..-0.03 dB, -0.2..+0.1 deg | RX1 -27.7 dBFS clip 0.00

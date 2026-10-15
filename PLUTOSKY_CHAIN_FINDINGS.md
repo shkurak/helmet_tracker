@@ -29,6 +29,8 @@ Date: 2026-10-14, about 16:00–23:20, and 2026-10-15 09:35–12:10 (reboot test
   - **Chain correction for `cable → limiter → barrel → RX`, both paths: K = RX2/RX1 = −0.86 dB, +169.9° at
     5810–5830, flat within ~4° over 5500–6000, in `cal/chain_cal_20261015.json`** (~0.2 dB / 1.5°).
   - Two loose joints spoiled the first swap pair. Use the solved splitter as the acceptance test.
+  - K holds across the 20 MHz signal (baseband test, ≤ 0.13 dB / 0.8°) and across RX gain 41–62 dB (≤ 0.15 dB /
+    0.6°). At 40 dB and below it steps by +0.45 dB / +1.7°. Use manual gain.
 
 ## 1. Over-the-air antenna comparison (HackRF source)
 
@@ -449,6 +451,29 @@ part (`logs/chain_compare_bb1_lo5819.5.log`, `logs/chain_compare_bb1_ref.log`, `
   software uses a different sample rate or RF bandwidth, repeat this test with `--fs`/`--rfbw` set to match (~40 s).
 - The normal sweep at 5820.5 (−1.02 dB, +172.7°) repeats the M1b sweep 25 minutes earlier (−1.03 dB, +172.5° at 5820).
 
+### RX gain test (2026-10-15, 12:45–12:55)
+
+Final chains, M1b wiring, 5500/5650/5810/5820/5830/5950 MHz. RX gain 30–62 in 1 dB steps (the Pluto allows −10…62 dB at
+5.8 GHz), with the HackRF lowered by the same amount (`--txgain` 27 − (gain − 50)) so the tone stays near −27 dBFS.
+Labels `gain test g<gain> tx<txgain> (...)`; `logs/gain_test_20261015*.log`, `logs/gain_test_20261015*_summary.txt`.
+Change of RX2/RX1 against gain 50, in band 5810–5830 (the six frequencies agree within ~0.05 dB / 0.8°):
+
+| RX gain | Change of K |
+|---|---|
+| 30–40 | **+0.45 dB, +1.7°** (a step; the same at every gain in this range) |
+| 41–54 | within 0.03 dB / 0.2° |
+| 55–62 | drifts to −0.15 dB, +0.5° at 62 |
+
+- The step between 40 and 41 dB comes from the gain setting, not the level: gain 40 at txgain 27 and 37, and gain 41 at
+  txgain 36 and 37, each agree within 0.02 dB / 0.1°. Most likely the gain table switches an internal stage there
+  (e.g. the LNA). It is flat over 5500–5950 (+0.43…+0.49 dB, +0.9…+1.8°).
+- No dependence on level: 10 dB less at gain 50 moved K ≤ 0.03 dB / 0.2°; 12 dB more at gain 62 (−14.7 dBFS) matched the
+  level-matched run within 0.02 dB / 0.2°. No clipping in any run (highest −14.7 dBFS).
+- The reference (gain 50, txgain 27) repeated within 0.05 dB / 0.3° at the end, ~10 minutes later.
+- **For the software:** K from gain 50 serves 41–62 (the high-gain drift is within the calibration's ~0.2 dB / 1.5°);
+  at 40 dB or less multiply K by +0.45 dB, +1.7°. Use manual gain for direction finding: the AGC changes the gain by
+  itself, and crossing 40/41 in the middle of a capture would step the phase by 1.7°. Below 30 dB not tested.
+
 ## 4. Rules for calibration
 
 - **No external attenuators in the cable path, whatever the source.** With the Pluto's TX1 that is because of the board leak
@@ -460,14 +485,16 @@ part (`logs/chain_compare_bb1_lo5819.5.log`, `logs/chain_compare_bb1_ref.log`, `
   parts in the path.
 - Make swaps at the splitter rather than at the Pluto where possible: handling the Pluto's ports sometimes reboots or
   disconnects it. The scripts reapply settings.
-- Calibrate at the RX gain you'll use (50 → 62 shifted RX2−RX1 by −0.13 dB, +0.4°).
+- Calibrate at the RX gain you'll use, or apply the gain test: K holds within 0.15 dB / 0.6° over 41–62 dB, and steps by
+  +0.45 dB / +1.7° at 40 dB and below. Use manual gain.
 - Per-part numbers are for choosing and checking parts. Take the correction the software applies from each assembled
   chain, end to end (splitter on the two antenna connectors), and redo it after any change. Antennas, their mounting and
   their coupling can only be calibrated over the air.
 
 ## Next
 
-1. ~~Clean reboot test~~ done: repeatable within 0.05 dB / 0.3°. Still to test: temperature (e.g. outdoors, or warm the Pluto) and RX gain.
+1. ~~Clean reboot test~~ done: repeatable within 0.05 dB / 0.3°. ~~RX gain~~ done: flat over 41–62 dB, a +0.45 dB / +1.7°
+   step at ≤ 40 dB. Still to test: temperature (e.g. outdoors, or warm the Pluto), and gains below 30 dB if needed.
 2. Filters, limiters, adapters: M1 wiring (out1 → A → RX1, out2 → B → RX2, also the field wiring), parts between
    the splitter outputs and the cables in field order: `out -ad- BPF -ad- LIM =cable=> RX`. Change one thing per
    sweep: add a part on one path (`part_solve.py insert`: its loss, phase, group delay), or swap two parts of one

@@ -1,0 +1,140 @@
+=== gain 40 txgain 27 (txgain-swap)
+RX gain 40 dB both channels, HackRF CW at F (TX gain 27, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g40 tx27 (txgain-swap), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -35.4  35.4 -60.0  |   -36.0  35.4  -4.5  |  -0.57  0.02 | +176.6   0.2 |  0.00  0.00
+ 5650.0  |   -33.4  35.5 -12.5  |   -33.7  35.4 -60.0  |  -0.36  0.02 | +173.3   0.2 |  0.00  0.00
+ 5810.0  |   -36.2  34.6 -60.0  |   -36.9  34.6 -60.0  |  -0.65  0.03 | +174.2   0.3 |  0.00  0.00
+ 5820.0  |   -36.8  34.7 -16.2  |   -37.4  34.5  -9.3  |  -0.58  0.01 | +174.4   0.1 |  0.00  0.00  weak, long captures
+ 5830.0  |   -37.3  34.6 -60.0  |   -37.8  34.6  -6.0  |  -0.50  0.02 | +174.5   0.2 |  0.00  0.00
+ 5950.0  |   -38.4  34.0 -14.0  |   -38.5  34.1 -60.0  |  -0.15  0.03 | +172.0   0.3 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.53 dB, range -0.65 to -0.15
+=== gain 41 txgain 37 (txgain-swap)
+RX gain 41 dB both channels, HackRF CW at F (TX gain 37, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g41 tx37 (txgain-swap), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -25.0  36.1 -60.0  |   -26.1  36.1  -6.1  |  -1.11  0.01 | +175.3   0.1 |  0.00  0.00
+ 5650.0  |   -23.4  35.2 -60.0  |   -24.3  35.2  -3.7  |  -0.86  0.01 | +171.9   0.0 |  0.00  0.00
+ 5810.0  |   -26.7  34.9  -6.1  |   -27.9  34.8  -6.5  |  -1.13  0.01 | +172.5   0.1 |  0.00  0.00
+ 5820.0  |   -27.1  35.2  -5.1  |   -28.1  35.3 -11.0  |  -1.07  0.01 | +172.8   0.1 |  0.00  0.00
+ 5830.0  |   -27.4  34.9 -60.0  |   -28.4  34.7 -10.2  |  -1.00  0.01 | +172.9   0.0 |  0.00  0.00
+ 5950.0  |   -28.3  34.3  -7.4  |   -29.0  34.2 -60.0  |  -0.65  0.01 | +170.5   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -1.04 dB, range -1.13 to -0.65
+=== gain 40 txgain 37 (repeat)
+RX gain 40 dB both channels, HackRF CW at F (TX gain 37, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g40 tx37 (repeat), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.2  35.8 -60.0  |   -26.8  35.7  -3.3  |  -0.57  0.01 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -24.5  35.3  -3.5  |   -24.9  35.3 -60.0  |  -0.35  0.01 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -27.4  35.4 -60.0  |   -28.1  35.3  -8.1  |  -0.63  0.01 | +174.2   0.1 |  0.00  0.00
+ 5820.0  |   -28.0  35.0 -12.6  |   -28.6  35.3  -8.1  |  -0.57  0.02 | +174.4   0.1 |  0.00  0.00
+ 5830.0  |   -28.2  35.1  -6.1  |   -28.7  35.0 -60.0  |  -0.51  0.01 | +174.6   0.1 |  0.00  0.00
+ 5950.0  |   -29.3  35.2  -2.1  |   -29.5  35.1 -18.3  |  -0.15  0.01 | +172.1   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.54 dB, range -0.63 to -0.15
+=== gain 30 txgain 47 (level-matched)
+RX gain 30 dB both channels, HackRF CW at F (TX gain 47, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g30 tx47 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -27.0  36.5  -8.0  |   -27.6  36.5 -60.0  |  -0.58  0.00 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -25.4  35.7  -9.8  |   -25.7  35.7  -5.8  |  -0.37  0.00 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -28.5  34.5  -7.8  |   -29.2  34.6  -5.1  |  -0.65  0.01 | +174.2   0.0 |  0.00  0.00
+ 5820.0  |   -29.0  34.9 -60.0  |   -29.6  35.0 -60.0  |  -0.59  0.01 | +174.5   0.0 |  0.00  0.00
+ 5830.0  |   -29.3  34.9 -60.0  |   -29.8  35.0  -6.3  |  -0.52  0.00 | +174.5   0.1 |  0.00  0.00
+ 5950.0  |   -30.7  34.7 -60.0  |   -30.8  34.8  -4.8  |  -0.16  0.00 | +172.1   0.0 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.55 dB, range -0.65 to -0.16
+=== gain 31 txgain 46 (level-matched)
+RX gain 31 dB both channels, HackRF CW at F (TX gain 46, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g31 tx46 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.9  36.6 -60.0  |   -27.5  36.6 -13.2  |  -0.58  0.01 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -25.2  35.3 -17.0  |   -25.6  35.2 -60.0  |  -0.37  0.00 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -28.4  34.6 -13.9  |   -29.0  34.6  -5.0  |  -0.64  0.00 | +174.2   0.1 |  0.00  0.00
+ 5820.0  |   -28.6  34.9 -11.6  |   -29.1  35.0  -5.1  |  -0.58  0.00 | +174.5   0.0 |  0.00  0.00
+ 5830.0  |   -29.0  34.7  -7.9  |   -29.5  34.9  -5.1  |  -0.51  0.00 | +174.6   0.0 |  0.00  0.00
+ 5950.0  |   -30.2  35.2 -60.0  |   -30.4  35.1 -60.0  |  -0.16  0.00 | +172.1   0.0 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.54 dB, range -0.64 to -0.16
+=== gain 32 txgain 45 (level-matched)
+RX gain 32 dB both channels, HackRF CW at F (TX gain 45, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g32 tx45 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.7  36.0  -7.0  |   -27.3  36.0 -60.0  |  -0.58  0.01 | +176.6   0.1 |  0.00  0.00
+ 5650.0  |   -24.7  35.8  -9.1  |   -25.0  35.7 -12.7  |  -0.36  0.01 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -27.9  34.9 -16.0  |   -28.6  34.9 -13.2  |  -0.64  0.01 | +174.2   0.0 |  0.00  0.00
+ 5820.0  |   -28.3  35.3  -6.8  |   -28.9  35.4 -15.3  |  -0.58  0.00 | +174.4   0.1 |  0.00  0.00
+ 5830.0  |   -28.9  35.0 -60.0  |   -29.4  34.9  -2.6  |  -0.51  0.01 | +174.5   0.1 |  0.00  0.00
+ 5950.0  |   -30.1  34.5 -60.0  |   -30.3  34.5  -9.3  |  -0.16  0.01 | +172.1   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.54 dB, range -0.64 to -0.16
+=== gain 33 txgain 44 (level-matched)
+RX gain 33 dB both channels, HackRF CW at F (TX gain 44, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g33 tx44 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.9  35.9 -21.7  |   -27.4  36.0 -60.0  |  -0.58  0.00 | +176.6   0.1 |  0.00  0.00
+ 5650.0  |   -25.0  35.5 -60.0  |   -25.3  35.5 -12.8  |  -0.36  0.01 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -27.9  35.0 -10.6  |   -28.5  35.0 -60.0  |  -0.64  0.01 | +174.2   0.0 |  0.00  0.00
+ 5820.0  |   -28.5  34.9  -6.7  |   -29.1  35.0  -6.2  |  -0.58  0.01 | +174.4   0.1 |  0.00  0.00
+ 5830.0  |   -28.9  34.9 -12.8  |   -29.4  35.0 -60.0  |  -0.51  0.00 | +174.6   0.1 |  0.00  0.00
+ 5950.0  |   -30.0  34.6 -60.0  |   -30.2  34.8  -8.1  |  -0.16  0.01 | +172.1   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.54 dB, range -0.64 to -0.16
+=== gain 34 txgain 43 (level-matched)
+RX gain 34 dB both channels, HackRF CW at F (TX gain 43, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g34 tx43 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.9  35.8 -60.0  |   -27.4  35.9 -60.0  |  -0.58  0.01 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -24.8  35.7  -8.2  |   -25.2  35.8 -10.2  |  -0.36  0.00 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -28.0  34.6  -3.0  |   -28.6  34.4 -60.0  |  -0.65  0.01 | +174.2   0.1 |  0.00  0.00
+ 5820.0  |   -28.4  35.2 -60.0  |   -29.0  35.2 -12.1  |  -0.58  0.01 | +174.4   0.0 |  0.00  0.00
+ 5830.0  |   -28.7  34.7 -12.3  |   -29.2  34.7 -60.0  |  -0.51  0.01 | +174.5   0.1 |  0.00  0.00
+ 5950.0  |   -29.9  34.6 -60.0  |   -30.0  34.7  -2.9  |  -0.16  0.01 | +172.1   0.0 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.54 dB, range -0.65 to -0.16
+=== gain 35 txgain 42 (level-matched)
+RX gain 35 dB both channels, HackRF CW at F (TX gain 42, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g35 tx42 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.8  36.1 -15.3  |   -27.4  36.2 -60.0  |  -0.58  0.00 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -24.7  35.5 -13.1  |   -25.0  35.5  -2.5  |  -0.37  0.00 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -27.6  34.7 -60.0  |   -28.2  34.8 -60.0  |  -0.65  0.00 | +174.2   0.0 |  0.00  0.00
+ 5820.0  |   -28.3  35.6 -60.0  |   -28.9  35.6  -6.4  |  -0.58  0.01 | +174.4   0.0 |  0.00  0.00
+ 5830.0  |   -28.5  35.0  -7.4  |   -29.0  34.9 -12.7  |  -0.52  0.01 | +174.5   0.0 |  0.00  0.00
+ 5950.0  |   -29.6  34.8  -7.7  |   -29.8  34.7  -6.9  |  -0.17  0.00 | +172.1   0.0 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.55 dB, range -0.65 to -0.17
+=== gain 36 txgain 41 (level-matched)
+RX gain 36 dB both channels, HackRF CW at F (TX gain 41, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g36 tx41 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.7  35.9 -60.0  |   -27.3  35.9 -11.5  |  -0.58  0.00 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -24.7  35.7 -10.0  |   -25.1  35.7 -11.9  |  -0.37  0.00 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -27.7  34.6 -60.0  |   -28.4  34.8 -60.0  |  -0.65  0.01 | +174.1   0.0 |  0.00  0.00
+ 5820.0  |   -28.1  35.3 -60.0  |   -28.7  35.4 -60.0  |  -0.59  0.01 | +174.4   0.0 |  0.00  0.00
+ 5830.0  |   -28.5  34.7 -60.0  |   -29.0  34.7 -60.0  |  -0.52  0.00 | +174.6   0.1 |  0.00  0.00
+ 5950.0  |   -29.9  34.2 -60.0  |   -30.0  34.3  -4.5  |  -0.17  0.01 | +172.1   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.55 dB, range -0.65 to -0.17
+=== gain 37 txgain 40 (level-matched)
+RX gain 37 dB both channels, HackRF CW at F (TX gain 40, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g37 tx40 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.6  36.0  -6.5  |   -27.2  35.9 -23.8  |  -0.58  0.00 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -24.5  35.6 -60.0  |   -24.8  35.7 -10.1  |  -0.37  0.00 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -27.5  35.2 -60.0  |   -28.2  35.2 -60.0  |  -0.65  0.00 | +174.2   0.1 |  0.00  0.00
+ 5820.0  |   -28.2  34.8  -3.9  |   -28.8  35.0  -7.6  |  -0.58  0.01 | +174.4   0.1 |  0.00  0.00
+ 5830.0  |   -28.4  35.1 -60.0  |   -28.9  35.2  -4.8  |  -0.52  0.01 | +174.5   0.1 |  0.00  0.00
+ 5950.0  |   -29.5  34.9 -60.0  |   -29.7  35.0 -16.9  |  -0.16  0.01 | +172.1   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.55 dB, range -0.65 to -0.16
+=== gain 38 txgain 39 (level-matched)
+RX gain 38 dB both channels, HackRF CW at F (TX gain 39, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g38 tx39 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.2  36.1 -60.0  |   -26.8  36.2  -4.7  |  -0.58  0.01 | +176.6   0.0 |  0.00  0.00
+ 5650.0  |   -24.8  35.5  -5.8  |   -25.1  35.5 -14.0  |  -0.36  0.01 | +173.3   0.1 |  0.00  0.00
+ 5810.0  |   -27.7  34.5 -60.0  |   -28.4  34.7  -7.1  |  -0.64  0.00 | +174.1   0.0 |  0.00  0.00  weak, long captures
+ 5820.0  |   -28.0  35.1 -60.0  |   -28.6  35.3 -60.0  |  -0.58  0.01 | +174.4   0.1 |  0.00  0.00
+ 5830.0  |   -28.5  34.8 -60.0  |   -29.0  34.8 -60.0  |  -0.51  0.01 | +174.6   0.1 |  0.00  0.00
+ 5950.0  |   -29.8  34.6 -60.0  |   -29.9  34.6  -9.8  |  -0.16  0.01 | +172.1   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.54 dB, range -0.64 to -0.16
+=== gain 39 txgain 38 (level-matched)
+RX gain 39 dB both channels, HackRF CW at F (TX gain 38, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g39 tx38 (level-matched), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -26.6  35.6 -60.0  |   -27.2  35.5 -32.2  |  -0.57  0.01 | +176.6   0.1 |  0.00  0.00
+ 5650.0  |   -24.6  35.3  -9.5  |   -25.0  35.3  -7.7  |  -0.36  0.01 | +173.3   0.0 |  0.00  0.00
+ 5810.0  |   -27.8  34.5 -60.0  |   -28.4  34.5 -60.0  |  -0.63  0.00 | +174.1   0.1 |  0.00  0.00
+ 5820.0  |   -28.1  36.1 -60.0  |   -28.7  36.1 -60.0  |  -0.58  0.01 | +174.4   0.1 |  0.00  0.00
+ 5830.0  |   -28.8  34.6 -60.0  |   -29.3  34.5 -60.0  |  -0.51  0.01 | +174.6   0.1 |  0.00  0.00
+ 5950.0  |   -29.7  34.4 -13.6  |   -29.9  34.4  -7.1  |  -0.16  0.01 | +172.1   0.1 |  0.00  0.00
+RX2-RX1 over 6 frequencies: median -0.54 dB, range -0.63 to -0.16
+=== gain 50 txgain 27 (ref-end2)
+RX gain 50 dB both channels, HackRF CW at F (TX gain 27, amp off), Pluto LO at F-1.0 MHz, Pluto TX off. gain test g50 tx27 (ref-end2), final M1b wiring
+  F MHz  |  RX1 dBFS  SNR   off  |  RX2 dBFS  SNR   off  | RX2-RX1 spread | phase spread | clip1 clip2
+ 5500.0  |   -25.9  35.3 -60.0  |   -27.1  35.1 -60.0  |  -1.11  0.01 | +175.3   0.2 |  0.00  0.00
+ 5650.0  |   -24.1  35.2 -60.0  |   -25.0  35.2  -8.5  |  -0.86  0.04 | +171.9   0.2 |  0.00  0.00
+ 5810.0  |   -27.2  34.4 -60.0  |   -28.3  34.6  -9.1  |  -1.14  0.02 | +172.6   0.2 |  0.00  0.00
+ 5820.0  |   -27.7  34.8  -8.6  |   -28.7  34.5  -4.2  |  -1.07  0.03 | +172.8   0.1 |  0.00  0.00
+ 5830.0  |   -28.0  34.5 -60.0  |   -28.9  34.3  -9.0  |  -0.99  0.03 | +173.0   0.2 |  0.00  0.00
+ 5950.0  |   -28.9  34.4 -60.0  |   -29.6  34.2 -60.0  |  -0.65  0.02 | +170.4   0.2 |  0.00  0.00  weak, long captures
+RX2-RX1 over 6 frequencies: median -1.03 dB, range -1.14 to -0.65
