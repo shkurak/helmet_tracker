@@ -1,0 +1,221 @@
+package systems.vidar.hackrftx;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.util.Log;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+// CW at an adjustable frequency (default 5819.5 MHz) with TX VGA gain and RF amp set on screen.
+public class MainActivity extends Activity {
+    static final String TAG = "HackrfTx";
+    static final String ACTION_PERMISSION = "systems.vidar.hackrftx.USB_PERMISSION";
+
+    UsbManager usb;
+    HackRF hackrf;
+    TextView status, gainLabel, rateLabel;
+    EditText freq;
+    SeekBar gain;
+    CheckBox amp;
+    Button startStop;
+    final Handler ui = new Handler(Looper.getMainLooper());
+    long lastBytes, lastT;
+
+    final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) {
+                closeHackrf();
+                log("HackRF detached");
+            } else if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
+                open(i.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice.class));
+            } else {
+                log("USB permission denied");
+            }
+        }
+    };
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        buildUi();
+        usb = getSystemService(UsbManager.class);
+        IntentFilter f = new IntentFilter(ACTION_PERMISSION);
+        f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        registerReceiver(usbReceiver, f, RECEIVER_EXPORTED);  // DETACHED comes from the system
+        connect();
+        ui.post(this::tick);
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (hackrf == null) connect(); }
+
+    @Override protected void onDestroy() {
+        ui.removeCallbacksAndMessages(null);
+        unregisterReceiver(usbReceiver);
+        closeHackrf();
+        super.onDestroy();
+    }
+
+    void buildUi() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(40, 40, 40, 40);
+
+        l.addView(label("Frequency, MHz"));
+        freq = new EditText(this);
+        freq.setText("5819.5");
+        freq.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        freq.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        freq.setOnEditorActionListener((v, id, e) -> { retune(); return false; });
+        l.addView(freq);
+
+        gainLabel = label("");
+        l.addView(gainLabel);
+        gain = new SeekBar(this);
+        gain.setMax(47);
+        gain.setProgress(0);
+        gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean user) { applyLevel(); }
+            @Override public void onStartTrackingTouch(SeekBar s) { }
+            @Override public void onStopTrackingTouch(SeekBar s) { }
+        });
+        l.addView(gain);
+
+        amp = new CheckBox(this);
+        amp.setText("RF amp (+~10 dB)");
+        amp.setOnCheckedChangeListener((v, on) -> applyLevel());
+        l.addView(amp);
+
+        startStop = new Button(this);
+        startStop.setText("Start TX");
+        startStop.setOnClickListener(v -> toggleTx());
+        l.addView(startStop);
+
+        rateLabel = label("");
+        l.addView(rateLabel);
+        status = label("");
+        l.addView(status);
+        setContentView(l);
+        gainLabel.setText("TX VGA gain: 0 dB");
+    }
+
+    TextView label(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(18);
+        t.setPadding(0, 24, 0, 8);
+        return t;
+    }
+
+    void connect() {
+        UsbDevice d = null;
+        for (UsbDevice x : usb.getDeviceList().values())
+            if (x.getVendorId() == HackRF.VID && x.getProductId() == HackRF.PID) d = x;
+        if (d == null) { log("HackRF not found"); return; }
+        if (usb.hasPermission(d)) { open(d); return; }
+        Intent i = new Intent(ACTION_PERMISSION).setPackage(getPackageName());
+        usb.requestPermission(d, PendingIntent.getBroadcast(this, 0, i, PendingIntent.FLAG_MUTABLE));
+        log("asking USB permission");
+    }
+
+    void open(UsbDevice d) {
+        try {
+            hackrf = new HackRF(usb, d);
+            log("HackRF board " + hackrf.boardId() + ", firmware " + hackrf.version());
+        } catch (Exception e) {
+            log("open: " + e.getMessage());
+        }
+    }
+
+    void closeHackrf() {
+        if (hackrf != null) { hackrf.close(); hackrf = null; }
+        startStop.setText("Start TX");
+    }
+
+    long freqHz() {
+        return Math.round(Double.parseDouble(freq.getText().toString()) * 1e6);
+    }
+
+    void toggleTx() {
+        if (hackrf == null) { connect(); return; }
+        try {
+            if (hackrf.isStreaming()) {
+                hackrf.stopTx();
+                log("TX stopped");
+            } else {
+                hackrf.tune(freqHz());
+                hackrf.startTx();
+                // the firmware may drop the amp when streaming starts, so the level goes on after
+                hackrf.setLevel(gain.getProgress(), amp.isChecked());
+                log(String.format("TX on at %.4f MHz", freqHz() / 1e6));
+            }
+        } catch (Exception e) {
+            log("TX: " + e.getMessage());
+        }
+        startStop.setText(hackrf.isStreaming() ? "Stop TX" : "Start TX");
+    }
+
+    void retune() {
+        if (hackrf == null || !hackrf.isStreaming()) return;
+        try {
+            hackrf.tune(freqHz());
+            log(String.format("retuned to %.4f MHz", freqHz() / 1e6));
+        } catch (Exception e) {
+            log("tune: " + e.getMessage());
+        }
+    }
+
+    void applyLevel() {
+        gainLabel.setText("TX VGA gain: " + gain.getProgress() + " dB");
+        if (hackrf == null || !hackrf.isStreaming()) return;
+        try {
+            hackrf.setLevel(gain.getProgress(), amp.isChecked());
+            Log.i(TAG, "level " + gain.getProgress() + " dB, amp " + amp.isChecked());
+        } catch (Exception e) {
+            log("level: " + e.getMessage());
+        }
+    }
+
+    // Once a second: actual USB throughput (4.00 MB/s means the stream keeps up with 2 Msps) and stream errors.
+    void tick() {
+        long now = System.nanoTime();
+        if (hackrf != null) {
+            long bytes = hackrf.bytesSent.get();
+            if (hackrf.isStreaming() && lastT != 0) {
+                double mbps = (bytes - lastBytes) / ((now - lastT) / 1e9) / 1e6;
+                rateLabel.setText(String.format("USB stream: %.2f MB/s (needs 4.00)", mbps));
+                Log.i(TAG, String.format("stream %.2f MB/s", mbps));
+            } else {
+                rateLabel.setText("");
+            }
+            if (hackrf.streamError != null) {
+                log("stream stopped: " + hackrf.streamError);
+                hackrf.streamError = null;
+                startStop.setText("Start TX");
+            }
+            lastBytes = bytes;
+        }
+        lastT = now;
+        ui.postDelayed(this::tick, 1000);
+    }
+
+    void log(String s) {
+        Log.i(TAG, s);
+        runOnUiThread(() -> status.append(s + "\n"));
+    }
+}
