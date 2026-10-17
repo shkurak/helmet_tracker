@@ -18,14 +18,12 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * HackRF One as a CW source over Android USB host, speaking the libhackrf vendor requests directly.
- * Same scheme as hackrf_cw.py: 2 Msps, the LO sits OFFSET below the requested frequency and the stream is a
- * complex tone at +OFFSET (amplitude 127), so the tone lands on the requested frequency and the LO leak stays
- * 250 kHz away. The bias tee is always off; the RF amp is off unless asked for, and close() turns it off.
+ * HackRF One as a transmitter over Android USB host, speaking the libhackrf vendor requests directly. It streams a
+ * Signal (CW or Mavic-like bursts) in a loop. The bias tee is always off; the RF amp is off unless asked for, and
+ * stopping or closing turns it off.
  */
 public class HackRF implements AutoCloseable {
     public static final int VID = 0x1d50, PID = 0x6089;
-    public static final int RATE = 2_000_000, OFFSET = 250_000;
 
     // libhackrf vendor requests
     static final int SET_TRANSCEIVER_MODE = 1, SAMPLE_RATE_SET = 6, BASEBAND_FILTER_BANDWIDTH_SET = 7,
@@ -34,11 +32,13 @@ public class HackRF implements AutoCloseable {
     static final int MODE_OFF = 0, MODE_TX = 2;
     static final int OUT = UsbConstants.USB_DIR_OUT | UsbConstants.USB_TYPE_VENDOR;
     static final int IN = UsbConstants.USB_DIR_IN | UsbConstants.USB_TYPE_VENDOR;
-    static final int N_REQUESTS = 8, BUF_SIZE = 64 * 1024;  // 8 x 64 KiB in flight = 128 ms at 4 MB/s
+    static final int N_REQUESTS = 16, BUF_SIZE = 128 * 1024;  // 2 MiB in flight: 52 ms at 40 MB/s (20 Msps)
 
     final UsbDeviceConnection conn;
     final UsbInterface intf;
     final UsbEndpoint out;
+    Signal signal;
+    int patternPos;
     Thread streamer;
     volatile boolean streaming;
     public final AtomicLong bytesSent = new AtomicLong();
@@ -56,9 +56,6 @@ public class HackRF implements AutoCloseable {
         if (out == null) { close(); throw new IOException("no bulk OUT endpoint"); }
         vendorOut(AMP_ENABLE, 0, 0, null, "amp off");
         vendorOut(ANTENNA_ENABLE, 0, 0, null, "bias tee off");
-        vendorOut(SAMPLE_RATE_SET, 0, 0, le32(RATE, 1), "sample rate");  // freq_hz, divider
-        int bw = 1_750_000;  // what libhackrf picks for 2 Msps (0.75 * rate, rounded up to a MAX2837 setting)
-        vendorOut(BASEBAND_FILTER_BANDWIDTH_SET, bw & 0xffff, bw >>> 16, null, "baseband filter");
     }
 
     public int boardId() {
@@ -72,9 +69,9 @@ public class HackRF implements AutoCloseable {
         return n > 0 ? new String(b, 0, n) : "?";
     }
 
-    /** Tone to fHz; the LO goes to fHz - OFFSET. Works while streaming. */
+    /** Signal centre to fHz; the LO goes to fHz - signal.offset. Works while streaming. */
     public void tune(long fHz) throws IOException {
-        long lo = fHz - OFFSET;
+        long lo = fHz - signal.offset;
         vendorOut(SET_FREQ, 0, 0, le32((int) (lo / 1_000_000), (int) (lo % 1_000_000)), "set freq");
     }
 
@@ -88,8 +85,13 @@ public class HackRF implements AutoCloseable {
         if (amp) vendorOut(AMP_ENABLE, 1, 0, null, "amp on");
     }
 
-    public void startTx() throws IOException {
+    public void startTx(Signal s, long fHz) throws IOException {
         if (streaming) return;
+        signal = s;
+        patternPos = 0;
+        vendorOut(SAMPLE_RATE_SET, 0, 0, le32(s.rate, 1), "sample rate");  // freq_hz, divider
+        vendorOut(BASEBAND_FILTER_BANDWIDTH_SET, s.filterBw & 0xffff, s.filterBw >>> 16, null, "baseband filter");
+        tune(fHz);
         vendorOut(SET_TRANSCEIVER_MODE, MODE_TX, 0, null, "TX mode");
         streaming = true;
         streamError = null;
@@ -108,14 +110,12 @@ public class HackRF implements AutoCloseable {
     public boolean isStreaming() { return streaming; }
 
     void stream() {
-        byte[] cycle = toneCycle();
         List<UsbRequest> reqs = new ArrayList<>();
         Set<UsbRequest> pending = new HashSet<>();  // queued and not yet returned by requestWait
         try {
             for (int i = 0; i < N_REQUESTS; i++) {
                 ByteBuffer buf = ByteBuffer.allocateDirect(BUF_SIZE);
-                while (buf.hasRemaining()) buf.put(cycle);  // whole cycles, so there is no seam
-                buf.flip();
+                fill(buf);
                 UsbRequest r = new UsbRequest();
                 if (!r.initialize(conn, out)) throw new IOException("UsbRequest init failed");
                 r.setClientData(buf);
@@ -129,7 +129,7 @@ public class HackRF implements AutoCloseable {
                 pending.remove(r);
                 ByteBuffer buf = (ByteBuffer) r.getClientData();
                 bytesSent.addAndGet(buf.position());
-                buf.rewind();
+                fill(buf);
                 if (!streaming) break;
                 if (!r.queue(buf)) throw new IOException("requeue failed");
                 pending.add(r);
@@ -154,15 +154,16 @@ public class HackRF implements AutoCloseable {
         }
     }
 
-    static byte[] toneCycle() {
-        int period = RATE / OFFSET;  // 8 samples
-        byte[] iq = new byte[2 * period];
-        for (int k = 0; k < period; k++) {
-            double ph = 2 * Math.PI * k / period;
-            iq[2 * k] = (byte) Math.round(127 * Math.cos(ph));
-            iq[2 * k + 1] = (byte) Math.round(127 * Math.sin(ph));
+    /** Next BUF_SIZE bytes of the looped signal, so consecutive buffers continue it without a seam. */
+    void fill(ByteBuffer buf) {
+        byte[] p = signal.iq;
+        buf.clear();
+        while (buf.hasRemaining()) {
+            int n = Math.min(buf.remaining(), p.length - patternPos);
+            buf.put(p, patternPos, n);
+            patternPos = (patternPos + n) % p.length;
         }
-        return iq;
+        buf.flip();
     }
 
     static byte[] le32(int a, int b) {

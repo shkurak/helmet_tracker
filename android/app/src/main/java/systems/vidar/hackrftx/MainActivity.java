@@ -19,10 +19,12 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-// CW at an adjustable frequency (default 5819.5 MHz) with TX VGA gain and RF amp set on screen.
+// CW or Mavic-like 9 MHz bursts at an adjustable frequency (default 5819.5 MHz), TX VGA gain and RF amp on screen.
 public class MainActivity extends Activity {
     static final String TAG = "HackrfTx";
     static final String ACTION_PERMISSION = "systems.vidar.hackrftx.USB_PERMISSION";
@@ -33,6 +35,9 @@ public class MainActivity extends Activity {
     EditText freq;
     SeekBar gain;
     CheckBox amp;
+    RadioGroup mode;
+    RadioButton modeCw, modeBursts;
+    final Signal cw = Signal.cw(), bursts = Signal.mavicBursts(10_000_000, 10_000_000);
     Button startStop;
     final Handler ui = new Handler(Looper.getMainLooper());
     long lastBytes, lastT;
@@ -59,10 +64,31 @@ public class MainActivity extends Activity {
         f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         registerReceiver(usbReceiver, f, RECEIVER_EXPORTED);  // DETACHED comes from the system
         connect();
+        command(getIntent());
         ui.post(this::tick);
     }
 
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (hackrf == null) connect(); }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (hackrf == null) connect();
+        command(i);
+    }
+
+    /**
+     * Remote control for bench tests (MIUI blocks adb taps, not intents):
+     *   adb shell am start -n systems.vidar.hackrftx/.MainActivity --es tx bursts|cw|stop [--ei gain 0-47] [--ez amp false]
+     */
+    void command(Intent i) {
+        String tx = i.getStringExtra("tx");
+        if (tx == null) return;
+        if (i.hasExtra("gain")) gain.setProgress(i.getIntExtra("gain", 0));
+        if (i.hasExtra("amp")) amp.setChecked(i.getBooleanExtra("amp", false));
+        boolean on = hackrf != null && hackrf.isStreaming();
+        if (tx.equals("stop")) { if (on) toggleTx(); return; }
+        if (on) toggleTx();
+        mode.check(tx.equals("bursts") ? 2 : 1);
+        toggleTx();
+    }
 
     @Override protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
@@ -75,6 +101,18 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(40, 40, 40, 40);
+
+        mode = new RadioGroup(this);
+        modeCw = new RadioButton(this);
+        modeCw.setText("CW tone (2 Msps)");
+        modeCw.setId(1);
+        modeBursts = new RadioButton(this);
+        modeBursts.setText("Mavic-like 9 MHz bursts, 10 ms frame (10 Msps)");
+        modeBursts.setId(2);
+        mode.addView(modeCw);
+        mode.addView(modeBursts);
+        mode.check(1);
+        l.addView(mode);
 
         l.addView(label("Frequency, MHz"));
         freq = new EditText(this);
@@ -144,7 +182,7 @@ public class MainActivity extends Activity {
 
     void closeHackrf() {
         if (hackrf != null) { hackrf.close(); hackrf = null; }
-        startStop.setText("Start TX");
+        updateButtons();
     }
 
     long freqHz() {
@@ -158,16 +196,26 @@ public class MainActivity extends Activity {
                 hackrf.stopTx();
                 log("TX stopped");
             } else {
-                hackrf.tune(freqHz());
-                hackrf.startTx();
+                Signal sig = signal();
+                hackrf.startTx(sig, freqHz());
                 // the firmware may drop the amp when streaming starts, so the level goes on after
                 hackrf.setLevel(gain.getProgress(), amp.isChecked());
-                log(String.format("TX on at %.4f MHz", freqHz() / 1e6));
+                log(String.format("TX %s at %.4f MHz", sig.name, freqHz() / 1e6));
             }
         } catch (Exception e) {
             log("TX: " + e.getMessage());
         }
-        startStop.setText(hackrf.isStreaming() ? "Stop TX" : "Start TX");
+        updateButtons();
+    }
+
+    Signal signal() { return mode.getCheckedRadioButtonId() == 2 ? bursts : cw; }
+
+    // the mode is fixed while transmitting; stop to change it
+    void updateButtons() {
+        boolean on = hackrf != null && hackrf.isStreaming();
+        startStop.setText(on ? "Stop TX" : "Start TX");
+        modeCw.setEnabled(!on);
+        modeBursts.setEnabled(!on);
     }
 
     void retune() {
@@ -191,14 +239,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Once a second: actual USB throughput (4.00 MB/s means the stream keeps up with 2 Msps) and stream errors.
+    // Once a second: actual USB throughput against what the signal needs (2 bytes per sample) and stream errors.
     void tick() {
         long now = System.nanoTime();
         if (hackrf != null) {
             long bytes = hackrf.bytesSent.get();
             if (hackrf.isStreaming() && lastT != 0) {
                 double mbps = (bytes - lastBytes) / ((now - lastT) / 1e9) / 1e6;
-                rateLabel.setText(String.format("USB stream: %.2f MB/s (needs 4.00)", mbps));
+                double need = 2 * hackrf.signal.rate / 1e6;
+                rateLabel.setText(String.format("USB stream: %.2f MB/s (needs %.2f)", mbps, need));
                 Log.i(TAG, String.format("stream %.2f MB/s", mbps));
             } else {
                 rateLabel.setText("");
@@ -206,7 +255,7 @@ public class MainActivity extends Activity {
             if (hackrf.streamError != null) {
                 log("stream stopped: " + hackrf.streamError);
                 hackrf.streamError = null;
-                startStop.setText("Start TX");
+                updateButtons();
             }
             lastBytes = bytes;
         }
