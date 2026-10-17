@@ -1,4 +1,4 @@
-package systems.vidar.hackrftx;
+package mavicfinder.hackrftx;
 
 import java.util.Random;
 

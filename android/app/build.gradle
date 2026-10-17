@@ -1,10 +1,10 @@
 plugins { id 'com.android.application' }
 
 android {
-    namespace 'systems.vidar.hackrftx'
+    namespace 'mavicfinder.hackrftx'
     compileSdk 36
     defaultConfig {
-        applicationId 'systems.vidar.hackrftx'
+        applicationId 'mavicfinder.hackrftx'
         minSdk 26
         targetSdk 36
         versionCode 1

@@ -1,4 +1,4 @@
-package systems.vidar.hackrftx;
+package mavicfinder.hackrftx;
 
 import android.hardware.usb.UsbConstants;
 import android.hardware.usb.UsbDevice;

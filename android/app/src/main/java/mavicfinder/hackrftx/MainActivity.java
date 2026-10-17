@@ -1,4 +1,4 @@
-package systems.vidar.hackrftx;
+package mavicfinder.hackrftx;
 
 import android.app.Activity;
 import android.app.PendingIntent;
@@ -6,6 +6,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.Manifest;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
 import android.os.Bundle;
@@ -24,21 +26,24 @@ import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-// CW or Mavic-like 9 MHz bursts at an adjustable frequency (default 5819.5 MHz), TX VGA gain and RF amp on screen.
+// CW or Mavic-like 9 MHz bursts at an adjustable frequency (default 5819.5 MHz), TX VGA gain and RF amp on screen;
+// optional field log of what is transmitted, the GPS track and the accelerometer (SessionLog).
 public class MainActivity extends Activity {
     static final String TAG = "HackrfTx";
-    static final String ACTION_PERMISSION = "systems.vidar.hackrftx.USB_PERMISSION";
+    static final String ACTION_PERMISSION = "mavicfinder.hackrftx.USB_PERMISSION";
 
     UsbManager usb;
     HackRF hackrf;
-    TextView status, gainLabel, rateLabel;
+    TextView status, gainLabel, rateLabel, logLabel;
     EditText freq;
     SeekBar gain;
     CheckBox amp;
     RadioGroup mode;
     RadioButton modeCw, modeBursts;
     final Signal cw = Signal.cw(), bursts = Signal.mavicBursts(10_000_000, 10_000_000);
-    Button startStop;
+    Button startStop, logButton;
+    SessionLog session;
+    double lastMbps;
     final Handler ui = new Handler(Looper.getMainLooper());
     long lastBytes, lastT;
 
@@ -76,9 +81,13 @@ public class MainActivity extends Activity {
 
     /**
      * Remote control for bench tests (MIUI blocks adb taps, not intents):
-     *   adb shell am start -n systems.vidar.hackrftx/.MainActivity --es tx bursts|cw|stop [--ei gain 0-47] [--ez amp false]
+     *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es tx bursts|cw|stop [--ei gain 0-47] [--ez amp false]
+     *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es log start|stop
      */
     void command(Intent i) {
+        String lg = i.getStringExtra("log");
+        if ("start".equals(lg) && session == null) toggleLog();
+        if ("stop".equals(lg) && session != null) toggleLog();
         String tx = i.getStringExtra("tx");
         if (tx == null) return;
         if (i.hasExtra("gain")) gain.setProgress(i.getIntExtra("gain", 0));
@@ -94,6 +103,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacksAndMessages(null);
         unregisterReceiver(usbReceiver);
         closeHackrf();
+        if (session != null) toggleLog();
         super.onDestroy();
     }
 
@@ -146,6 +156,13 @@ public class MainActivity extends Activity {
 
         rateLabel = label("");
         l.addView(rateLabel);
+
+        logButton = new Button(this);
+        logButton.setText("Start log");
+        logButton.setOnClickListener(v -> toggleLog());
+        l.addView(logButton);
+        logLabel = label("");
+        l.addView(logLabel);
         status = label("");
         l.addView(status);
         setContentView(l);
@@ -181,7 +198,7 @@ public class MainActivity extends Activity {
     }
 
     void closeHackrf() {
-        if (hackrf != null) { hackrf.close(); hackrf = null; }
+        if (hackrf != null) { hackrf.close(); hackrf = null; txEvent("closed"); }
         updateButtons();
     }
 
@@ -194,12 +211,17 @@ public class MainActivity extends Activity {
         try {
             if (hackrf.isStreaming()) {
                 hackrf.stopTx();
+                txEvent("stop");
                 log("TX stopped");
+                if (session != null) toggleLog();  // one log folder per transmission
             } else {
+                // every transmission is logged: start a session if none runs; Stop TX ends it
+                if (session == null) toggleLog();
                 Signal sig = signal();
                 hackrf.startTx(sig, freqHz());
                 // the firmware may drop the amp when streaming starts, so the level goes on after
                 hackrf.setLevel(gain.getProgress(), amp.isChecked());
+                txEvent("start");
                 log(String.format("TX %s at %.4f MHz", sig.name, freqHz() / 1e6));
             }
         } catch (Exception e) {
@@ -222,6 +244,7 @@ public class MainActivity extends Activity {
         if (hackrf == null || !hackrf.isStreaming()) return;
         try {
             hackrf.tune(freqHz());
+            txEvent("retune");
             log(String.format("retuned to %.4f MHz", freqHz() / 1e6));
         } catch (Exception e) {
             log("tune: " + e.getMessage());
@@ -233,19 +256,23 @@ public class MainActivity extends Activity {
         if (hackrf == null || !hackrf.isStreaming()) return;
         try {
             hackrf.setLevel(gain.getProgress(), amp.isChecked());
+            txEvent("level");
             Log.i(TAG, "level " + gain.getProgress() + " dB, amp " + amp.isChecked());
         } catch (Exception e) {
             log("level: " + e.getMessage());
         }
     }
 
-    // Once a second: actual USB throughput against what the signal needs (2 bytes per sample) and stream errors.
+    // Once a second: actual USB throughput against what the signal needs (2 bytes per sample), stream errors, and a
+    // status row in the session log.
     void tick() {
         long now = System.nanoTime();
+        lastMbps = 0;
         if (hackrf != null) {
             long bytes = hackrf.bytesSent.get();
             if (hackrf.isStreaming() && lastT != 0) {
                 double mbps = (bytes - lastBytes) / ((now - lastT) / 1e9) / 1e6;
+                lastMbps = mbps;
                 double need = 2 * hackrf.signal.rate / 1e6;
                 rateLabel.setText(String.format("USB stream: %.2f MB/s (needs %.2f)", mbps, need));
                 Log.i(TAG, String.format("stream %.2f MB/s", mbps));
@@ -255,12 +282,68 @@ public class MainActivity extends Activity {
             if (hackrf.streamError != null) {
                 log("stream stopped: " + hackrf.streamError);
                 hackrf.streamError = null;
+                txEvent("stream_error");
                 updateButtons();
             }
             lastBytes = bytes;
         }
         lastT = now;
+        if (session != null) {
+            txEvent("status");
+            session.flush();
+            logLabel.setText(String.format("Logging %s\nGPS: %s", session.dir.getName(),
+                    session.fixes == 0 ? "no fix yet" : String.format("%d fixes, last +-%.0f m", session.fixes,
+                            session.lastAccuracy)));
+        }
         ui.postDelayed(this::tick, 1000);
+    }
+
+    /** One row in tx.csv with the current settings; the frequency is what the user set, before HackRF clock error. */
+    void txEvent(String event) {
+        if (session == null) return;
+        boolean on = hackrf != null && hackrf.isStreaming();
+        long f;
+        try { f = freqHz(); } catch (NumberFormatException e) { f = 0; }
+        session.tx(event, on ? hackrf.signal : signal(), f, gain.getProgress(), amp.isChecked(), on, lastMbps);
+    }
+
+    void toggleLog() {
+        if (session != null) {
+            txEvent("log_stop");
+            session.close();
+            log("log saved: " + session.dir);
+            session = null;
+            logButton.setText("Start log");
+            logLabel.setText("");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, 1);  // the log starts once answered
+            return;
+        }
+        try {
+            session = new SessionLog(this);
+            txEvent("log_start");
+            logButton.setText("Stop log");
+            log("logging to " + session.dir);
+        } catch (Exception e) {
+            log("log: " + e.getMessage());
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) log("no location permission: no GPS in the log");
+        if (session == null) {
+            try {
+                session = new SessionLog(this);
+                txEvent("log_start");
+                logButton.setText("Stop log");
+                log("logging to " + session.dir);
+            } catch (Exception e) {
+                log("log: " + e.getMessage());
+            }
+        }
     }
 
     void log(String s) {
