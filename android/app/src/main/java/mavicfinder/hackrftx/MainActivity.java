@@ -83,11 +83,17 @@ public class MainActivity extends Activity {
      * Remote control for bench tests (MIUI blocks adb taps, not intents):
      *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es tx bursts|cw|stop [--ei gain 0-47] [--ez amp false]
      *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es log start|stop
+     *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es freq 5730  (MHz; retunes a running TX in place)
      */
     void command(Intent i) {
         String lg = i.getStringExtra("log");
         if ("start".equals(lg) && session == null) toggleLog();
         if ("stop".equals(lg) && session != null) toggleLog();
+        String f = i.getStringExtra("freq");
+        if (f != null) {
+            freq.setText(f);
+            retune();
+        }
         String tx = i.getStringExtra("tx");
         if (tx == null) return;
         if (i.hasExtra("gain")) gain.setProgress(i.getIntExtra("gain", 0));
