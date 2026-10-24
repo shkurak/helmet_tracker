@@ -23,6 +23,10 @@ Frequencies where neither channel sees the tone (phone not retuned in time) are 
 --fc + --lo-offset and the Pluto to --fc, as df_live expects.
 
   python3 pattern_sweep.py --freqs 5730:5870:20 --tone 0.4 --ms 10 --gain 50 --n 2 --label "indoor, freq avg"
+
+Field, no adb (--phone-sweep): the app sweeps the same list on its own; see df_live.py.
+
+  python3 pattern_sweep.py --freqs 5730:5870:20 --phone-sweep --dwell 0.5 --tone 0.4 --ms 10 --gain 50 --label "field"
 """
 import argparse
 import datetime
@@ -140,6 +144,8 @@ def main():
         if args.tone is None:
             ap.error("--freqs needs --tone (offset of the tone from the Pluto LO, e.g. 0.4 with --lo-offset 0.5)")
         args.freq_list = d.parse_freqs(args.freqs)
+    if args.phone_sweep and not args.freq_list:
+        ap.error("--phone-sweep needs --freqs (the same list as the app's sweep)")
     args.n = args.n or (2 if args.freq_list else 10)
     fs = args.fs * 1e6
     n = int(args.ms * 1e-3 * fs)
@@ -147,12 +153,14 @@ def main():
     out = args.out or f"cal/df_pattern_{start:%Y%m%d_%H%M}.json"
     meta = dict(start=start.isoformat(timespec="seconds"), label=args.label, fc=args.fc, fs=args.fs, rfbw=args.rfbw,
                 gain=args.gain, ms=args.ms, tone=args.tone, n=args.n, min_snr=args.min_snr,
-                freqs=args.freq_list, lo_offset=args.lo_offset if args.freq_list else None)
+                freqs=args.freq_list, lo_offset=args.lo_offset if args.freq_list else None,
+                phone_sweep=args.phone_sweep, dwell=args.dwell if args.phone_sweep else None)
 
     d.configure(args)
     mode = f"tone {args.tone:+.3f} MHz" if args.tone is not None else "wideband, burst-gated"
     if args.freq_list:
-        mode += f", {len(args.freq_list)} freqs {args.freq_list[0]:g}-{args.freq_list[-1]:g} MHz (phone {args.phone})"
+        mode += f", {len(args.freq_list)} freqs {args.freq_list[0]:g}-{args.freq_list[-1]:g} MHz " + \
+            (f"(phone sweeps, {args.dwell:g} s dwell)" if args.phone_sweep else f"(phone {args.phone})")
     print(f"{args.fc:.1f} MHz, gain {args.gain} dB, {mode}, {args.n} readings per angle -> {out}")
     print("Angle = source seen from the mount, + = right (turn the mount LEFT for +). r redo, u undo, q finish.")
     points = []

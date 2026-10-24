@@ -4,7 +4,9 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application android:label="HackRF TX" android:allowBackup="false">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+        <!-- configChanges: rotating the phone must not rebuild the activity (it reset the sweep and restarted TX at a fixed frequency) -->
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

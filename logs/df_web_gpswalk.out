@@ -1,0 +1,14 @@
+page: http://localhost:8800/
+cal cal/df_pattern_20261024_1406_post.json: angle from -25 to +25 deg, dDB -17.6...+20.9
+5819.0 MHz, 20 MS/s, gain 60 dB, 10 ms per capture, tone +0.400 MHz, 8 freqs 5730-5870 MHz per update. RX1 = left, RX2 = right. Ctrl-C to stop.
+time      SNR1  SNR2    dDB  L                                       R   angle    phase  coh  f_tone
+14:57:35    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+14:58:11    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+14:58:48    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+14:59:24    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+15:00:00    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+15:00:37    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+15:01:13    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+15:01:50    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+15:02:26    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank
+15:03:03    nan   nan  +0.00                      #                        0/8f     +0.0  0.00     +nank

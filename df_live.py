@@ -19,12 +19,17 @@ phone TX app (mavicfinder.hackrftx) is retuned in place over adb and the Pluto L
 power of each channel is averaged (linear) over the frequencies before dDB. On exit the phone goes back to
 --fc + --lo-offset and the Pluto to --fc. 4 frequencies 40 MHz apart: ~1.7 s per update, ~1 deg indoors (23 Oct).
 
---rx1-right: the right antenna is on RX1 (the stand built 23 Oct). Only the bar and the side guess change; the angle
-from --cal is right either way, since the curve was recorded with the same wiring.
+--phone-sweep (with --freqs, no adb, for the field): the phone app sweeps by itself (its "Frequency sweep" with the
+same list, a fixed dwell per frequency, looping) and the Pluto follows: it tunes to the next frequency and captures
+until the tone is there in both halves of a capture at the same level, i.e. the capture did not straddle a hop. A
+frequency the phone has already left, or not seen within one sweep cycle, is dropped. Set --dwell to the app's dwell.
+
+--rx1-right: the right antenna is on RX1 (the stand on 23 Oct; since 24 Oct it is wired RX1 = left again). Only the
+bar and the side guess change; the angle from --cal is right either way if the curve was recorded with the same wiring.
 
   python3 df_live.py --tone 0.25 --label "table test"
   python3 df_live.py --fc 5819.5 --cal cal/df_pattern.json
-  python3 df_live.py --fc 5819.0 --freqs 5750:5870:40 --tone 0.4 --ms 10 --gain 50 --rx1-right --cal cal/df_pattern_20261023_2115.json
+  python3 df_live.py --fc 5819.0 --freqs 5750:5870:40 --tone 0.4 --ms 10 --gain 50 --cal cal/df_pattern_20261023_2115_mirrored.json
 """
 import argparse
 import datetime
@@ -126,22 +131,52 @@ def phone_freq(args, f):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def tone_snr(args, x1, x2, fs):
+    r = measure_tone(x1, x2, fs, args.tone * 1e6, args.search * 1e6)
+    s1 = db(r["p1"]) - db(r["n1"]) if r["n1"] > 0 else float("nan")
+    s2 = db(r["p2"]) - db(r["n2"]) if r["n2"] > 0 else float("nan")
+    return r, s1, s2
+
+
+def follow_tone(args, fs, n, f):
+    """--phone-sweep: capture at f until a capture holds the tone from start to end. -> (r, s1, s2, seen, tries)."""
+    deadline = time.monotonic() + (len(args.freq_list) + 1) * args.dwell
+    was_there = False
+    tries = 0
+    while True:
+        tries += 1
+        x1, x2 = capture(args, n)
+        r, s1, s2 = tone_snr(args, x1, x2, fs)
+        h = n // 2
+        a, b = tone_snr(args, x1[:h], x2[:h], fs), tone_snr(args, x1[h:], x2[h:], fs)
+        on = [max(q[1], q[2]) >= args.seen_snr for q in (a, b)]
+        if all(on) and abs(db(a[0]["p1"] + a[0]["p2"]) - db(b[0]["p1"] + b[0]["p2"])) < 3:
+            return r, s1, s2, True, tries
+        if any(on):
+            was_there = True
+        elif was_there or time.monotonic() > deadline:  # the phone has moved on, or never came
+            return r, s1, s2, False, tries
+
+
 def measure_freqs(args, fs, n):
     """One pass over args.freq_list: tone power per channel averaged over the frequencies (linear), like measure_tone.
     Frequencies where neither channel sees the tone (phone not retuned in time) are dropped. Pluto errors propagate."""
     per = []
     for f in args.freq_list:
-        p = phone_freq(args, f)
+        t0 = time.monotonic()
+        p = None if args.phone_sweep else phone_freq(args, f)
         attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency", str(int(round((f - args.lo_offset) * 1e6))))
-        p.wait(timeout=10)
-        time.sleep(args.settle)
-        x1, x2 = capture(args, n)
-        r = measure_tone(x1, x2, fs, args.tone * 1e6, args.search * 1e6)
-        s1 = db(r["p1"]) - db(r["n1"]) if r["n1"] > 0 else float("nan")
-        s2 = db(r["p2"]) - db(r["n2"]) if r["n2"] > 0 else float("nan")
+        if args.phone_sweep:
+            r, s1, s2, seen, tries = follow_tone(args, fs, n, f)
+        else:
+            p.wait(timeout=10)
+            time.sleep(args.settle)
+            x1, x2 = capture(args, n)
+            r, s1, s2 = tone_snr(args, x1, x2, fs)
+            seen, tries = bool(max(s1, s2) >= args.seen_snr), 1
         per.append(dict(f=f, p1=float(r["p1"]), p2=float(r["p2"]), n1=float(r["n1"]), n2=float(r["n2"]),
                         delta_db=db(r["p1"]) - db(r["p2"]), snr1=s1, snr2=s2, phase=r["phase"], coh=r["coh"],
-                        f_tone=r["f_tone"], seen=bool(max(s1, s2) >= args.seen_snr)))
+                        f_tone=r["f_tone"], seen=seen, tries=tries, wait_s=round(time.monotonic() - t0, 3)))
     good = [q for q in per if q["seen"]]
     r = dict(per=per, n_freqs=len(good))
     if len(good) < len(per) / 2:
@@ -164,7 +199,8 @@ def check_gain(args):
 def restore_freq(args):
     """Phone and Pluto back to --fc, where the single-frequency tools expect the tone."""
     try:
-        phone_freq(args, args.fc + args.lo_offset).wait(timeout=10)
+        if not args.phone_sweep:
+            phone_freq(args, args.fc + args.lo_offset).wait(timeout=10)
         attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency", str(int(args.fc * 1e6)))
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         print("could not retune the phone/Pluto back to --fc")
@@ -177,6 +213,9 @@ def add_freq_args(ap):
     ap.add_argument("--settle", type=float, default=0.05, help="frequency mode: wait after retuning, s")
     ap.add_argument("--seen-snr", type=float, default=15, help="frequency mode: stronger channel SNR that counts as "
                     "the tone being there, dB")
+    ap.add_argument("--phone-sweep", action="store_true", help="frequency mode without adb: the phone app sweeps "
+                    "--freqs on its own, the Pluto follows by waiting for the tone")
+    ap.add_argument("--dwell", type=float, default=0.5, help="--phone-sweep: the app's dwell per frequency, s")
 
 
 def load_cal(path):
@@ -246,6 +285,8 @@ def parse_args(ap):
     args.freq_list = parse_freqs(args.freqs) if args.freqs else []
     if args.freq_list and args.tone is None:
         ap.error("--freqs needs --tone (offset of the tone from the Pluto LO, e.g. 0.4 with --lo-offset 0.5)")
+    if args.phone_sweep and not args.freq_list:
+        ap.error("--phone-sweep needs --freqs (the same list as the app's sweep)")
     return args
 
 

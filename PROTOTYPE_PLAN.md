@@ -340,6 +340,19 @@ frequency against the averaged curves: amp 2.3°, phase 2.4° rms. Errors of bot
 points; 0° now reads +0.3°) → mostly table setting (1° marks) and the 0° creep, i.e. at the reference's limit. Phase
 gives no gain indoors; kept logged, not used.
 
+**24 Oct, cables swapped at the Pluto** (antennas untouched on the stand): now **A (left) → RX1, B (right) → RX2**,
+the standard convention; `--rx1-right` is no longer needed. Curves recorded before this (2032/2115/2131) are B → RX1.
+Mirrored curve cal/df_pattern_20261023_2115_mirrored.json: ΔdB = −old + offset, where offset (twice the Pluto
+channel offset) is unknown until a freq-averaged 0° reading after the swap (provisional 0).
+
+**24 Oct, phone sweep without adb (for the field).** The app's "Frequency sweep" (or `--es sweep 5730:5870:20 --ei
+dwell 500`) steps the CW through the list on its own clock; `df_live.py` / `pattern_sweep.py --phone-sweep --dwell 0.5`
+follow it: tune the Pluto, capture until a capture holds the tone in both halves. Bench (setup changed, ~3 m): Pluto
+parked at one frequency saw the tone 40 dB for 0.5 s every 4.0 s and nothing in the other 7 slots (no aliasing of the
+20 MHz neighbours); follow mode 8/8 frequencies every pass, 4 s per update, ΔdB −2.32 ± 0.06; adb-driven mode right
+after −2.15 ± 0.04 (0.17 dB ≈ 0.2°, within the tone-onset drift after the app restart). Pluto capture ~120 ms, so
+the dwell can go down to ~0.3 s if updates need to be faster.
+
 ## Next session (decided 17–19 Oct, after field 1)
 
 **Antennas.** The Cyclops pair is retired (one had a loose ground). Bought: 2× Maple Wireless 14 dBi (40° H / 38° V,
@@ -377,3 +390,22 @@ angle. With the turntable the angle comes from the sensor, so fix the convention
 
 **Open questions from field 1.** Which patch had the loose ground, and since when (decides which data to drop)?
 What was the interference seen in SDR++ (frequency, width, bursty?) — it did not reach the tone bins (coherence 0.99–1.00).
+
+**24 Oct field 2 (5 m, gain 60, phone sweep).** Calibration cal/df_pattern_20261024_1406.json; stand base moved in a
+20-min break (pre-break 0…+40 points off by 1–2.7 dB) → cal/df_pattern_20261024_1406_post.json (14:30–14:42 points
+only), monotonic −25…+20°, ~0.9 dB/°. Base fixed, then validation (cal/df_pattern_20261024_1446.json, ±2.5/7.5/12.5/17.5):
+rms 0.57°, max 0.81°, 0° stable (−1.81/−1.81/−1.71 dB); 0.47° mean offset (base refit), rms 0.32° without it. GPS walk
+1 along 0°: stand 0° = azimuth ~286.5° (fixes 45–77 m out, 285.7–287.4°; table 49.339826, 28.403242). Both GPS walks
+lost on the Pluto side: rotating the phone rebuilt the activity → sweep off, TX restarted at fixed 5819.5. Fixed with
+android:configChanges (rotation test on the phone: no restart). GPS near the stand is off by 4–5 m: only far points count.
+Phone logs in experiments/field2_2026-10-24/phone/.
+
+**24 Oct 15:50–16:02, range walk, fixed frequency** (phone CW 5819.5 g47+amp, Pluto gain 60, `--ms 20`, Maples, label
+"field 2, range walk fixed", GPS experiments/field2_2026-10-24/phone/20261024_154955). Out along 0° to 158 m and back.
+SNR follows free space from 35.5 dB at 5 m within ~1–2 dB (24.7 at 20–30 m, 16.8 at 40–50, 13.0 at 70–80, 9.7 at
+90–100). "Weak" (weaker channel < 6 dB): ≤ 12 % up to 70 m, 22–59 % at 70–100 m, ≥ 80 % beyond 100 m; > 110 m nothing
+(SNR 4–7 = noise-peak bias of the tone search). → with this source: reliable ≤ 70 m, marginal 70–100 m; every +6 dB
+doubles it. Readings on the line at 43–107 m: median −0.6…−4.6° vs GPS +1…+4° → ~−4° offset, same as the source-position
+check after the 15:22 Pluto bump (table turned ~3–4°). `--nfft` 4× finer gave no SNR gain: the phone/HackRF tone is
+spread over ±10–20 kHz (option removed). 40 ms captures take 0.44 s, too slow for 0.5 s dwell; 20 ms = 0.23 s fits.
+Pluto dropped off USB every time the phone was plugged into the laptop (bus 3, both ports).

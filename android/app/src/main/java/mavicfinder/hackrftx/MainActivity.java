@@ -13,6 +13,7 @@ import android.hardware.usb.UsbManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Log;
 import android.view.WindowManager;
@@ -26,8 +27,12 @@ import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.util.Locale;
+
 // CW or Mavic-like 9 MHz bursts at an adjustable frequency (default 5819.5 MHz), TX VGA gain and RF amp on screen;
 // optional field log of what is transmitted, the GPS track and the accelerometer (SessionLog).
+// Sweep mode steps the running TX through a frequency list on its own clock (fixed dwell, endless loop), so the
+// receiver can follow it without a link to the phone.
 public class MainActivity extends Activity {
     static final String TAG = "HackrfTx";
     static final String ACTION_PERMISSION = "mavicfinder.hackrftx.USB_PERMISSION";
@@ -37,7 +42,12 @@ public class MainActivity extends Activity {
     TextView status, gainLabel, rateLabel, logLabel;
     EditText freq;
     SeekBar gain;
-    CheckBox amp;
+    CheckBox amp, sweep;
+    EditText sweepSpec, sweepDwell;
+    String sweepBase;  // the frequency field before the sweep, put back when it stops
+    double[] sweepList;
+    int sweepIdx, dwellMs;
+    long sweepNext;  // uptime of the next step, 0 = start the clock now
     RadioGroup mode;
     RadioButton modeCw, modeBursts;
     final Signal cw = Signal.cw(), bursts = Signal.mavicBursts(10_000_000, 10_000_000);
@@ -84,6 +94,7 @@ public class MainActivity extends Activity {
      *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es tx bursts|cw|stop [--ei gain 0-47] [--ez amp false]
      *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es log start|stop
      *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es freq 5730  (MHz; retunes a running TX in place)
+     *   adb shell am start -n mavicfinder.hackrftx/.MainActivity --es sweep 5730:5870:20 [--ei dwell 500] | --es sweep off
      */
     void command(Intent i) {
         String lg = i.getStringExtra("log");
@@ -93,6 +104,12 @@ public class MainActivity extends Activity {
         if (f != null) {
             freq.setText(f);
             retune();
+        }
+        String sw = i.getStringExtra("sweep");
+        if (sw != null) {
+            if (i.hasExtra("dwell")) sweepDwell.setText(String.valueOf(i.getIntExtra("dwell", 500)));
+            if (!sw.equals("off")) sweepSpec.setText(sw);
+            sweep.setChecked(!sw.equals("off"));  // the listener starts or stops it
         }
         String tx = i.getStringExtra("tx");
         if (tx == null) return;
@@ -154,6 +171,21 @@ public class MainActivity extends Activity {
         amp.setText("RF amp (+~10 dB)");
         amp.setOnCheckedChangeListener((v, on) -> applyLevel());
         l.addView(amp);
+
+        sweep = new CheckBox(this);
+        sweep.setText("Frequency sweep (start:stop:step MHz, dwell ms)");
+        sweep.setOnCheckedChangeListener((v, on) -> { if (on) startSweep(); else stopSweep(); });
+        l.addView(sweep);
+        LinearLayout row = new LinearLayout(this);
+        sweepSpec = new EditText(this);
+        sweepSpec.setText("5730:5870:20");
+        sweepSpec.setInputType(InputType.TYPE_CLASS_TEXT);
+        row.addView(sweepSpec, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
+        sweepDwell = new EditText(this);
+        sweepDwell.setText("500");
+        sweepDwell.setInputType(InputType.TYPE_CLASS_NUMBER);
+        row.addView(sweepDwell, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        l.addView(row);
 
         startStop = new Button(this);
         startStop.setText("Start TX");
@@ -256,6 +288,59 @@ public class MainActivity extends Activity {
             log("tune: " + e.getMessage());
         }
     }
+
+    void startSweep() {
+        try {
+            String[] p = sweepSpec.getText().toString().split(":");
+            double a = Double.parseDouble(p[0]), b = Double.parseDouble(p[1]), step = Double.parseDouble(p[2]);
+            int n = (int) Math.floor((b - a) / step + 1e-6) + 1;
+            if (step <= 0 || n < 1 || n > 1000) throw new NumberFormatException("bad range");
+            sweepList = new double[n];
+            for (int k = 0; k < n; k++) sweepList[k] = a + k * step;
+            dwellMs = Math.max(50, Integer.parseInt(sweepDwell.getText().toString()));
+        } catch (RuntimeException e) {
+            log("sweep: expected start:stop:step MHz and a dwell in ms");
+            sweep.setChecked(false);
+            return;
+        }
+        ui.removeCallbacks(sweepStep);
+        sweepBase = freq.getText().toString();
+        sweepIdx = 0;
+        sweepNext = 0;
+        log(String.format("sweep %.1f-%.1f MHz, %d freqs, %d ms each", sweepList[0], sweepList[sweepList.length - 1],
+                sweepList.length, dwellMs));
+        ui.post(sweepStep);
+    }
+
+    void stopSweep() {
+        ui.removeCallbacks(sweepStep);
+        if (sweepBase == null) return;
+        freq.setText(sweepBase);
+        sweepBase = null;
+        retune();
+        log("sweep stopped");
+    }
+
+    // One step per dwell, on the main thread. Scheduled on absolute time so the period does not drift; only tunes
+    // while streaming (TX can be started after the sweep). No status line per step: it would flood the screen.
+    final Runnable sweepStep = new Runnable() {
+        @Override public void run() {
+            long now = SystemClock.uptimeMillis();
+            if (sweepNext == 0 || now - sweepNext > dwellMs) sweepNext = now;  // first step, or fell behind
+            freq.setText(String.format(Locale.US, "%.3f", sweepList[sweepIdx]));
+            if (hackrf != null && hackrf.isStreaming()) {
+                try {
+                    hackrf.tune(freqHz());
+                    txEvent("sweep");
+                } catch (Exception e) {
+                    log("tune: " + e.getMessage());
+                }
+            }
+            sweepIdx = (sweepIdx + 1) % sweepList.length;
+            sweepNext += dwellMs;
+            ui.postAtTime(this, sweepNext);
+        }
+    };
 
     void applyLevel() {
         gainLabel.setText("TX VGA gain: " + gain.getProgress() + " dB");

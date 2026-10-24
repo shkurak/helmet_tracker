@@ -6,8 +6,8 @@ is written as before; the page gets each update over Server-Sent Events and draw
 history and (with --freqs) dDB per frequency. Self-contained, no internet needed in the field. --host 0.0.0.0 makes it
 reachable from another device on the same network.
 
-  python3 df_web.py --fc 5819.0 --freqs 5750:5870:40 --tone 0.4 --ms 10 --gain 50 --rx1-right \\
-      --cal cal/df_pattern_20261023_2115.json
+  python3 df_web.py --fc 5819.0 --freqs 5750:5870:40 --tone 0.4 --ms 10 --gain 50 \\
+      --cal cal/df_pattern_20261023_2115_mirrored.json
 """
 import json
 import math
