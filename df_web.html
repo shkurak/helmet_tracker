@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bearing</title>
+<style>
+:root {
+  --bg: #0d1014; --panel: #151a20; --panel-2: #1b2129; --line: #262e38; --text: #e8edf2; --muted: #8b97a5;
+  --faint: #5a6572; --accent: #3fd0b4; --accent-soft: rgba(63, 208, 180, .16); --warn: #f2b84b; --bad: #ef6b6b;
+  --needle: #ffffff; --left: #6ea8ff; --right: #ff9f6e;
+}
+:root[data-theme="light"] {
+  --bg: #f3f5f7; --panel: #ffffff; --panel-2: #eef1f4; --line: #dce2e8; --text: #12181f; --muted: #5d6a78;
+  --faint: #9aa5b1; --accent: #0f9c84; --accent-soft: rgba(15, 156, 132, .14); --warn: #b97a0b; --bad: #c93c3c;
+  --needle: #12181f; --left: #2f6fe0; --right: #d86a2c;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; padding: 16px; }
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 20px; margin: 0 8px 0 0; letter-spacing: .02em; }
+.chip { font-size: 12.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--line);
+  padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.spacer { flex: 1; }
+.status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
+.dot.live { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.dot.warn { background: var(--warn); }
+.dot.bad { background: var(--bad); }
+button { font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; min-width: 0; }
+.card h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+  margin: 0 0 12px; }
+.dial svg { width: 100%; height: auto; display: block; }
+.readout { text-align: center; margin-top: -6px; }
+.big { font-size: clamp(52px, 9vw, 84px); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  line-height: 1; }
+.big .unit { font-size: .45em; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.sub { color: var(--muted); margin-top: 8px; font-size: 16px; min-height: 22px; }
+.sub b { color: var(--text); font-weight: 600; }
+.state-weak .big { color: var(--faint); }
+.state-side .big { color: var(--warn); }
+.side { display: grid; gap: 16px; align-content: start; }
+.level { display: grid; grid-template-columns: 92px 1fr 84px; align-items: center; gap: 10px; margin: 10px 0; }
+.level .name { font-size: 13.5px; }
+.level .name small { display: block; color: var(--muted); font-size: 11.5px; }
+.track { height: 14px; border-radius: 7px; background: var(--panel-2); overflow: hidden; }
+.fill { height: 100%; width: 0; border-radius: 7px; transition: width .5s ease; }
+.val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.delta { position: relative; height: 34px; margin-top: 18px; }
+.delta .axis { position: absolute; left: 0; right: 0; top: 16px; height: 2px; background: var(--line); }
+.delta .mid { position: absolute; left: 50%; top: 6px; width: 2px; height: 22px; background: var(--faint); }
+.delta .mark { position: absolute; top: 8px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%;
+  background: var(--accent); transition: left .5s ease; left: 50%; }
+.delta-lab { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.kv div { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
+.kv span { display: block; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; }
+.kv b { font-size: 18px; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .kv { gap: 8px; } .kv b { font-size: 15px; white-space: nowrap; } .kv div { padding: 8px 10px; } }
+.hist svg, .freqs svg { width: 100%; display: block; }
+.legend { display: flex; gap: 16px; color: var(--muted); font-size: 12px; margin-top: 8px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.hidden { display: none !important; }
+text { font-family: inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Bearing</h1>
+    <span class="chip" id="chip-mode">connecting…</span>
+    <span class="chip" id="chip-cal">no calibration</span>
+    <span class="spacer"></span>
+    <span class="status"><span class="dot" id="dot"></span><span id="status">waiting for data</span></span>
+    <button id="theme" title="Light theme for sunlight">Light</button>
+  </header>
+
+  <div class="grid">
+    <section class="card dial" id="dialcard">
+      <h2>Source direction</h2>
+      <svg id="dial" viewBox="0 0 400 252" aria-label="bearing dial"></svg>
+      <div class="readout">
+        <div class="big" id="big">–</div>
+        <div class="sub" id="sub">&nbsp;</div>
+      </div>
+    </section>
+
+    <div class="side">
+      <section class="card">
+        <h2>Antenna levels (SNR)</h2>
+        <div class="level"><div class="name">Left<small id="lname">RX1</small></div>
+          <div class="track"><div class="fill" id="lfill" style="background: var(--left)"></div></div>
+          <div class="val" id="lval">–</div></div>
+        <div class="level"><div class="name">Right<small id="rname">RX2</small></div>
+          <div class="track"><div class="fill" id="rfill" style="background: var(--right)"></div></div>
+          <div class="val" id="rval">–</div></div>
+        <div class="delta"><div class="axis"></div><div class="mid"></div><div class="mark" id="dmark"></div></div>
+        <div class="delta-lab"><span>left stronger</span><span id="dval">ΔdB –</span><span>right stronger</span></div>
+      </section>
+      <section class="card">
+        <h2>Details</h2>
+        <div class="kv">
+          <div><span>Phase</span><b id="kphase">–</b></div>
+          <div><span>Coherence</span><b id="kcoh">–</b></div>
+          <div><span>Update</span><b id="kint">–</b></div>
+          <div><span>Tone</span><b id="ktone">–</b></div>
+          <div><span>Gain</span><b id="kgain">–</b></div>
+          <div><span>Freqs used</span><b id="kfreqs">–</b></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="card hist">
+    <h2>Last 3 minutes</h2>
+    <svg id="hist" style="height: 210px"></svg>
+    <div class="legend">
+      <span><i style="background: var(--accent)"></i>angle</span>
+      <span><i style="background: var(--accent-soft); outline: 1px solid var(--accent)"></i>calibrated range</span>
+      <span><i style="background: var(--warn)"></i>side only (beyond range or one antenna in the noise)</span>
+    </div>
+  </section>
+
+  <section class="card freqs hidden" id="freqcard">
+    <h2>ΔdB per frequency, last update (spread = indoor multipath)</h2>
+    <svg id="freqs" style="height: 150px"></svg>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const DMAX = 60;                // dial shows -60..+60 deg
+const CX = 200, CY = 214, R = 176;
+let cfg = null, hist = [], lastT = 0, intervals = [], lastPer = null;
+if (location.search.includes("static")) {  // for screenshots: headless browsers freeze transitions half-way
+  const st = document.createElement("style");
+  st.textContent = "* { transition: none !important; }";
+  document.head.appendChild(st);
+}
+
+// theme: system default, button overrides (remembered when storage works)
+(function () {
+  let t = null;
+  try { t = localStorage.getItem("df-theme"); } catch (e) {}
+  if (!t) t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  setTheme(t);
+  $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light", true);
+})();
+function setTheme(t, save) {
+  document.documentElement.dataset.theme = t;
+  $("theme").textContent = t === "light" ? "Dark" : "Light";
+  if (save) try { localStorage.setItem("df-theme", t); } catch (e) {}
+}
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function pt(a, r) {
+  const th = a / DMAX * Math.PI / 2;
+  return [CX + r * Math.sin(th), CY - r * Math.cos(th)];
+}
+function arc(a1, a2, r) {
+  const [x1, y1] = pt(a1, r), [x2, y2] = pt(a2, r);
+  return `M ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2}`;
+}
+
+let needle, trail, glowL, glowR, band;
+function drawDial() {
+  const s = $("dial");
+  s.innerHTML = "";
+  el("path", { d: arc(-DMAX, DMAX, R), fill: "none", stroke: "var(--panel-2)", "stroke-width": 26, "stroke-linecap": "round" }, s);
+  band = el("path", { d: "", fill: "none", stroke: "var(--accent)", "stroke-opacity": .35, "stroke-width": 26 }, s);
+  if (cfg && cfg.cal_angles) {
+    const a = cfg.cal_angles;
+    band.setAttribute("d", arc(Math.max(-DMAX, a[0]), Math.min(DMAX, a[a.length - 1]), R));
+  }
+  for (let a = -DMAX; a <= DMAX; a += 5) {
+    const major = a % 10 === 0;
+    const [x1, y1] = pt(a, R - 20), [x2, y2] = pt(a, R - (major ? 34 : 27));
+    el("line", { x1, y1, x2, y2, stroke: major ? "var(--muted)" : "var(--faint)", "stroke-width": major ? 2 : 1 }, s);
+    if (major) {
+      const [tx, ty] = pt(a, R - 48);
+      const t = el("text", { x: tx, y: ty + 4, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, s);
+      t.textContent = a > 0 ? "+" + a : a;
+    }
+  }
+  const [lx, ly] = pt(-DMAX, R), [rx, ry] = pt(DMAX, R);
+  glowL = el("text", { x: lx + 4, y: ly + 22, "text-anchor": "middle", "font-size": 30, fill: "var(--warn)", opacity: 0 }, s);
+  glowL.textContent = "◀";
+  glowR = el("text", { x: rx - 4, y: ry + 22, "text-anchor": "middle", "font-size": 30, fill: "var(--warn)", opacity: 0 }, s);
+  glowR.textContent = "▶";
+  const lab = (x, txt, anchor) => { const t = el("text", { x, y: CY + 34, "text-anchor": anchor, "font-size": 12, fill: "var(--faint)" }, s); t.textContent = txt; };
+  lab(14, "LEFT", "start"); lab(386, "RIGHT", "end");
+  trail = el("g", {}, s);
+  needle = el("g", { style: "transition: transform .6s cubic-bezier(.2,.8,.2,1); transform-origin: " + CX + "px " + CY + "px", opacity: 0 }, s);
+  el("line", { x1: CX, y1: CY, x2: CX, y2: CY - R + 10, stroke: "var(--needle)", "stroke-width": 4, "stroke-linecap": "round" }, needle);
+  el("circle", { cx: CX, cy: CY - R + 13, r: 7, fill: "var(--accent)" }, needle);
+  el("circle", { cx: CX, cy: CY, r: 10, fill: "var(--needle)" }, s);
+}
+
+function setNeedle(a) {
+  if (a === null) { needle.setAttribute("opacity", 0); return; }
+  const c = Math.max(-DMAX, Math.min(DMAX, a));
+  needle.setAttribute("opacity", 1);
+  needle.style.transform = `rotate(${c / DMAX * 90}deg)`;
+}
+
+function drawTrail() {
+  trail.innerHTML = "";
+  const pts = hist.filter(h => h.angle !== null).slice(-10);
+  pts.forEach((h, i) => {
+    const [x, y] = pt(Math.max(-DMAX, Math.min(DMAX, h.angle)), R);
+    el("circle", { cx: x, cy: y, r: 4, fill: "var(--accent)", opacity: (i + 1) / pts.length * .7 }, trail);
+  });
+}
+
+function fmt(x, d = 1, sign = false) {
+  if (x === null || x === undefined || Number.isNaN(x)) return "–";
+  return (sign && x > 0 ? "+" : "") + x.toFixed(d);
+}
+
+function onConfig(c) {
+  cfg = c;
+  const f = c.freqs && c.freqs.length ? `${c.freqs.length} freqs ${c.freqs[0]}–${c.freqs[c.freqs.length - 1]} MHz` : `${(c.fc + (c.tone || 0)).toFixed(1)} MHz`;
+  $("chip-mode").textContent = `${c.mode} · ${f}`;
+  $("chip-cal").textContent = c.cal_angles
+    ? `cal ${c.cal_file.split("/").pop()} · ${fmt(c.cal_angles[0], 0, true)}…${fmt(c.cal_angles[c.cal_angles.length - 1], 0, true)}°`
+    : "no calibration: ΔdB only";
+  $("lname").textContent = c.rx1_right ? "RX2" : "RX1";
+  $("rname").textContent = c.rx1_right ? "RX1" : "RX2";
+  $("kgain").textContent = c.gain + " dB";
+  $("freqcard").classList.toggle("hidden", !(c.freqs && c.freqs.length));
+  hist = [];
+  drawDial();
+}
+
+// what the update means, as df_live prints it
+function classify(r) {
+  const leftSnr = cfg.rx1_right ? r.snr2 : r.snr1, rightSnr = cfg.rx1_right ? r.snr1 : r.snr2;
+  const rightStronger = (cfg.rx1_right ? 1 : -1) * r.delta_med;  // dB, > 0: the right antenna is stronger
+  let state, angle = null, side = null;
+  if (!r.weak && r.angle !== null) { state = "angle"; angle = r.angle; }
+  else if (!r.weak && r.side) { state = "side"; side = r.side; }
+  else if (r.weak && r.ok && r.side) { state = "side"; side = r.side; }
+  else if (!r.weak && !cfg.cal_angles) state = "nocal";
+  else state = "weak";
+  return { state, angle, side, leftSnr, rightSnr, rightStronger };
+}
+
+function onUpdate(r) {
+  if (!cfg) return;
+  const t = Date.parse(r.time);
+  if (lastT) intervals = intervals.concat([(t - lastT) / 1000]).slice(-10);
+  lastT = t;
+  const c = classify(r);
+  hist.push({ t, angle: c.angle, side: c.side, state: c.state });
+  hist = hist.filter(h => t - h.t <= 180000);
+
+  const card = $("dialcard");
+  card.classList.toggle("state-weak", c.state === "weak");
+  card.classList.toggle("state-side", c.state === "side");
+  glowL.setAttribute("opacity", c.side === "L" ? 1 : 0);
+  glowR.setAttribute("opacity", c.side === "R" ? 1 : 0);
+  if (c.state === "angle") {
+    setNeedle(c.angle);
+    $("big").innerHTML = `${fmt(c.angle, 1, true)}<span class="unit">°</span>`;
+    const a = Math.abs(c.angle);
+    $("sub").innerHTML = a < 1.5 ? "<b>dead ahead</b>" : `source <b>${a.toFixed(0)}° ${c.angle > 0 ? "right" : "left"}</b> · turn ${c.angle > 0 ? "right" : "left"}`;
+  } else if (c.state === "side") {
+    setNeedle(null);
+    const L = c.side === "L";
+    $("big").innerHTML = L ? "◀ LEFT" : "RIGHT ▶";
+    $("sub").innerHTML = r.weak ? `only the ${L ? "left" : "right"} antenna hears it · turn ${L ? "left" : "right"}`
+                                : `beyond the calibrated range · turn ${L ? "left" : "right"}`;
+  } else if (c.state === "nocal") {
+    setNeedle(null);
+    $("big").innerHTML = `${fmt(c.rightStronger, 1, true)}<span class="unit">dB</span>`;
+    $("sub").textContent = "no calibration file: right minus left";
+  } else {
+    setNeedle(null);
+    $("big").textContent = "no signal";
+    $("sub").textContent = r.ok ? "both antennas below the SNR threshold" : (r.why || "");
+  }
+  drawTrail();
+
+  $("lval").textContent = fmt(c.leftSnr) + " dB";
+  $("rval").textContent = fmt(c.rightSnr) + " dB";
+  $("lfill").style.width = Math.max(0, Math.min(100, (c.leftSnr || 0) / 50 * 100)) + "%";
+  $("rfill").style.width = Math.max(0, Math.min(100, (c.rightSnr || 0) / 50 * 100)) + "%";
+  const span = 20;
+  $("dmark").style.left = (50 + Math.max(-1, Math.min(1, (c.rightStronger || 0) / span)) * 50) + "%";
+  $("dmark").style.background = c.state === "weak" ? "var(--faint)" : c.state === "side" ? "var(--warn)" : "var(--accent)";
+  $("dval").textContent = `ΔdB ${fmt(c.rightStronger, 1, true)} (R − L)`;
+
+  $("kphase").textContent = fmt(r.phase, 0, true) + "°";
+  $("kcoh").textContent = fmt(r.coh, 2);
+  const iv = intervals.length ? intervals.reduce((a, b) => a + b) / intervals.length : null;
+  $("kint").textContent = iv ? iv.toFixed(1) + " s" : "–";
+  $("ktone").textContent = r.f_tone !== null && r.f_tone !== undefined ? (r.f_tone / 1e3).toFixed(0) + " kHz" : "–";
+  $("kfreqs").textContent = r.per ? `${r.per.filter(q => q.seen).length}/${r.per.length}` : "1";
+
+  drawHist(t);
+  if (r.per) drawFreqs(r.per);
+  setStatus(c.state === "weak" ? "warn" : "live", c.state === "weak" ? "live · no usable signal" : "live");
+}
+
+function size(s, h) {
+  const w = Math.max(200, Math.round(s.getBoundingClientRect().width));
+  s.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  s.innerHTML = "";
+  return w;
+}
+
+function label(s, x, y, txt, anchor = "end", color = "var(--muted)") {
+  const t = el("text", { x, y, "text-anchor": anchor, "font-size": 12, fill: color }, s);
+  t.textContent = txt;
+}
+
+function drawHist(now) {
+  const s = $("hist"), H = 210, Y = 40, L = 36, B = 18;
+  const W = size(s, H);
+  const y = a => (H - B) / 2 - Math.max(-Y, Math.min(Y, a)) / Y * ((H - B) / 2 - 8);
+  const x = t => L + (W - L) * (1 - (now - t) / 180000);
+  if (cfg.cal_angles) {
+    const a = cfg.cal_angles;
+    el("rect", { x: L, y: y(a[a.length - 1]), width: W - L, height: y(a[0]) - y(a[a.length - 1]), fill: "var(--accent-soft)" }, s);
+  }
+  for (const g of [-40, -20, 0, 20, 40]) {
+    el("line", { x1: L, x2: W, y1: y(g), y2: y(g), stroke: g === 0 ? "var(--faint)" : "var(--line)", "stroke-width": 1 }, s);
+    label(s, L - 6, y(g) + 4, (g > 0 ? "+" : "") + g + "°");
+  }
+  for (const m of [3, 2, 1, 0]) label(s, x(now - m * 60000), H - 3, m ? `−${m} min` : "now", m === 3 ? "start" : m ? "middle" : "end");
+  let seg = [];
+  const flush = () => { if (seg.length > 1) el("polyline", { points: seg.join(" "), fill: "none", stroke: "var(--accent)", "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }, s); seg = []; };
+  for (const h of hist) {
+    if (h.angle !== null) seg.push(`${x(h.t).toFixed(1)},${y(h.angle).toFixed(1)}`);
+    else {
+      flush();
+      if (h.side) el("rect", { x: x(h.t) - 3, y: h.side === "R" ? y(Y) - 3 : y(-Y) - 3, width: 6, height: 6, rx: 1, fill: "var(--warn)" }, s);
+    }
+  }
+  flush();
+  const lastA = [...hist].reverse().find(h => h.angle !== null);
+  if (lastA && now - lastA.t < 10000) el("circle", { cx: x(lastA.t), cy: y(lastA.angle), r: 4.5, fill: "var(--accent)" }, s);
+}
+
+function drawFreqs(per) {
+  lastPer = per;
+  const s = $("freqs"), H = 150, n = per.length;
+  const W = size(s, H);
+  const sign = cfg.rx1_right ? 1 : -1;  // shown as right minus left, like the dial
+  const vals = per.map(q => sign * q.delta_db);
+  const m = Math.max(5, ...vals.map(Math.abs).filter(Number.isFinite));
+  const mid = 54, hmax = 44, bw = Math.min(56, W / n * .5);
+  el("line", { x1: 0, x2: W, y1: mid, y2: mid, stroke: "var(--faint)", "stroke-width": 1 }, s);
+  per.forEach((q, i) => {
+    const cx = (i + .5) * W / n, v = vals[i], h = Math.min(1, Math.abs(v) / m) * hmax;
+    el("rect", { x: cx - bw / 2, y: v >= 0 ? mid - h : mid, width: bw, height: Math.max(1, h), rx: 3,
+      fill: q.seen ? (v >= 0 ? "var(--right)" : "var(--left)") : "var(--faint)", opacity: q.seen ? .9 : .4 }, s);
+    label(s, cx, H - 26, q.f + " MHz", "middle");
+    label(s, cx, H - 8, fmt(v, 1, true) + " dB", "middle", "var(--text)");
+  });
+}
+
+addEventListener("resize", () => { if (cfg && lastT) { drawHist(lastT); if (lastPer) drawFreqs(lastPer); } });
+
+function setStatus(kind, text) {
+  $("dot").className = "dot " + kind;
+  $("status").textContent = text;
+}
+
+setInterval(() => {
+  if (!lastT) return;
+  const iv = intervals.length ? Math.max(...intervals) : 2;
+  if ((Date.now() - lastT) / 1000 > Math.max(6, 3 * iv)) setStatus("bad", "stale · no update for " + Math.round((Date.now() - lastT) / 1000) + " s");
+}, 1000);
+
+const es = new EventSource("/events");
+es.addEventListener("config", e => onConfig(JSON.parse(e.data)));
+es.addEventListener("update", e => onUpdate(JSON.parse(e.data)));
+es.onerror = () => setStatus("bad", "disconnected · retrying");
+drawDial();
+</script>
+</body>
+</html>

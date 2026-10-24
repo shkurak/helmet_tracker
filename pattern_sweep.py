@@ -28,51 +28,15 @@ import argparse
 import datetime
 import json
 import subprocess
-import time
 from pathlib import Path
 
 import numpy as np
 
 import df_live as d
 
-ADB = str(Path.home() / "Android/Sdk/platform-tools/adb")
-APP = "mavicfinder.hackrftx/.MainActivity"
-
-
-def phone_freq(args, f):
-    """Retune the phone's running CW to f MHz (started, not waited for)."""
-    return subprocess.Popen([ADB, "-s", args.phone, "shell", "am", "start", "-n", APP, "--es", "freq", f"{f:g}"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
 def take_freqs(args, fs, n):
-    """One pass over --freqs: tone power per channel averaged over the frequencies (linear). Pluto errors propagate."""
-    if float(d.attr(args.uri, "-i", "-c", "ad9361-phy", "voltage0", "hardwaregain").split()[0]) != args.gain:
-        print("  (Pluto lost its settings, probably rebooted: re-applying)")
-        d.configure(args)
-    per = []
-    for f in args.freq_list:
-        p = phone_freq(args, f)
-        d.attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency", str(int(round((f - args.lo_offset) * 1e6))))
-        p.wait(timeout=10)
-        time.sleep(args.settle)
-        x1, x2 = d.capture(args, n)
-        r = d.measure_tone(x1, x2, fs, args.tone * 1e6, args.search * 1e6)
-        s1 = d.db(r["p1"]) - d.db(r["n1"]) if r["n1"] > 0 else float("nan")
-        s2 = d.db(r["p2"]) - d.db(r["n2"]) if r["n2"] > 0 else float("nan")
-        per.append(dict(f=f, p1=float(r["p1"]), p2=float(r["p2"]), n1=float(r["n1"]), n2=float(r["n2"]),
-                        delta_db=d.db(r["p1"]) - d.db(r["p2"]), snr1=s1, snr2=s2, phase=r["phase"], coh=r["coh"],
-                        f_tone=r["f_tone"], seen=bool(max(s1, s2) >= args.seen_snr)))
-    good = [q for q in per if q["seen"]]
-    r = dict(per=per, n_freqs=len(good))
-    if len(good) < len(per) / 2:
-        r.update(ok=False, why=f"tone seen at {len(good)}/{len(per)} freqs", p1=0.0, p2=0.0, n1=0.0, n2=0.0, phase=0.0,
-                 coh=0.0)
-        return r
-    ph = np.exp(1j * np.radians([q["phase"] for q in good])).mean()
-    r.update(ok=True, **{k: float(np.mean([q[k] for q in good])) for k in ("p1", "p2", "n1", "n2", "coh")},
-             phase=float(np.degrees(np.angle(ph))))
-    return r
+    d.check_gain(args)
+    return d.measure_freqs(args, fs, n)
 
 
 def take(args, fs, n):
@@ -164,12 +128,7 @@ def main():
     ap.add_argument("--tone", type=float, help="CW tone mode: tone offset from fc, MHz (wideband if omitted)")
     ap.add_argument("--search", type=float, default=0.2, help="tone search half-width, MHz")
     ap.add_argument("--n", type=int, help="readings (passes with --freqs) per angle, default 10 (2 with --freqs)")
-    ap.add_argument("--freqs", help="frequency mode: phone TX frequencies A:B:STEP MHz, inclusive (e.g. 5730:5870:20)")
-    ap.add_argument("--phone", default="192.168.0.103:5555", help="adb device of the phone TX app")
-    ap.add_argument("--lo-offset", type=float, default=0.5, help="frequency mode: Pluto LO = f - this, MHz")
-    ap.add_argument("--settle", type=float, default=0.05, help="frequency mode: wait after retuning, s")
-    ap.add_argument("--seen-snr", type=float, default=15, help="frequency mode: stronger channel SNR that counts as "
-                    "the tone being there, dB")
+    d.add_freq_args(ap)
     ap.add_argument("--min-snr", type=float, default=6, help="weaker channel median SNR needed for the curve, dB")
     ap.add_argument("--out", help="curve file (default cal/df_pattern_<time>.json)")
     ap.add_argument("--label", default="", help="stored with every reading and in the curve file")
@@ -180,8 +139,7 @@ def main():
     if args.freqs:
         if args.tone is None:
             ap.error("--freqs needs --tone (offset of the tone from the Pluto LO, e.g. 0.4 with --lo-offset 0.5)")
-        a, b, s = map(float, args.freqs.split(":"))
-        args.freq_list = [round(x, 3) for x in np.arange(a, b + s / 2, s)]
+        args.freq_list = d.parse_freqs(args.freqs)
     args.n = args.n or (2 if args.freq_list else 10)
     fs = args.fs * 1e6
     n = int(args.ms * 1e-3 * fs)
@@ -254,12 +212,8 @@ def main():
         print()
     finally:
         log.close()
-        if args.freq_list:  # back where df_live and a single-frequency sweep expect the tone
-            try:
-                phone_freq(args, args.fc + args.lo_offset).wait(timeout=10)
-                d.attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency", str(int(args.fc * 1e6)))
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                print("could not retune the phone/Pluto back to --fc")
+        if args.freq_list:
+            d.restore_freq(args)
     report(out, points)
     print(f"curve: {out}  (df_live.py --cal {out})")
 

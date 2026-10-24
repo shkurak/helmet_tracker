@@ -14,16 +14,29 @@ Two ways to measure the power:
 Calibration file (--cal): JSON {"angle_deg": [...], "delta_db": [...]}, angle positive = source to the right. Only the
 monotonic stretch around 0 deg is used for the angle; beyond it the meter reports the side only.
 
+Frequency mode (--freqs, tone only), against indoor multipath: each update is one pass over the frequencies. The
+phone TX app (mavicfinder.hackrftx) is retuned in place over adb and the Pluto LO follows at f - --lo-offset; the tone
+power of each channel is averaged (linear) over the frequencies before dDB. On exit the phone goes back to
+--fc + --lo-offset and the Pluto to --fc. 4 frequencies 40 MHz apart: ~1.7 s per update, ~1 deg indoors (23 Oct).
+
+--rx1-right: the right antenna is on RX1 (the stand built 23 Oct). Only the bar and the side guess change; the angle
+from --cal is right either way, since the curve was recorded with the same wiring.
+
   python3 df_live.py --tone 0.25 --label "table test"
   python3 df_live.py --fc 5819.5 --cal cal/df_pattern.json
+  python3 df_live.py --fc 5819.0 --freqs 5750:5870:40 --tone 0.4 --ms 10 --gain 50 --rx1-right --cal cal/df_pattern_20261023_2115.json
 """
 import argparse
 import datetime
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import numpy as np
+
+ADB = str(Path.home() / "Android/Sdk/platform-tools/adb")
+APP = "mavicfinder.hackrftx/.MainActivity"
 
 
 def attr(uri, *a):
@@ -101,6 +114,71 @@ def measure_tone(x1, x2, fs, offset, search, nfft=4096):
                 coh=float(abs(c) / np.sqrt(S1[sig].sum() * S2[sig].sum())))
 
 
+def parse_freqs(s):
+    """'A:B:STEP' MHz, inclusive -> list."""
+    a, b, step = map(float, s.split(":"))
+    return [round(x, 3) for x in np.arange(a, b + step / 2, step)]
+
+
+def phone_freq(args, f):
+    """Retune the phone's running CW to f MHz (started, not waited for)."""
+    return subprocess.Popen([ADB, "-s", args.phone, "shell", "am", "start", "-n", APP, "--es", "freq", f"{f:g}"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def measure_freqs(args, fs, n):
+    """One pass over args.freq_list: tone power per channel averaged over the frequencies (linear), like measure_tone.
+    Frequencies where neither channel sees the tone (phone not retuned in time) are dropped. Pluto errors propagate."""
+    per = []
+    for f in args.freq_list:
+        p = phone_freq(args, f)
+        attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency", str(int(round((f - args.lo_offset) * 1e6))))
+        p.wait(timeout=10)
+        time.sleep(args.settle)
+        x1, x2 = capture(args, n)
+        r = measure_tone(x1, x2, fs, args.tone * 1e6, args.search * 1e6)
+        s1 = db(r["p1"]) - db(r["n1"]) if r["n1"] > 0 else float("nan")
+        s2 = db(r["p2"]) - db(r["n2"]) if r["n2"] > 0 else float("nan")
+        per.append(dict(f=f, p1=float(r["p1"]), p2=float(r["p2"]), n1=float(r["n1"]), n2=float(r["n2"]),
+                        delta_db=db(r["p1"]) - db(r["p2"]), snr1=s1, snr2=s2, phase=r["phase"], coh=r["coh"],
+                        f_tone=r["f_tone"], seen=bool(max(s1, s2) >= args.seen_snr)))
+    good = [q for q in per if q["seen"]]
+    r = dict(per=per, n_freqs=len(good))
+    if len(good) < len(per) / 2:
+        r.update(ok=False, why=f"{len(good)}/{len(per)}f", p1=0.0, p2=0.0, n1=0.0, n2=0.0, phase=0.0, coh=0.0,
+                 f_tone=float("nan"))
+        return r
+    ph = np.exp(1j * np.radians([q["phase"] for q in good])).mean()
+    r.update(ok=True, **{k: float(np.mean([q[k] for q in good])) for k in ("p1", "p2", "n1", "n2", "coh")},
+             phase=float(np.degrees(np.angle(ph))), f_tone=float(np.median([q["f_tone"] for q in good])))
+    return r
+
+
+def check_gain(args):
+    """Frequency mode moves the LO, so a reboot is spotted by the gain instead (a reboot leaves 71 dB, slow_attack)."""
+    if float(attr(args.uri, "-i", "-c", "ad9361-phy", "voltage0", "hardwaregain").split()[0]) != args.gain:
+        print("  (Pluto lost its settings, probably rebooted: re-applying)")
+        configure(args)
+
+
+def restore_freq(args):
+    """Phone and Pluto back to --fc, where the single-frequency tools expect the tone."""
+    try:
+        phone_freq(args, args.fc + args.lo_offset).wait(timeout=10)
+        attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency", str(int(args.fc * 1e6)))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        print("could not retune the phone/Pluto back to --fc")
+
+
+def add_freq_args(ap):
+    ap.add_argument("--freqs", help="frequency mode: phone TX frequencies A:B:STEP MHz, inclusive (e.g. 5750:5870:40)")
+    ap.add_argument("--phone", default="192.168.0.103:5555", help="adb device of the phone TX app")
+    ap.add_argument("--lo-offset", type=float, default=0.5, help="frequency mode: Pluto LO = f - this, MHz")
+    ap.add_argument("--settle", type=float, default=0.05, help="frequency mode: wait after retuning, s")
+    ap.add_argument("--seen-snr", type=float, default=15, help="frequency mode: stronger channel SNR that counts as "
+                    "the tone being there, dB")
+
+
 def load_cal(path):
     """Monotonic stretch of the curve around 0 deg -> (angles, deltas) with deltas increasing, for np.interp."""
     c = json.loads(Path(path).read_text())
@@ -131,7 +209,7 @@ def angle_from(cal, delta):
 
 
 def bar(delta, span, width=41):
-    """Centre '|', marker towards the stronger side: left of centre when RX1 (left patch) is stronger."""
+    """Centre '|', marker towards the stronger side: left of centre when delta > 0 (pass -dDB if RX1 is the right one)."""
     c = width // 2
     pos = int(round(c - np.clip(delta / span, -1, 1) * c))
     s = [" "] * width
@@ -140,7 +218,7 @@ def bar(delta, span, width=41):
     return "".join(s)
 
 
-def main():
+def make_parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--uri", default="ip:192.168.2.1")
     ap.add_argument("--fc", type=float, default=5819.5, help="LO, MHz")
@@ -153,11 +231,27 @@ def main():
     ap.add_argument("--cal", help="calibration curve JSON (angle_deg, delta_db)")
     ap.add_argument("--min-snr", type=float, default=6, help="below this (weaker channel, dB) the angle is not shown")
     ap.add_argument("--span", type=float, default=15, help="bar full scale, dB")
+    ap.add_argument("--avg", type=int, default=1, help="angle and bar from the median dDB of the last N good updates")
     ap.add_argument("--label", default="", help="stored with every logged line")
     ap.add_argument("--log", default="logs/df_live.jsonl")
     ap.add_argument("--count", type=int, help="stop after this many updates")
+    ap.add_argument("--rx1-right", action="store_true", help="the right antenna is on RX1: mirror the bar and side")
+    add_freq_args(ap)
+    return ap
+
+
+def parse_args(ap):
     args = ap.parse_args()
     args.rfbw = args.rfbw or args.fs
+    args.freq_list = parse_freqs(args.freqs) if args.freqs else []
+    if args.freq_list and args.tone is None:
+        ap.error("--freqs needs --tone (offset of the tone from the Pluto LO, e.g. 0.4 with --lo-offset 0.5)")
+    return args
+
+
+def run(args, on_update=None):
+    """The meter loop: prints a line per update, logs it, and hands the logged record to on_update (df_web)."""
+    left, right = ("RX2", "RX1") if args.rx1_right else ("RX1", "RX2")
     fs = args.fs * 1e6
     n = int(args.ms * 1e-3 * fs)
     cal = load_cal(args.cal) if args.cal else None
@@ -167,33 +261,43 @@ def main():
 
     configure(args)
     mode = f"tone {args.tone:+.3f} MHz" if args.tone is not None else "wideband, burst-gated"
-    print(f"{args.fc:.1f} MHz, {args.fs:g} MS/s, gain {args.gain} dB, {args.ms:g} ms per update, {mode}. "
-          f"RX1 = left, RX2 = right. Ctrl-C to stop.")
-    print("time      SNR1  SNR2    dDB  " + "L" + " " * 39 + "R" + "   angle    phase  coh  " +
+    if args.freq_list:
+        mode += f", {len(args.freq_list)} freqs {args.freq_list[0]:g}-{args.freq_list[-1]:g} MHz per update"
+    print(f"{args.fc:.1f} MHz, {args.fs:g} MS/s, gain {args.gain} dB, {args.ms:g} ms per capture, {mode}. "
+          f"{left} = left, {right} = right. Ctrl-C to stop.")
+    print(("time      SNR1  SNR2    dDB  " if args.avg == 1 else f"time      SNR1  SNR2  dDB{args.avg:<2d} ") + "L" + " " * 39 + "R" + "   angle    phase  coh  " +
           ("f_tone" if args.tone is not None else "duty"))
     log = open(args.log, "a")
     done = 0
+    hist = []
     try:
         while args.count is None or done < args.count:
             try:
-                if abs(int(attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency")) - args.fc * 1e6) > 1e3:
-                    print("  (Pluto lost its settings, probably rebooted: re-applying)")
-                    configure(args)
-                x1, x2 = capture(args, n)
+                if args.freq_list:
+                    check_gain(args)
+                    r = measure_freqs(args, fs, n)
+                else:
+                    if abs(int(attr(args.uri, "-c", "ad9361-phy", "altvoltage0", "frequency")) - args.fc * 1e6) > 1e3:
+                        print("  (Pluto lost its settings, probably rebooted: re-applying)")
+                        configure(args)
+                    x1, x2 = capture(args, n)
+                    if args.tone is not None:
+                        r = measure_tone(x1, x2, fs, args.tone * 1e6, args.search * 1e6)
+                    else:
+                        r = measure_wideband(x1, x2, fs)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
                 print("  (Pluto not answering, retrying)")
                 continue
-            if args.tone is not None:
-                r = measure_tone(x1, x2, fs, args.tone * 1e6, args.search * 1e6)
-            else:
-                r = measure_wideband(x1, x2, fs)
             snr1 = db(r["p1"]) - db(r["n1"]) if r["n1"] > 0 else float("nan")
             snr2 = db(r["p2"]) - db(r["n2"]) if r["n2"] > 0 else float("nan")
             delta = db(r["p1"]) - db(r["p2"])
             weak = not r["ok"] or not min(snr1, snr2) >= args.min_snr
-            ang, side = (angle_from(cal, delta) if cal and not weak else (None, None))
+            if not weak:
+                hist = (hist + [delta])[-args.avg:]
+            dm = float(np.median(hist)) if hist and not weak else delta  # what the angle and the bar use
+            ang, side = (angle_from(cal, dm) if cal and not weak else (None, None))
             if weak and r["ok"] and max(snr1, snr2) >= args.min_snr:
-                side = "L" if snr1 > snr2 else "R"  # far patch in the noise: only the stronger side is known
+                side = "L" if (snr1 > snr2) != args.rx1_right else "R"  # far one in the noise: only the side is known
                 a_txt = f"{side} side"
             elif weak:
                 a_txt = "  weak" if r["ok"] else r["why"].rjust(6)
@@ -205,20 +309,29 @@ def main():
                 a_txt = "    --"
             t = datetime.datetime.now()
             extra = f"{r['f_tone'] / 1e3:+7.1f}k" if args.tone is not None else f"{r['duty'] * 100:3.0f}%"
-            print(f"{t:%H:%M:%S}  {snr1:5.1f} {snr2:5.1f} {delta:+6.2f}  {bar(delta, args.span)}  {a_txt}  "
+            print(f"{t:%H:%M:%S}  {snr1:5.1f} {snr2:5.1f} {dm:+6.2f}  {bar(-dm if args.rx1_right else dm, args.span)}  {a_txt}  "
                   f"{r['phase']:+7.1f}  {r['coh']:.2f}  {extra}", flush=True)
             rec = dict(time=t.isoformat(timespec="milliseconds"), label=args.label, fc=args.fc, fs=args.fs,
                        rfbw=args.rfbw, gain=args.gain, ms=args.ms, tone=args.tone,
                        p1_dbfs=db(r["p1"]), p2_dbfs=db(r["p2"]), n1_dbfs=db(r["n1"]), n2_dbfs=db(r["n2"]),
-                       snr1=snr1, snr2=snr2, delta_db=delta, angle=ang, side=side, weak=weak,
-                       **{k: r[k] for k in ("ok", "phase", "coh", "duty", "f_tone") if k in r})
+                       snr1=snr1, snr2=snr2, delta_db=delta, delta_med=dm, avg=args.avg, angle=ang, side=side, weak=weak,
+                       rx1_right=args.rx1_right, **{k: r[k] for k in ("ok", "phase", "coh", "duty", "f_tone", "per")
+                                                    if k in r})
             log.write(json.dumps(rec) + "\n")
             log.flush()
+            if on_update:
+                on_update(rec)
             done += 1
     except KeyboardInterrupt:
         print()
     finally:
         log.close()
+        if args.freq_list:
+            restore_freq(args)
+
+
+def main():
+    run(parse_args(make_parser()))
 
 
 if __name__ == "__main__":
