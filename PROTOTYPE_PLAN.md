@@ -409,3 +409,9 @@ doubles it. Readings on the line at 43–107 m: median −0.6…−4.6° vs GPS 
 check after the 15:22 Pluto bump (table turned ~3–4°). `--nfft` 4× finer gave no SNR gain: the phone/HackRF tone is
 spread over ±10–20 kHz (option removed). 40 ms captures take 0.44 s, too slow for 0.5 s dwell; 20 ms = 0.23 s fits.
 Pluto dropped off USB every time the phone was plugged into the laptop (bus 3, both ports).
+
+## Next: coverage beyond ±25° (decided 31 Oct)
+
+Two paths in parallel, choice later from field results: **A** switched Maple panels 40° apart (5 panels ≈ 165°,
+RX1 via SP3T, RX2 via SPDT) and **B** motor-turned stand, scan then track (existing pair + turntable parts). Level +
+phase of the current pair alone can't cover 180° (checked on the 24 Oct calibration). Details: `COVERAGE_180.md`.
