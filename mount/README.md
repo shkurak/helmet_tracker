@@ -157,7 +157,7 @@ Already set from your measurements:
 - **antenna mount (next):** everything on the platform. The current panel and Pluto holders are first sketches;
   design them properly (panel fixing, squint, cable routing to the Pluto, room for 4 panels later);
 - case for the ESP32-C3, TMC2209 and capacitor;
-- mount for the BNO085 (it can use the platform grid);
+- mount for the IMU (BMI160) (it can use the platform grid);
 - the helmet interface.
 
 ---
