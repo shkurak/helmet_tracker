@@ -59,7 +59,7 @@ table no IMU is needed at all (bearing = pan steps + DF angle). Upgrade to the B
 | `horn_t` | horn thickness | 3 mm |
 | `crank_r` | radius of the horn hole the pushrod will use | 20 mm |
 | `srv_l`, `srv_w`, `srv_h`, `srv_shaft_from_end` | servo case size and spline position | 40.5 × 20.5 × 40.5, 10 mm |
-| `panel_w`, `panel_h`, `panel_d` | Maple panel size and orientation (which side is up) | 68 × 60 × 25 mm |
+| `ant_d_mid` (`antenna_mount.scad`) | panel depth 5 mm in from the top and bottom edges, in the middle of the width: the pocket walls assume a pyramid from 13 at the edges to 15 at the centre | 13.3 mm |
 | — | panel and Pluto weights (balance, servo load) | unknown |
 | — | M8 bolt head and nut size, if not 13 mm | 13 mm |
 
@@ -67,16 +67,17 @@ table no IMU is needed at all (bearing = pan steps + DF angle). Upgrade to the B
 
 - [ ] **Foot:** can be printed now; it depends only on the motor.
 - [ ] **Everything else:** after the servo measurements are in the model.
-  - Parts: yoke, platform, pushrod, panel_holder, pluto_holder, washer × 4.
+  - Parts: yoke, platform, pushrod, pluto_holder, washer × 4, antenna_half × 2, one `antenna_adapter_NN`
+    (start with ±20, the bench squint), antenna_cap × 2.
+- [ ] **Antenna fit test (sent to print 2 Nov, files in `v3_stl/printed/`):** one `antenna_half` + one `antenna_cap` (~25 g). Check the panel fits
+  the pocket (the back pyramid), the cap clamps it with no play, and the SMA + right-angle adapter clear the frame.
   - Material and settings: PETG, 0.2 mm layers, 4 walls, 25–30 % infill.
 
 ## To design
 
-- [ ] **Antenna mount (next):** everything on the platform.
-  - Panel fixing (the panels have no holes) and the ±20° squint.
-  - SMA cable routing to the Pluto, and Pluto fixing.
-  - BMI160 place.
-  - Room for 4 panels later.
+- [x] **Antenna mount** (`antenna_mount.scad`, 1 Nov): base per squint (±10, ±15, ±20) + cap clamping each panel top
+  and bottom. Clearance checked on the head at −10…+60°.
+- [ ] Pluto fixing and SMA cable routing (right-angle adapters at the panels), BMI160 place, room for 4 panels later.
 - [ ] Case for the ESP32-C3, TMC2209 and capacitors.
 - [ ] Cable management across the pan axis (pan range limit vs cable twist).
 - [ ] Helmet interface (after table tests).
@@ -87,6 +88,7 @@ table no IMU is needed at all (bearing = pan steps + DF angle). Upgrade to the B
 - [ ] The 608 bearings press into the seats snugly; ream them if tight.
 - [ ] The platform swings freely after the M8 bolts are tightened.
 - [ ] The pushrod pivots swing freely, with no play.
+- [ ] Panels have no play after the cap screws are tightened (else a strip of thin foam tape in the pocket).
 - [ ] Servo centre = +25° tilt; check the range −10…+60° and no binding.
 - [ ] Servo current peaks don't reset the ESP32 (separate 5 V port or capacitor).
 

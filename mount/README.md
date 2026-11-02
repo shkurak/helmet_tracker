@@ -62,13 +62,59 @@ From the outside in:
     rod stays free.
   - There is no room for a nut on the inner side: the arm is 0.5 mm away.
 
+### Antenna mount (`antenna_mount.scad`)
+
+A separate file, so a different squint or another antenna means a new mount, not a new head. `pan_tilt_v3.scad` uses
+it for the assembly view (`squint` there picks which one is shown).
+
+- **Base halves:** one part, `antenna_half`, printed twice: the same half serves the right and the left panel and
+  every squint. Its 4 countersunk holes are symmetric (two in the pocket floor under the panel, two behind the
+  frame), and M3×6s fix it to the adapter.
+- **Adapter:** `antenna_adapter_10`, `_15` or `_20`, one per squint (each panel's boresight 10, 15 or 20° from
+  forward). It sets the angle.
+  - A 4 mm lattice: a ring of 7 mm bars through each half's 4 holes (tapped 2.8 mm), spokes out to the platform grid
+    holes under the half, and a bar joining the two halves, with the squint engraved on it.
+  - Countersunk M3×8s into the platform grid, 5–7 per side; 3 per side are enough. Their heads are flush, under
+    the halves, so the adapter goes on first.
+  - The halves stand on the bars, 4 mm higher than without the adapter.
+  - The halves are 1 mm apart at their closest point; the panels' front edges are ~12 (±10°) to ~24 mm (±20°) apart.
+- **Test print first:** one half and one cap (~25 cm³, ~25 g) show whether the panel fits and the clamp holds,
+  before the rest is printed. The adapter isn't needed for that test.
+- **Pocket (bottom):** each panel stands in a pocket 8 mm deep with 0.2 mm play all round. It is 13.4 mm front to
+  back at the panel's edges, and the back wall follows the pyramid of the panel's back (15 mm at the centre).
+- **Walls:** 1.6 mm (4 lines of 0.4) on the pocket and the cap. The front ones cover the outer 8 mm of the face, top
+  and bottom. Thin plastic over the edge of the face barely affects 5.8 GHz (the radome is plastic too), both panels
+  get the same, and the DF is recalibrated after mounting anyway.
+- **Frame behind each panel:**
+  - two 7 × 7 posts behind the panel's side edges (they carry the M3 thread for the cap), with a 4 × 4 bar joining
+    their tops;
+  - two 4 × 4 diagonal struts from each post's foot up to the bar, ending 12 mm either side of the centre line, so
+    the middle of the back stays free for the SMA and a right-angle adapter;
+  - a V from the middle of each post down to the back wall under the SMA (it meets ~11 mm up, the SMA is at ~37);
+  - a 2.4 mm gusset behind each post (15 mm back, 35 mm up) against bending fore and aft.
+- **Plate:** 2.4 mm (it lies on the platform), under the pocket, the frame and the gussets.
+- **Printing edges:** the vertical corners are rounded (1.5 mm, 1 mm on the frame members) with filleted inner
+  corners; horizontal edges stay square (rounding them looked bad and doesn't help the printer). Every face that lies
+  on the bed has a 0.5 mm 45° chamfer (against elephant's foot), and the pocket openings and hole mouths have 0.5 mm
+  chamfers that guide the panel and the screws in. The pocket's inner corners stay sharp so the panel seats fully.
+- **Printed version:** `v3_stl/printed/` holds the half and cap sent for the fit test on 2 Nov, from before the
+  edge rounding; the files in `v3_stl/` are the current model.
+- **Cap tabs:** the cap (2.4 mm top) is cut away between its two screw tabs, behind the panel.
+- **Cap (top):** the same pocket upside down, over the panel's top edge, with two tabs over the posts. The post tops
+  are 2 mm under the panel's top, so the screws pull the cap down onto the panel and clamp it between cap and pocket:
+  it can't slide, tip forward or back, or turn. The same cap fits every squint.
+- **Gap between the panels:** the two caps are 1 mm apart at their inner back corners, so the faces' inner edges are
+  ~12 (±10°) to ~19 mm (±20°) apart at the front. That doesn't matter for amplitude comparison.
+- **Panel size (measured 1 Nov):** 60 wide × 68 tall, 13 deep at the edges, 15 at the back's centre, SMA ~10 mm
+  beyond that. The mount stands them 68 tall, the same way they were used on the bench.
+
 ## Size
 
 | | v2 | v3 |
 |---|---|---|
 | tilt axis | 92 mm | 74 mm |
 | platform top | 97 mm | 90 mm |
-| panel tops when level | ~160 mm | ~153 mm |
+| panel tops when level | ~160 mm | ~168 mm (cap tops) |
 | platform width | 166 mm | 156 mm |
 | total width (bolt head to bolt head) | ~205 mm | ~170 mm |
 
@@ -85,12 +131,14 @@ From the outside in:
 | foot | 104 × 104 × 20.5 | 20 cm³ | 1 |
 | yoke | 142 × 65 × 64 | 57 cm³ | 1 |
 | platform (with lugs and crank) | 156 × 134 × 32 | 111 cm³ | 1 |
-| panel_holder | 150 × 52 × 45 | 26 cm³ | 1 |
+| antenna_half | 64 × 39 × 68 | 20 cm³ | 2 |
+| antenna_adapter_10 / _15 / _20 | 131 × 39…51 × 4 | 9…11 cm³ | 1 (the squint you want) |
+| antenna_cap | 64 × 24 × 10 | 4.7 cm³ | 2 |
 | pluto_holder | 85 × 69 × 24 | 26 cm³ | 1 |
 | pushrod | 47 × 9 × 4 | 1.5 cm³ | 1 |
 | washer | 12 × 12 × 1.5 | 0.1 cm³ | 2 (print 4, they are tiny) |
 
-**Estimated weight:** printed parts ~180 g in PETG.
+**Estimated weight:** printed parts ~200 g in PETG (with 2 antenna halves, an adapter and 2 caps).
 
 ## Check against the real parts before printing
 
@@ -101,7 +149,7 @@ From the outside in:
 | `srv_top_to_flange`, `srv_ear_pitch`, `srv_ear_gap` | servo case top to the underside of the ears; ear hole spacing | 14; 49.5 × 10 | yoke |
 | `srv_top_to_horn` | servo case top to the outer face of the horn | 6 | everything on the +X side |
 | `crank_r` | radius of the horn hole used for the pushrod (the crank has holes at 15, 17.5, 20, 22.5 and 25) | 20 | pushrod |
-| `panel_w`, `panel_h` | panel orientation | 68 wide × 60 tall | panel holder |
+| `ant_d_mid` | panel depth at the back's centre; the pockets follow a pyramid from 13 at the edges to this | 15 | antenna mount |
 
 Already set from your measurements:
 - the motor: 42.35 square, 40.4 tall, bottom cap 9.5 tall with corner step (diagonals 53.5 / 50.5), connector 17 mm;
@@ -127,8 +175,11 @@ Already set from your measurements:
   - 4 × 4 mm countersunk wood screws (foot to table).
 - **Yoke:** 1 × M3×8 with a nut (hub set screw); 4 × M3×12 with nuts (servo ears).
 - **Pushrod:** 1 × M3×12 button head + 1 × M3 nyloc nut (horn); 1 × M3×12 (crank).
-- **Platform:** ~8 × M3×8 countersunk screws (holders to platform; they thread into the 2.8 mm grid holes).
-- **Other:** 2 right-angle SMA adapters, a right-angle USB cable, double-sided foam tape.
+- **Platform:** ~14 × M3×8 countersunk screws (antenna adapter and Pluto holder to platform; they thread into the 2.8 mm
+  grid holes). The adapter has 5–7 holes per side; 3 per side are enough.
+- **Antenna halves:** 8 × M3×6 countersunk (halves to adapter).
+- **Antenna caps:** 4 × M3×12 (cap screw, into the 2.8 mm holes in the posts).
+- **Other:** 2 right-angle SMA adapters, a right-angle USB cable, thin foam tape (only if a panel has play).
 
 ## Assembly
 
@@ -150,12 +201,12 @@ Already set from your measurements:
 8. **Linkage:** set the servo to the middle of its range and hold the platform at +25° (crank pointing straight
    forward). Fit the horn pointing forward, then the pushrod between the horn and crank holes at the same radius
    (`crank_r`), as described under "Pushrod pivots".
-9. **Payload:** screw the holders onto the grid. Tape the panels to the back walls and slide the Pluto into its rails.
+9. **Payload:** screw the antenna adapter and the Pluto holder onto the grid, then the two halves onto the adapter
+   (M3×6). Stand each panel in its pocket, face outwards, put a cap on, and tighten its two M3×12s until the panel is held. Slide the Pluto into its rails.
 
 ## Not in v3 yet
 
-- **antenna mount (next):** everything on the platform. The current panel and Pluto holders are first sketches;
-  design them properly (panel fixing, squint, cable routing to the Pluto, room for 4 panels later);
+- Pluto holder and cable routing are still the first sketch; room for 4 panels later;
 - case for the ESP32-C3, TMC2209 and capacitor;
 - mount for the IMU (BMI160) (it can use the platform grid);
 - the helmet interface.
@@ -199,7 +250,7 @@ An axis lower than ~90 mm lets the platform's rear edge hit the yoke bar at +60�
 | lever | 22 × 43 × 5.5 | 3 cm³ |
 | pushrod | 62 × 9 × 4 | 2 cm³ |
 
-**Estimated weight:** printed parts ~215 g in PETG at 25–30 % infill; the whole head is ~1 kg. Every part fits a
+**Estimated weight:** printed parts ~205 g in PETG at 25–30 % infill; the whole head is ~1 kg. Every part fits a
 220 mm bed.
 
 ## Check against the real parts before printing

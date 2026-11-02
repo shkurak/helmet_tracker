@@ -1,8 +1,9 @@
 // Pan-tilt head v3, table version: NEMA17 17HS4401 pan, DS3218MG tilt through a parallelogram pushrod. The platform
 // is flat on top; its side lugs hang down outside the yoke arms and carry the two 608 bearings, the M8 axle bolts are
-// fixed in the arms. The crank for the pushrod is part of the right lug. Panels (+-20 deg) and Pluto sit in holders.
+// fixed in the arms. The crank for the pushrod is part of the right lug. The panels sit in antenna_mount.scad (its own
+// file, one base per squint); the Pluto in a holder.
 // Units mm. World: Z up, table at z=0, pan axis = Z, tilt axis along X, Y = forward.
-// Parts: -D 'part="foot"' | yoke | platform | panel_holder | pluto_holder | pushrod | assembly; tilt with -D tilt=30.
+// Parts: -D 'part="foot"' | yoke | platform | pluto_holder | pushrod | assembly; tilt with -D tilt=30.
 
 part = "assembly";
 tilt = 0;            // assembly view only, front up = positive
@@ -34,8 +35,7 @@ brg_od = 22.1;  brg_w = 7;  m8 = 8.4;  m8_nut_af = 13.2;  m8_nut_h = 6.8;
 brg_inner_od = 12;                                     // 608 inner race outer diameter: the bolt clamps only this
 washer_t = 1.5;                                        // printed washer under each M8 head (keeps the head off the outer race)
 
-panel_w = 68;  panel_h = 60;  panel_d = 25;            // Maple panel: width along the face, height, depth
-squint = 20;
+squint = 20;                                           // antenna mount shown in the assembly: 10, 15 or 20
 pluto_l = 105;  pluto_w = 64;  pluto_t = 20.5;         // length incl. SMA; lies flat, length along X
 
 // ---- layout
@@ -203,13 +203,8 @@ module platform() {
 }
 
 // ============ holders, placed on the platform top
-apex_y = 93;                       // front edges of the panels, from the tilt axis
+use <antenna_mount.scad>
 pluto_y = -3;                      // Pluto centre line (Y)
-
-module panel_place(side) {   // local panel: face at y=0, body y in [-d,0], x in [0,w]
-    mirror([side < 0 ? 1 : 0, 0, 0]) translate([panel_d * sin(squint), apex_y, 0]) rotate([0, 0, -squint]) children();
-}
-module panel_solid() { translate([0, -panel_d, 0]) cube([panel_w, panel_d, panel_h]); }
 
 // grid points as [x, y] (the platform grid), and a countersunk hole for each (holders are 3 mm thick)
 grid_pts = [for (x = [-5 : 5], y = [-5 : 7]) [x * grid, y * grid]];
@@ -219,29 +214,6 @@ module cs_holes(pts) {
         translate([0, 0, 3 - 1.7]) cylinder(d1 = m3, d2 = 6.4, h = 1.7 + eps);
     }
 }
-// world point -> panel local coordinates (face at ly=0, body ly in [-d,0], lx in [0,w])
-function panel_local(p, side) = let(X = side * p[0] - panel_d * sin(squint), Y = p[1] - apex_y)
-    [cos(squint) * X - sin(squint) * Y, sin(squint) * X + cos(squint) * Y];
-function in_panel(p, side, m) = let(l = panel_local(p, side)) l[0] >= m && l[0] <= panel_w - m && l[1] >= -panel_d + m && l[1] <= -m;
-
-module panel_holder() {     // one part for both panels, so the 40 deg between them can't change
-    difference() {
-        union() {
-            linear_extrude(3) hull() for (s = [-1, 1]) panel_place(s)
-                translate([-2, -panel_d - 2]) square([panel_w + 4, panel_d + 4]);
-            for (s = [-1, 1]) panel_place(s) {
-                translate([-2, -panel_d - 2, 0]) cube([panel_w + 4, 2, panel_h * 0.75]);      // back wall
-                translate([-2, -2 + eps, 0]) cube([panel_w + 4, 2, 6]);                        // low front lip
-            }
-        }
-        for (s = [-1, 1]) panel_place(s) {
-            translate([-0.3, -panel_d - 0.3, 3]) cube([panel_w + 0.6, panel_d + 0.6, panel_h]);
-            translate([panel_w/2 - 9, -panel_d - 3, panel_h/2 - 9]) cube([18, 4, panel_h]);   // connector slot
-        }
-        cs_holes([for (p = grid_pts) if (in_panel(p, 1, 5) || in_panel(p, -1, 5)) p]);
-    }
-}
-
 module pluto_holder() {     // two rails with lips; the Pluto slides in from the side
     rail_l = pluto_l - 20;  rail_h = pluto_t + 3 + 0.4;
     difference() {
@@ -288,8 +260,8 @@ module horn_dummy(a) {
 }
 module moving_payload() {
     color("goldenrod") platform();
-    color("khaki") translate([0, 0, pf_top]) { panel_holder(); pluto_holder(); }
-    color("white") translate([0, 0, pf_top + 3]) for (s = [-1, 1]) panel_place(s) panel_solid();
+    color("khaki") translate([0, 0, pf_top]) pluto_holder();
+    translate([0, 0, pf_top]) antenna_mount_assembly(squint);
     color("orange") translate([0, 0, pf_top]) pluto_solid();
 }
 module head(t) {     // everything that pans; t = tilt
@@ -310,7 +282,6 @@ module head(t) {     // everything that pans; t = tilt
 if (part == "foot") foot();
 else if (part == "yoke") translate([0, 0, -plate_bot]) yoke();
 else if (part == "platform") rotate([180, 0, 0]) translate([0, 0, -pf_top]) platform();
-else if (part == "panel_holder") panel_holder();
 else if (part == "pluto_holder") pluto_holder();
 else if (part == "pushrod") rotate([0, -90, 0]) pushrod();
 else if (part == "washer") washer();
