@@ -13,6 +13,9 @@ Last updated 2026-11-01 (parts ordered). The model is `pan_tilt_v3.scad` (commit
 3. **IMU + OLED arrive:** wire both to the Pi's I2C (4 wires, shared bus). OLED shows the bearing line; read the BMI160.
 4. **Servo arrives:** measure it (table below), update `pan_tilt_v3.scad`, re-run the clearance sweep, export, and send all
    STLs to the print service.
+   - Before the servo: a pan-only head with the `level_table` instead of the yoke and platform (README, "Without
+     the servo"). Print it with the foot, the Pluto holder and the antenna parts; it depends only on the motor
+     (measure `shaft_l` and `boss_h` first).
 5. **Prints arrive:** assemble (README), bench checks (below), then tracking on the table: servo + stepper from the DF.
 
 ## Ordered (1 Nov)

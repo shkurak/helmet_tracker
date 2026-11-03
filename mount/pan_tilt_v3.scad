@@ -3,16 +3,27 @@
 // fixed in the arms. The crank for the pushrod is part of the right lug. The panels sit in antenna_mount.scad (its own
 // file, one base per squint); the Pluto in a holder.
 // Units mm. World: Z up, table at z=0, pan axis = Z, tilt axis along X, Y = forward.
-// Parts: -D 'part="foot"' | yoke | platform | pluto_holder | pushrod | assembly; tilt with -D tilt=30.
+// Parts: -D 'part="foot"' | yoke | platform | pluto_holder | pushrod | washer | level_table | assembly; tilt with -D tilt=30.
+// Without the servo (-D servo=false in the assembly): the level table replaces the yoke and platform, pan only.
 
 part = "assembly";
 tilt = 0;            // assembly view only, front up = positive
 pan = 0;             // assembly view only
+servo = true;        // assembly view only: false shows the level table (no servo, no tilt) instead of yoke and platform
 fast = false;        // skip the hole grids (quicker clearance checks)
 // The assembly view always skips them: with every grid hole cut, OpenSCAD's preview gives up and shows nothing.
 no_grid = fast || part == "assembly";
 $fn = 64;
 eps = 0.01;
+// Edges standing vertical on the print bed are rounded: rbox() from antenna_mount.scad (a box with rounded vertical
+// edges), and edge_round() for the edges a cut leaves.
+// round the convex vertical edge at c, material towards d = [+-1, +-1], radius r, from z0 up h
+module edge_round(c, d, r, z0, h) {
+    translate([c[0], c[1], z0 - eps]) linear_extrude(h + 2*eps) scale([d[0], d[1]]) difference() {
+        translate([-eps, -eps]) square(r + eps);
+        translate([r, r]) circle(r);
+    }
+}
 
 // ---- bought parts (check against the real ones before printing)
 mot_w = 42.35;  mot_l = 40.4;  boss_d = 22;
@@ -85,7 +96,7 @@ foot_hole_r = 45;                  // table screw holes on the side axes, for 4 
 module foot() {
     difference() {
         union() {
-            translate([-coll_out/2, -coll_out/2, 0]) cube([coll_out, coll_out, base_t + coll_h]);
+            rbox([-coll_out/2, -coll_out/2, 0], [coll_out, coll_out, base_t + coll_h], 2);
             for (a = [0, 90, 180, 270]) rotate([0, 0, a]) hull() {
                 translate([0, -9, 0]) cube([eps, 18, base_t]);
                 translate([foot_hole_r, 0, 0]) cylinder(r = 7, h = base_t);
@@ -93,11 +104,15 @@ module foot() {
             // clamp posts on two opposite corners: the collar corner goes up, with a nut block outside
             for (a = [45, 225]) rotate([0, 0, a]) hull() {
                 translate([coll_corner - 4, -5, 0]) cube([eps, 10, clamp_z + 5]);
-                translate([post_r, -5, 0]) cube([eps, 10, clamp_z + 5]);
+                for (y = [-4, 4]) translate([post_r - 1, y, 0]) cylinder(r = 1, h = clamp_z + 5, $fn = 16);
             }
         }
-        translate([-coll_in/2, -coll_in/2, base_t]) cube([coll_in, coll_in, clamp_z + 5]);
+        rbox([-coll_in/2, -coll_in/2, base_t], [coll_in, coll_in, clamp_z + 5], 1.5);     // the motor's corners are cut, room for this
         translate([-(mot_conn_w + 2)/2, -coll_out/2 - eps, base_t]) cube([mot_conn_w + 2, coll_t + 2*eps, coll_h + eps]);
+        for (sx = [-1, 1]) {
+            edge_round([sx * (mot_conn_w + 2)/2, -coll_out/2], [sx, 1], 0.8, base_t, coll_h);
+            edge_round([sx * (mot_conn_w + 2)/2, -coll_in/2], [sx, -1], 0.8, base_t, coll_h);
+        }
         translate([0, 0, -eps]) cylinder(d = 30, h = base_t + 2*eps);      // saves plastic, room for the motor's rear screws
         for (a = [0, 90, 180, 270]) rotate([0, 0, a]) translate([foot_hole_r, 0, -eps]) {
             cylinder(d = 4.5, h = base_t + 2*eps);
@@ -118,7 +133,7 @@ bk_x0 = srv_flange_x - 5;          // bracket plate, 5 thick, ears on its +X fac
 
 module arm(x0) {
     hull() {
-        translate([x0, -arm_hw, plate_bot]) cube([arm_t, 2*arm_hw, 1]);
+        rbox([x0, -arm_hw, plate_bot], [arm_t, 2*arm_hw, 1], 2);
         translate([x0, 0, z_axis]) rotate([0, 90, 0]) cylinder(r = arm_r, h = arm_t);
     }
 }
@@ -126,7 +141,7 @@ module arm(x0) {
 module yoke() {
     difference() {
         union() {
-            translate([-(arm_in + arm_t), -bar_hw, plate_bot]) cube([2*(arm_in + arm_t), 2*bar_hw, plate_t]);
+            rbox([-(arm_in + arm_t), -bar_hw, plate_bot], [2*(arm_in + arm_t), 2*bar_hw, plate_t], 2);
             translate([0, 0, plate_bot]) cylinder(r = 22, h = plate_t);
             translate([0, 0, plate_bot]) cylinder(d = 16, h = hub_top - plate_bot);
             for (s = [-1, 1]) {
@@ -135,8 +150,8 @@ module yoke() {
                 translate([s * (arm_in + arm_t), 0, z_axis]) rotate([0, s * 90, 0]) cylinder(d = 11, h = lug_x0 + lug_t - brg_w - arm_in - arm_t);
             }
             // widen the bar over the servo, and the bracket plate hanging from it
-            translate([bk_x0, srv_y0 - 12, plate_bot]) cube([arm_in + arm_t - bk_x0, srv_l + 24, plate_t]);
-            translate([bk_x0, srv_y0 - 12, srv_z - srv_w/2 - 6]) cube([5, srv_l + 24, plate_bot - (srv_z - srv_w/2 - 6) + eps]);
+            rbox([bk_x0, srv_y0 - 12, plate_bot], [arm_in + arm_t - bk_x0, srv_l + 24, plate_t], 1.5);
+            rbox([bk_x0, srv_y0 - 12, srv_z - srv_w/2 - 6], [5, srv_l + 24, plate_bot - (srv_z - srv_w/2 - 6) + eps], 1.5);
             // two gussets between bracket and bar, outside the case
             for (y = [srv_y0 - 12, srv_y0 + srv_l + 7]) hull() {
                 translate([bk_x0 - 12, y, plate_bot]) cube([12, 5, eps]);
@@ -177,7 +192,7 @@ module lug(x0) {
 module platform() {
     difference() {
         union() {
-            translate([-pf_x, pf_y0, pf_e]) cube([2*pf_x, pf_y1 - pf_y0, pf_t]);
+            rbox([-pf_x, pf_y0, pf_e], [2*pf_x, pf_y1 - pf_y0, pf_t], 3);
             for (s = [-1, 1]) lug(s > 0 ? lug_x0 : -pf_x);
             // crank: points forward when the platform is at tilt_mid
             rotate([-tilt_mid, 0, 0]) hull() {
@@ -218,10 +233,10 @@ module pluto_holder() {     // two rails with lips; the Pluto slides in from the
     rail_l = pluto_l - 20;  rail_h = pluto_t + 3 + 0.4;
     difference() {
         union() {
-            translate([-rail_l/2, pluto_y - pluto_w/2 - 2.3, 0]) cube([rail_l, pluto_w + 4.6, 3]);
+            rbox([-rail_l/2, pluto_y - pluto_w/2 - 2.3, 0], [rail_l, pluto_w + 4.6, 3], 1);
             for (sy = [-1, 1]) translate([-rail_l/2, pluto_y + sy * (pluto_w/2 + 1.15) - 1.15, 0]) {
-                cube([rail_l, 2.3, rail_h]);
-                translate([0, sy > 0 ? -2 : 0, rail_h - 2]) cube([rail_l, 2 + 2.3, 2]);       // lip over the Pluto
+                rbox([0, 0, 0], [rail_l, 2.3, rail_h], 1);
+                rbox([0, sy > 0 ? -2 : 0, rail_h - 2], [rail_l, 2 + 2.3, 2], 1);       // lip over the Pluto
             }
         }
         cs_holes([for (p = grid_pts) if (abs(p[0]) <= rail_l/2 - 5 && abs(p[1] - pluto_y) <= pluto_w/2 - 6) p]);
@@ -241,6 +256,56 @@ module pushrod() {
 // ============ washer under each M8 head: presses on the inner race only
 module washer() {
     difference() { cylinder(d = brg_inner_od, h = washer_t); translate([0, 0, -eps]) cylinder(d = m8, h = washer_t + 2*eps); }
+}
+
+// ============ level table, for use before the servo arrives: one part instead of the yoke and platform, pan only, no
+// tilt. A flat plate with the platform's M3 grid (same coordinates, so the antenna mount and Pluto holder screw on as
+// they do on the platform), on a hub that takes the motor shaft from below. Needs none of the servo's dimensions.
+// Print top down (the grid face on the bed).
+tbl_t = 4;
+tbl_bot = hub_top + 0.5;           // plate underside, 0.5 above the shaft end
+tbl_top = tbl_bot + tbl_t;
+tbl_x = 70;                        // half width at the front, under the antenna adapter
+tbl_x_rear = 45;                   // half width at the rear, under the Pluto holder
+tbl_y_split = 38;                  // where the front part starts
+module table2d() {
+    round2d(3) {
+        translate([-tbl_x, tbl_y_split]) square([2*tbl_x, pf_y1 - tbl_y_split]);
+        translate([-tbl_x_rear, pf_y0]) square([2*tbl_x_rear, tbl_y_split - pf_y0 + eps]);
+    }
+}
+function in_table(x, y) = (abs(x) <= tbl_x - 5 && y >= tbl_y_split + 5 && y <= pf_y1 - 5)
+                       || (abs(x) <= tbl_x_rear - 5 && y >= pf_y0 + 5 && y <= pf_y1 - 5);
+module level_table() {
+    difference() {
+        union() {
+            translate([0, 0, tbl_bot]) linear_extrude(tbl_t) table2d();
+            translate([0, 0, plate_bot]) cylinder(d = 16, h = tbl_bot - plate_bot + eps);
+            // four ribs from the hub's foot out under the plate, clear of the set screw (+Y)
+            for (a = [45 : 90 : 315]) rotate(a) hull() {
+                rbox([0, -1.5, plate_bot], [8, 3, 1], 1);
+                rbox([0, -1.5, tbl_bot - 1], [35, 3, 1 + eps], 1);
+            }
+        }
+        // D-shaft bore from below; set screw on the flat, M3 nut slot open at the hub's foot
+        translate([0, 0, plate_bot - eps]) intersection() {
+            cylinder(d = shaft_d + 0.2, h = tbl_bot - plate_bot + eps);
+            translate([-(shaft_d/2 + 1), -(shaft_d/2 + 1), 0]) cube([shaft_d + 2, shaft_flat + 0.1 + 1, tbl_bot]);
+        }
+        translate([0, 0, plate_bot + 5]) rotate([-90, 0, 0]) cylinder(d = m3, h = 10);
+        translate([-3, shaft_flat - shaft_d/2 + 1.5, plate_bot - eps]) cube([6, 2.8, 8.5]);
+        // M3 grid, as on the platform
+        if (!no_grid) for (x = [-5 : 5], y = [-3 : 7]) if (in_table(x * grid, y * grid))
+            translate([x * grid, y * grid, tbl_bot - eps]) cylinder(d = m3_tap, h = tbl_t + 2*eps);
+    }
+}
+module level_head() {     // everything that pans, without the servo
+    color("seagreen") level_table();
+    translate([0, 0, tbl_top]) {
+        color("khaki") pluto_holder();
+        antenna_mount_assembly(squint);
+        color("orange") pluto_solid();
+    }
 }
 
 // ============ stand-ins, assembly only
@@ -285,8 +350,9 @@ else if (part == "platform") rotate([180, 0, 0]) translate([0, 0, -pf_top]) plat
 else if (part == "pluto_holder") pluto_holder();
 else if (part == "pushrod") rotate([0, -90, 0]) pushrod();
 else if (part == "washer") washer();
+else if (part == "level_table") rotate([180, 0, 0]) translate([0, 0, -tbl_top]) level_table();
 else if (part == "assembly") {
     color("steelblue") foot();
     motor_dummy();
-    rotate([0, 0, pan]) head(tilt);
+    rotate([0, 0, pan]) if (servo) head(tilt); else level_head();
 }

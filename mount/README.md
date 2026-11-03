@@ -1,7 +1,7 @@
 # Pan-tilt head v3 (table version)
 
 `pan_tilt_v3.scad` is the source. `v3_stl/` holds the exported parts, already turned to their print orientation.
-`assembly_v3.png` shows the head at +25° tilt. Earlier designs are kept for reference (`pan_tilt_v2.scad` with
+`assembly_v3.png` shows the head at +25° tilt; `assembly_v3_noservo.png` shows the version without the servo (level table). Earlier designs are kept for reference (`pan_tilt_v2.scad` with
 `v2_stl/` and the v2 notes below, `pan_tilt_v1.scad`).
 
 ## How it works
@@ -137,6 +137,7 @@ it for the assembly view (`squint` there picks which one is shown).
 | pluto_holder | 85 × 69 × 24 | 26 cm³ | 1 |
 | pushrod | 47 × 9 × 4 | 1.5 cm³ | 1 |
 | washer | 12 × 12 × 1.5 | 0.1 cm³ | 2 (print 4, they are tiny) |
+| level_table (only for the version without the servo) | 140 × 134 × 25 | 66 cm³ | 1 |
 
 **Estimated weight:** printed parts ~200 g in PETG (with 2 antenna halves, an adapter and 2 caps).
 
@@ -161,6 +162,10 @@ Already set from your measurements:
 
 - **Material and settings:** PETG, 0.2 mm layers, 4 walls, 25–30 % infill.
 - **Supports:** none needed in the exported orientations. The platform prints upside down.
+- **Rounded edges:** edges that stand vertical on the bed are rounded on all parts (platform corners 3 mm, foot collar
+  and yoke bar 2 mm, bracket and widened bar 1.5 mm, Pluto holder and clamp posts 1 mm, connector notch 0.8 mm). The
+  collar's inner corners get 1.5 mm fillets; the motor's cut corners clear them by ~3 mm. Horizontal edges stay square.
+  Functional cuts stay sharp: the D-bore, the nut pockets and slots, and the servo cutout.
 - **Horizontal holes:** the bearing seats and M8 holes are horizontal in print, so their tops may sag a little. Ream
   or sand them until the bearing presses in snugly.
 - **Shaft bore:** the D-bore is vertical and usually prints slightly small. Open it with a 5 mm drill if the shaft
@@ -203,6 +208,25 @@ Already set from your measurements:
    (`crank_r`), as described under "Pushrod pivots".
 9. **Payload:** screw the antenna adapter and the Pluto holder onto the grid, then the two halves onto the adapter
    (M3×6). Stand each panel in its pocket, face outwards, put a cap on, and tighten its two M3×12s until the panel is held. Slide the Pluto into its rails.
+
+### Without the servo (level table)
+
+A pan-only head for use before the servo arrives. It shares only the foot, the motor, the Pluto holder and the
+antenna mount with the full head; the yoke, platform, bearings, M8 bolts and pushrod aren't needed.
+
+- **Level table (`level_table`):** one part. A 4 mm plate with the platform's M3 grid in the same coordinates, so
+  the antenna adapter and the Pluto holder screw on exactly as on the platform. The plate is level (no tilt).
+- **Hub:** a 16 mm hub under the plate with four ribs, the same D-bore as the yoke and an M3 set screw on the flat.
+  The M3 nut goes into the slot at the hub's foot.
+- **Fit:** the shaft goes in from below, its end 0.5 mm under the plate, and the hub's foot is 1.5 mm above the
+  motor's boss. It depends only on the motor (`shaft_l`, `boss_h`), not on the servo.
+- **Shape:** wide (140 mm) at the front under the antenna adapter, 90 mm at the rear under the Pluto holder.
+- **Print:** top down (the grid face on the bed), no supports; ~66 cm³, ~85 g in PETG.
+- **Check:** all three adapters (±10/15/20) and the Pluto holder fit on it, and all their screws land on its grid;
+  the shaft fits the bore, and the table clears the foot and motor all the way round.
+- **Assembly view:** `-D servo=false`.
+- **Assembly:** foot and motor as in steps 1–2; push the table onto the shaft (flat to the set screw) and tighten
+  the set screw; then the payload as in step 9.
 
 ## Not in v3 yet
 
