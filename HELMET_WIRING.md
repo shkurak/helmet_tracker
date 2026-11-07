@@ -279,6 +279,19 @@ To do (stabiliser):
   USB through the Pluto's network link runs at 12–16 MB/s (the PC got 21). A numpy cast plus a 256k FFT takes
   ~180 ms. `--ms 12` meets the 2–5 Hz the Pi loop needs. If more is needed: shorter captures, a smaller FFT, or
   reduce on the Pluto's ARM so only results cross USB.
+- **`usb:` backend vs `ip:`** (`iio_readdev`, 3 runs each, `iio_info -s` shows `usb:1.2.5`):
+
+  | Capture | `ip:192.168.2.1` | `usb:1.2.5` |
+  |---|---|---|
+  | 8.3 MB (`--ms 52`) | 531 ms, 15.6 MB/s | 470 ms, 17.7 MB/s |
+  | 1.9 MB (`--ms 12`) | 155 ms, 12.4 MB/s | 155 ms, 12.4 MB/s |
+
+  Fit: `ip:` ≈ 40 ms fixed + 17 MB/s, `usb:` ≈ 60 ms fixed + 20 MB/s (ADI measured 20.4 / 26.1 MiB/s on a PC). The link
+  enumerates as high-speed with no errors, so a better cable would not help: USB 2.0 either runs at 480 Mbit/s or
+  falls back to 12. At `--ms 12` the per-capture start-up dominates, because `df_live` runs a new `iio_readdev` per update.
+- [ ] **To-do: persistent IIO buffer in `df_live`.** Open the context and buffer once (libiio Python bindings) and refill
+  it each update, on `usb:` found by `iio_info -s` (the address `usb:1.2.5` changes with the port). Expected:
+  `--ms 12` capture ~95–110 ms instead of 155, so ~4.5–5 updates/s instead of 3.9. Not needed for the 2–5 Hz target.
 
 ## Bring-up order (one step at a time)
 
