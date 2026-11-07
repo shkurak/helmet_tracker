@@ -34,6 +34,7 @@ Final layout of the electronics for the helmet pan-tilt head (decided 5 Nov 2026
 | Cable | Crosses | Wires |
 |---|---|---|
 | Pluto USB | tilt + pan | soft silicone USB, 0.5–1 m; right-angle plug at the Pluto; cable-tie it to the platform 2–3 cm from the plug |
+| Pluto 5 V (DEBUG USB-C or JP5 pin 1/2) | tilt + pan | 2: 5 V, GND, ≥ 1 A; can share the USB cable's route |
 | IMU | tilt + pan | 4: 3V3, GND, SCL, SDA |
 | Servo | pan | 3: signal, 5 V, GND |
 
@@ -51,7 +52,8 @@ Everything else stays inside its zone.
 |---|---|---|
 | Maple A (left) SMA | Pluto RX1 | short SMA cables, right-angle adapters at the panels |
 | Maple B (right) SMA | Pluto RX2 | |
-| Pluto USB (OTG port, **not** DEBUG) | Pi micro-USB "USB" port via an OTG adapter | the Pluto takes ~1 A through this cable |
+| Pluto USB (OTG port, **not** DEBUG) | Pi micro-USB "USB" port via an OTG adapter | data only: the Pluto browns out when powered through the Pi (bench 7 Nov 2026) |
+| Pluto DEBUG USB-C (or JP5 pin 1 VCC5V, pin 2 GND) | 5 V bus | the Pluto's power, ≤ 5.5 V |
 | BMI160 CS | BMI160 3V3 | jumper on the module: I2C mode |
 | BMI160 SAO | GND | jumper on the module: address 0x68 |
 
@@ -145,7 +147,7 @@ Find the coil pairs with a meter (~1.5–2 Ω per pair). Vref ~0.6 V to start; s
 ```
 power bank (USB-C PD) ──► 12 V PD trigger ─┬─► TMC2209 VM (+470 µF)
                                            └─► buck 12→5 V, ≥5 A, set 5.15 V ──► 5 V bus:
-                                                  Pi pin 2 (→ Pluto via OTG), ESP32-C3 5V, servo (+1000 µF)
+                                                  Pi pin 2, Pluto DEBUG USB-C, ESP32-C3 5V, servo (+1000 µF)
 GND: star at the buck, all modules joined
 ```
 
@@ -165,14 +167,18 @@ Rules:
   4.63 V.
 - **Flashing the ESP32 from the laptop:** disconnect its 5 V wire from the bus first, unless the board has a diode on
   USB 5 V.
-- **Thin power wires:** a soft USB cable may drop ~0.2 V at 1 A. If the Pluto browns out, use a cable with thicker
-  power wires.
+- **Pluto power never through the Pi.** Through the Pi's OTG port it dropped off USB (`error -71`) at every sample
+  rate change, while the Pi itself showed no under-voltage. Feed it on the DEBUG USB-C or JP5 pin 1: both are the
+  board's VCC5V rail with no protection, straight into MP2145 bucks, so ≤ 5.5 V. The data port sits behind an ideal
+  diode (MAX40203), so nothing flows back into the Pi. Vendor schematic: OpenSourceSDRLab/PlutoSky-R2,
+  `hardware/PlutoSky-R2-schematic.pdf`.
 
 ## Bench version (before the buck and the dual-shaft motor)
 
 The same zones on the table: platform parts on the level table, the box beside the motor. Power:
 - **12 V:** power bank port 1 → PD trigger → TMC2209 VM.
-- **Pi:** power bank port 2 → Pi PWR micro-USB. The Pi powers the Pluto through OTG.
+- **Pi:** power bank port 2 → Pi PWR micro-USB. The Pi's OTG port carries the Pluto's data only.
+- **Pluto:** a power bank 5 V port → Pluto DEBUG USB-C (through the Pi it browns out).
 - **Servo:** a third 5 V USB port (cut cable) with the 1000 µF capacitor.
 - **ESP32-C3:** laptop USB.
 - **Grounds:** join all of them (Pi, C3, TMC2209, servo).
@@ -248,11 +254,37 @@ To do (stabiliser):
   Defaults now: position mode, P 0.3, a 1000, 1° deadband (user: good enough; lag research to the to-do list).
 - Small bug: `j` refuses a target of exactly the limit (−30.0 outside [−30, 30]), float rounding.
 
+## Pi bring-up, 7 November 2026
+
+- **OS:** Raspberry Pi OS Lite, Trixie arm64 (2026-10-06), first boot set up by cloud-init (`user-data`,
+  `network-config` on the boot partition). Hostname `helmet`, SSH by key only. Trixie has no `hciuart` service.
+- **I2C and UART:** `/dev/i2c-1` (group i2c) and `/dev/ttyAMA0` (group dialout) come up after a reboot with the
+  `config.txt` lines above. `i2cdetect` is in `/usr/sbin`.
+- **OLED:** answers at 0x3C, 128×64, SSD1306. `python3-luma.oled` from apt works. Set `device.persist = True`, or
+  the screen is cleared when the script exits. Single colour: only invert and contrast can change.
+- **Pluto on the Pi:** enumerates as RNDIS, Pi 192.168.2.10, Pluto 192.168.2.1, firmware v0.38, Z7020.
+  `libiio-utils` and `python3-numpy` from apt.
+  - **Powered through the Pi it browns out.** The idle Pluto ran, but setting the sample rate (AD9363 recalibration)
+    dropped it off USB within 2 s, twice in a row. With the power bank on the DEBUG port, every setting and capture
+    passed, with `throttled=0x0` and 49 °C.
+  - After such a drop the Pi's USB port stays dead until a reboot. Don't unbind/rebind `dwc_otg`: it oopses the
+    kernel. Plugging the OTG adapter in with the Pi running rebooted the Pi once: plug it before power-up.
+- **`df_live` rate on the Zero 2 W** (no antennas, 20 MS/s, 2 channels):
+
+  | `--ms` | Bytes/update | Updates/s | Per update | Paper estimate |
+  |---|---|---|---|---|
+  | 52 | 8.3 MB | 1.15 | 870 ms: ~530 USB + ~340 processing | 2–3 /s |
+  | 12 | 1.9 MB | 3.9 | 256 ms: ~160 USB + ~100 processing | 5–8 /s |
+
+  USB through the Pluto's network link runs at 12–16 MB/s (the PC got 21). A numpy cast plus a 256k FFT takes
+  ~180 ms. `--ms 12` meets the 2–5 Hz the Pi loop needs. If more is needed: shorter captures, a smaller FFT, or
+  reduce on the Pluto's ARM so only results cross USB.
+
 ## Bring-up order (one step at a time)
 
-1. Pi alone: boot, SSH over Wi-Fi, I2C and UART set up.
-2. OLED on the Pi: `i2cdetect -y 1` shows 0x3C, then hello text.
-3. Pluto on the Pi: `iio_info`; `df_live` updates/s at `--ms 52` vs `--ms 12`.
+1. Pi alone: boot, SSH over Wi-Fi, I2C and UART set up. **Done 7 Nov.**
+2. OLED on the Pi: `i2cdetect -y 1` shows 0x3C, then hello text. **Done 7 Nov.**
+3. Pluto on the Pi: `iio_info`; `df_live` updates/s at `--ms 52` vs `--ms 12`. **Done 7 Nov: 1.15 and 3.9 /s.**
 4. BMI160 on the C3: 0x68 found. Check tilt against a phone inclinometer, and the gyro bias at rest.
 5. Head-motion log: BMI160 taped to the helmet, gyro + accel at 400 Hz during normal use. This gives the peak rates and
    accelerations that the stepper and servo must follow.
