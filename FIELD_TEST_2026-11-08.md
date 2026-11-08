@@ -65,6 +65,19 @@ Bearing on the OLED = pan angle (step count) + residual angle. Lost: SNR below t
   from 14:06–16:20 and `logs/head_cal_*`.
 - [ ] **IMU contact is intermittent** (field): after the antennas hit the board the BMI160 answers on 0x69 (SAO not
   grounded) and drops to all-zero readings minutes after a reboot. Resolder VCC/GND/SAO; until then `--no-imu`.
+  **Done (home, 8 Nov):** SAO was never wired (floating, so the address changed with the knock and drifted at run
+  time). Soldered to GND: answers on 0x68 after a C3 power cycle, |a| 1.002 g.
+- [ ] **Firmware: find the IMU again when it stops answering.** The C3 picks 0x68/0x69 only at boot, and `i`/`I` retry
+  only if the first init failed; a lost IMU stays lost (chip id 0xFF) and tilt hold drives the servo to its end stop.
+  Re-run `imuInit()` after a few failed reads, and drop the hold while the IMU is missing.
+
+- [ ] **One power bank instead of two** (user, home, 8 Nov): two banks (12 V PD for the motor, 5 V for the Pi) are a
+  pain to carry and charge. Find a way to run everything from one.
+- [ ] **Pan stepper too weak:** the platform is easy to push by hand and then skips steps; the pan angle is wrong after.
+- [ ] **No way to know the absolute pan / maximum turn:** add something that tells where the platform really is (end
+  stop / home sensor / encoder), so a skipped step or a power cycle doesn't lose the zero and the turn limit holds.
+- [ ] **Too many cables turning with the platform:** 2 USB to the Pluto, 4 wires to the IMU, 3 to the servo; they wind
+  up and pull as the head pans.
 
 ## Field procedure
 
@@ -127,3 +140,39 @@ What went wrong and what was changed on the spot (all in `head_app.py` / `head_w
 
 Files: `cal/head_{grid,curve}_20261108_1541.json` (field), `_1330` (indoors); `logs/head_run_20261108_{1545,1612,1622}.jsonl`.
 
+
+## At home, evening 8 Nov: log analysis and bench checks
+
+**Error is lag, not noise.** With the source still relative to the base, the DF angle jitters only 0.4–0.9° (8–20
+dB SNR). The error grows with how fast the source moves across the head (median |err|):
+
+| Source rate across the head | IMU hold, base turned (1545) | No IMU, walking (1612) |
+|---|---|---|
+| < 2 °/s | 0.3° | 0.5° |
+| 5–10 °/s | 1.6° | 3.4° |
+| 10–20 °/s | 1.7° | 5.9° |
+| > 20 °/s | 3.5° | 10.9° |
+
+err / rate ≈ 0.3–0.6 s, about one DF update. The IMU heading hold makes following a turning base ~3× better.
+
+**Lock loop time (Pi, timed):** 420 ms = Pluto read of 240 000 samples at 20 MS/s (1.9 MB, 180 ms) + tone FFTs
+(136 ms) + OLED drawing (106 ms). The OLED now draws in its own thread: **303 ms**. 20 MS/s stays (aim is the Mavic's
+20 MHz signal, not the CW). 303 ms is enough for now: the IMU hold covers head turns, and a Mavic close enough to cross
+fast is seen by eye.
+
+**Tilt sign: the field flip was wrong.** Bench, IMU fixed: `T +20` tilts the antennas **up** (user), `t +10` → pitch
++12 (same sign), platform ≈ 1.1–1.2× the servo. The field calibration grid agrees (strongest row T ≈ +7 for a source
+8.5° up). head_app: `TILT_SIGN` back to +1, `SERVO_PER_PLATFORM` 0.85. With −1, every IMU-mode tilt went the wrong way
+(the "+20" search level looked 20° down) and the "20° down" limit capped up instead. T stepped +30/+40/+50/−10/−20 at
+pan 0: held within 0.4°, nothing touches (electronics box moved).
+
+**Why the antennas hit the board (15:53 run):** search at tilt +50 (= `T +50`, up), starting at pan −170. The user saw
+them driven fully **down** to the end stop. Not a sign bug (the flip came later): the IMU (floating SAO) stopped giving
+a real pitch and the tilt hold chased a false one to the servo's end. Calibration 12 min earlier still reached +50 up
+correctly. Fix: SAO soldered; firmware should drop the hold when the IMU is lost (to-do above).
+
+**Grid, field (1541):** vertical beam within 3 dB over about −12…+25°; panels squinted, peaks at about −24° / +16°;
+dDB zero at the centre for tilts −10…+20, drifting to +9…+12° at +30…+50 (the curve is only valid near the right
+tilt); 0.56 dB/° near the centre.
+
+Files: all field runs and cals now copied from the Pi (`logs/head_{run,cal}_20261108_*`, `cal/head_*_20261108_*`).

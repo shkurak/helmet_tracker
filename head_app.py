@@ -34,11 +34,12 @@ from pi_state import frames
 # behind). The OLED shows SHOW_SIGN * bearing, so + and the right arrows = source to the right of the base.
 # The logs keep the C3's sign.
 SHOW_SIGN = -1
-# Field, 8 Nov 2026: the C3's tilt + looks DOWN on this head (search at +50 put the antennas onto the board).
-# Here tilt + = up; every tilt goes through set_tilt(), which flips the sign and never looks down more than TILT_DOWN.
-TILT_SIGN = -1
+# Tilt + = up, in head_app and on the C3 (T and t). In the field (8 Nov) we flipped it to "C3 + = down" while the IMU
+# was failing; the bench check after the IMU fix showed that was wrong. Every tilt goes through set_tilt(), which never
+# looks down more than TILT_DOWN (search at +50 once put the antennas onto the board; not yet clear at which pan/tilt).
+TILT_SIGN = +1      # bench 8 Nov (IMU fixed): T +20 tilts the antennas up, as the field calibration grid also says
 TILT_DOWN = 20
-SERVO_PER_PLATFORM = 0.6
+SERVO_PER_PLATFORM = 0.85   # bench 8 Nov: t +10 -> pitch +12, T +20 -> servo +17 (the 1.7x from the field was a bad IMU)
 
 
 NO_IMU = False   # --no-imu: tilt by servo angle (t, hold 0), pan corrected by the DF only (j), no h commands
@@ -48,8 +49,7 @@ def set_tilt(c3, tl, wait=0.05):
     """Platform tilt in deg, + = up; clamped to >= -TILT_DOWN. Returns the tilt actually set.
     With the IMU: tilt hold target (T). Without: servo angle (t), 0 = level as measured on the bench."""
     tl = max(tl, -TILT_DOWN)
-    if NO_IMU:   # servo angle: the linkage turns the platform ~1.7x the servo (8 Nov: platform +50 at servo -30)
-        # field 8 Nov: the servo command t has the opposite sign to the tilt hold T: t + = up
+    if NO_IMU:   # servo angle: t + = up, same sign as T; the platform turns ~1.2x the servo
         c3.cmd(f't {tl * SERVO_PER_PLATFORM:.1f}', wait=wait)
     else:
         c3.cmd(f'T {TILT_SIGN * tl:g}', wait=wait)
@@ -109,19 +109,58 @@ class Oled:
         except Exception as e:      # run without a display rather than not at all
             print('OLED off:', e)
             self.dev = None
+        # Drawing takes ~105 ms of I2C; a thread does it so the DF loop doesn't wait. Only the newest screen is kept:
+        # if several arrive while one is being drawn, the older ones are skipped.
+        self._req, self._busy = None, False
+        self._cv = threading.Condition()
+        if self.dev:
+            threading.Thread(target=self._draw_loop, daemon=True).start()
 
-    def show(self, *lines):
+    def _post(self, fn, *args):
         if not self.dev:
             return
+        with self._cv:
+            self._req = (fn, args)
+            self._cv.notify()
+
+    def _draw_loop(self):
+        while True:
+            with self._cv:
+                while self._req is None:
+                    self._cv.wait()
+                (fn, args), self._req, self._busy = self._req, None, True
+            try:
+                fn(*args)
+            except Exception as e:
+                print('OLED:', e, flush=True)
+            with self._cv:
+                self._busy = False
+                self._cv.notify_all()
+
+    def flush(self, timeout=1.0):
+        """Wait until the last posted screen is on the display (before the program exits)."""
+        if not self.dev:
+            return
+        with self._cv:
+            self._cv.wait_for(lambda: self._req is None and not self._busy, timeout)
+
+    def show(self, *lines):
+        self._post(self._show, *lines)
+
+    def big(self, text, small=''):
+        self._post(self._big, text, small)
+
+    def lock(self, brg, small=''):
+        self._post(self._lock, brg, small)
+
+    def _show(self, *lines):
         with self.canvas(self.dev) as d:
             for i, l in enumerate(lines[:5]):
                 d.text((0, i * 13), l, fill='white')
 
     # Two-colour SSD1306: rows 0-15 yellow (status text), 16-63 blue (bearing / big word, arrows at the bottom).
-    def big(self, text, small=''):
+    def _big(self, text, small=''):
         """Small status in the yellow strip, one word in a large font below (SEARCH, WEAK...)."""
-        if not self.dev:
-            return
         from PIL import ImageFont
         f = ImageFont.load_default(size=24)
         with self.canvas(self.dev) as d:
@@ -129,11 +168,9 @@ class Oled:
             w = d.textlength(text, font=f)
             d.text(((128 - w) / 2, 22), text, font=f, fill='white')
 
-    def lock(self, brg, small=''):
+    def _lock(self, brg, small=''):
         """Yellow strip: small status. Blue: the bearing, large; bottom row: turn arrows (one triangle 5..30 deg, two
         beyond 30, "ON" within 5), left arrows at the left edge, right arrows at the right edge."""
-        if not self.dev:
-            return
         from PIL import ImageFont
         f = ImageFont.load_default(size=30)
         brg = SHOW_SIGN * brg
@@ -405,6 +442,7 @@ def main():
     except KeyboardInterrupt:
         c3.cmd('s')
         oled.show('STOPPED')
+        oled.flush()
 
 
 if __name__ == '__main__':
