@@ -20,5 +20,7 @@ python3 tools/rec_pan.py 30 run.csv                # record while turning the ba
 python3 tools/pan_send.py "h 1" "g 0"              # pan hold off, back to centre
 ```
 
-Flash: `arduino-cli compile --upload -p /dev/ttyACM0 --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc firmware/pan_jog`
+Flash by cable: `arduino-cli compile --upload -p /dev/ttyACM0 --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=no_fs firmware/pan_jog`
+(needs `wifi_secrets.h`: copy `wifi_secrets.example.h`). Over Wi-Fi: send `U`, then
+`espota.py -i <ip> -a <OTA_PASS> -f <build>/pan_jog.ino.bin` from the same network (see HELMET_WIRING.md).
 (after a reboot the driver is off and the servo has no pulse).

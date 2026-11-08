@@ -330,7 +330,39 @@ To do (stabiliser):
   limits reset).
 - Fixed: `t` now sets `tiltCmd`, so the frame carries the commanded tilt (it was only set by the stabiliser). `p` still
   doesn't (only `servo_jog.py` uses it).
-- [ ] Commands Pi → C3 over the same UART (hold mode, targets), framed the same way.
+- Commands Pi → C3: done, see below.
+
+## C3 from the Pi: power, commands, Wi-Fi updates, 8 November 2026
+
+- **Power from the Pi:** Pi pin 4 (5 V) → C3 **5V** pin (left side, 1st from the USB end; not 3V3). Never together
+  with the C3's USB-C plugged in: the SuperMini may have no diode between VBUS and the 5V pin. With it: 99.9
+  frames/s, 0 lost, Pi `throttled=0x0`, also with the servo and stepper moving.
+- **Commands from the Pi:** the C3 takes the same text commands on the Pi UART as over USB (lines ≤ 64 chars).
+  Replies and text streams go to the port the last command came from; on the UART they arrive between the binary
+  frames. `c3.py` sends commands and prints the text (cuts out the frames, carries a frame split across two reads
+  over to the next one), e.g. `python3 c3.py 'l -20 20' e1 z 'g 5'`. A 15-command run (tilt, `e1`, `z`, `g 5`,
+  `g 0`, `e0`): all replies right, 753 frames in 7.6 s, 0 lost. Serial1 has a 1 kB TX buffer so a reply doesn't
+  block the step loop.
+- **Only one program may open `/dev/serial0`.** Running `pi_state.py` next to `c3.py` crashed it ("multiple access
+  on port"): on the helmet one Pi program will own the port.
+- **Wi-Fi update (OTA), `U` command:** motors and servo off, joins the phone hotspot (`wifi_secrets.h`, not in git;
+  template `wifi_secrets.example.h`), TX power 8.5 dBm (the usual SuperMini antenna fix), waits for an upload as
+  `helmet-c3` with a password. Motion commands are refused until a reboot. Normal running keeps Wi-Fi off: on the
+  single-core C3 the Wi-Fi stack would interrupt the step loop and the 200 Hz stabiliser.
+  - Bench: joined the hotspot in 1.6 s, RSSI −54 dBm, ping ~150 ms (modem sleep). Upload of 1.1 MB from the laptop
+    on the same hotspot: 15 s. The C3 rebooted into slot 2, marked valid (otadata read back: seq 2, state VALID).
+  - Upload: `espota.py -i <ip from U> -a <OTA_PASS> -f pan_jog.ino.bin` (in the esp32 core's `tools/`).
+  - **Rollback:** `verifyRollbackLater()` returns true; the image is marked valid after 10 s of running. A new image
+    that crashes before that goes back to the previous one. Not tested with a crashing image yet.
+  - **Partition layout:** Wi-Fi + OTA makes the image 1.1 MB (83% of the default 1.25 MB slot), so the board option
+    is now `PartitionScheme=no_fs` (2 × 2 MB app slots, 54%). Cable flashes must use the same option, or the
+    layout changes back.
+  - Field: Pi and C3 both join the phone hotspot; the laptop or phone uploads from the same hotspot.
+- **`B` command:** reboots into the ROM bootloader on GPIO20/21 (force-download flag), for esptool on the Pi as a
+  fallback. Not tested yet.
+- [ ] Pi: add the phone hotspot as a second known network (home first).
+- [ ] Test rollback with a deliberately crashing image; test `B` + esptool from the Pi.
+
 
 ## Bring-up order (one step at a time)
 
