@@ -174,18 +174,51 @@ void velStep(unsigned long now) {
   pos += dir;
 }
 
+// IMU safety (field 8 Nov 2026: a floating SAO pin made the BMI160 drop off the bus or read all zeros; zero gravity
+// gives pitch +-180 and the tilt hold drove the servo to its end stop). A reading counts only if the bus answered and
+// gravity is 0.5-1.6 g. Bad readings are skipped (pan speed set to 0); after IMU_LOST_N in a row (0.2 s) the hold is
+// dropped (servo and pan stay where they are) and imuOk goes false. loop() then retries imuInit() (both addresses)
+// once a second while the pan is still; when it answers again the hold stays off until the next h command.
+const int IMU_LOST_N = 40;
+int imuBad = 0;
+unsigned long lastImuTry = 0;
+
+void imuLost() {
+  imuOk = false; imuBad = 0;
+  vcmd = 0;                 // leaving hold 2 also stops a speed-mode pan (mode switch in loop)
+  con->printf("IMU lost: hold %d -> 0, servo and pan stay\n", hold);
+  hold = 0;
+}
+
+void imuRetry(unsigned long nowMs) {
+  if (maint || nowMs - lastImuTry < 1000 || pos != target || fabsf(vel) > 0.5f) return;   // init blocks ~0.2 s
+  lastImuTry = nowMs;
+  if (!imuInit()) return;
+  float g[3], a[3];
+  if (imuRead(g, a)) pitch = accPitch(a);
+  imuOk = true; imuBad = 0;
+  con->printf("IMU back at 0x%02X, pitch %.1f; hold off until h\n", IMU_ADDR, pitch);
+}
+
 // 200 Hz: attitude estimate always; servo and stepper corrections when hold is on
 void control(unsigned long now) {
   float g[3], a[3];
-  if (!imuRead(g, a)) return;
+  bool ok = imuRead(g, a);
+  float an = ok ? sqrtf(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]) : 0;
+  if (!ok || an < 0.5f || an > 1.6f) {
+    lastCtl = now;            // keep the 200 Hz pace while the IMU is bad
+    vcmd = 0;                 // pan speed mode must not keep turning on a stale command
+    if (++imuBad >= IMU_LOST_N) imuLost();
+    return;
+  }
+  imuBad = 0;
   float dt = (now - lastCtl) * 1e-6f; lastCtl = now;
   if (dt > 0.05f) dt = 0.05f;
   for (int k = 0; k < 3; k++) g[k] -= gbias[k];
   // complementary filter: gyro for fast changes, gravity to stop the drift (time constant ~0.5 s)
   pitch = 0.99f * (pitch + g[2] * dt) + 0.01f * accPitch(a);
   // heading: rotation rate about the measured vertical (the accelerometer vector points up)
-  float an = sqrtf(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]);
-  float rate = an > 0.5f ? (g[0]*a[0] + g[1]*a[1] + g[2]*a[2]) / an : 0;   // platform turn rate, deg/s
+  float rate = (g[0]*a[0] + g[1]*a[1] + g[2]*a[2]) / an;   // platform turn rate, deg/s
   yaw += rate * dt;
 
   if (hold >= 1) {
@@ -401,6 +434,7 @@ void loop() {
     con->printf("steps %.2f  enc %.2f\n", deg(pos), a);
   }
   if (imuOk && now - lastCtl >= 5000) control(now);
+  if (!imuOk) imuRetry(millis());
   if (dbg && now - lastDbg > 50000) {
     lastDbg = now;
     con->printf("pitch %+6.1f  tiltcmd %+6.1f  yaw %+7.1f  pan %+7.1f  hold %d\n", pitch, tiltCmd, yaw, deg(pos), hold);

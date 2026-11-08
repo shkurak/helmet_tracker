@@ -67,9 +67,13 @@ Bearing on the OLED = pan angle (step count) + residual angle. Lost: SNR below t
   grounded) and drops to all-zero readings minutes after a reboot. Resolder VCC/GND/SAO; until then `--no-imu`.
   **Done (home, 8 Nov):** SAO was never wired (floating, so the address changed with the knock and drifted at run
   time). Soldered to GND: answers on 0x68 after a C3 power cycle, |a| 1.002 g.
-- [ ] **Firmware: find the IMU again when it stops answering.** The C3 picks 0x68/0x69 only at boot, and `i`/`I` retry
+- [x] **Firmware: find the IMU again when it stops answering.** The C3 picks 0x68/0x69 only at boot, and `i`/`I` retry
   only if the first init failed; a lost IMU stays lost (chip id 0xFF) and tilt hold drives the servo to its end stop.
   Re-run `imuInit()` after a few failed reads, and drop the hold while the IMU is missing.
+  **Done (home, 8 Nov, flashed by OTA):** a reading counts only if the bus answers and gravity is 0.5–1.6 g; after
+  0.2 s of bad readings the hold drops (`IMU lost: hold N -> 0`, servo and pan stay), and `imuInit()` is retried once a
+  second while the pan is still (`IMU back at 0x68`; hold stays off until `h`). Tested by pulling the IMU's VCC under
+  `h 1` at +10°: lost in < 0.2 s with the servo unmoved, back 1 s after reconnecting.
 
 - [ ] **One power bank instead of two** (user, home, 8 Nov): two banks (12 V PD for the motor, 5 V for the Pi) are a
   pain to carry and charge. Find a way to run everything from one.
