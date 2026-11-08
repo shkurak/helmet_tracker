@@ -360,7 +360,12 @@ To do (stabiliser):
   - Field: Pi and C3 both join the phone hotspot; the laptop or phone uploads from the same hotspot.
 - **`B` command:** reboots into the ROM bootloader on GPIO20/21 (force-download flag), for esptool on the Pi as a
   fallback. Not tested yet.
-- [ ] Pi: add the phone hotspot as a second known network (home first).
+- **Pi on the phone hotspot:** NetworkManager profile `hotspot` (SSID of the phone hotspot), autoconnect priority −10
+  under the home network's 0, so the Pi picks home when both are there and the hotspot in the field. Test (switched
+  over and back by a script): joined in a few seconds, 10.197.10.159 from the phone's DHCP, ping 8.8.8.8 ~64 ms
+  through the phone. In the field: reach the Pi at `helmet.local` or the address in the phone's hotspot client list
+  (not tested whether this phone passes mDNS); `python3 c3.py U` on the Pi prints the C3's hotspot address.
+- Bench pan range: the short Pluto–Pi cable was replaced, the head turns ±180° again (firmware default limits).
 - [ ] Test rollback with a deliberately crashing image; test `B` + esptool from the Pi.
 
 
