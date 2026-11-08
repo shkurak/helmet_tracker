@@ -14,6 +14,7 @@
 //   i            BMI160 once: chip id, accel (g), gyro (deg/s), tilt angles; I toggles a 5 Hz stream
 //   h 0/1/2      stabiliser: 0 off, 1 hold tilt, 2 hold tilt + pan heading. Keep the head still for 0.5 s
 //                when switching on: it measures the gyro offset. Needs the driver on (e1) for pan.
+//   H <deg>      in h 2: move the held heading by deg (+ = same way as + pan); the Pi's lock loop uses it
 //   T <deg>      platform tilt to hold, from horizontal (default 0)
 //   k <1/s>      tilt loop gain (default 4)
 //   P <0..1>     pan gain in position mode (F 0): fraction of the heading error corrected per 5 ms cycle (default 0.3)
@@ -252,7 +253,7 @@ void handle(String c) {
   char k = c[0];
   String rest = c.substring(1); rest.trim();
   float x = rest.toFloat();
-  if (maint && strchr("ejgtphz", k)) { con->println("update mode: motion off, reboot to leave"); return; }
+  if (maint && strchr("ejgtphzH", k)) { con->println("update mode: motion off, reboot to leave"); return; }
   switch (k) {
     case 'e': setEnable(x != 0); status(); break;
     case 'z': if (pos != target) { con->println("moving: s first"); break; }
@@ -279,6 +280,8 @@ void handle(String c) {
                 if (h >= 2 && hold < 2) { yaw = 0; headTarget = 0; }
                 hold = constrain(h, 0, 2);
                 con->printf("hold %d: tilt %s, pan %s\n", hold, hold >= 1 ? "ON" : "off", hold >= 2 ? "ON" : "off"); break; }
+    case 'H': if (hold < 2) { con->println("H: h 2 first"); break; }
+              headTarget += x; con->printf("heading target %+.1f\n", headTarget); break;
     case 'T': tiltTarget = x; con->printf("tilt target %.1f\n", tiltTarget); break;
     case 'k': if (x > 0 && x < 100) ki = x; con->printf("tilt gain %.1f /s\n", ki); break;
     case 'P': if (x > 0 && x <= 1) kp = x; con->printf("pan gain %.2f\n", kp); break;

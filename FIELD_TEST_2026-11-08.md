@@ -1,0 +1,69 @@
+# Field test 3: 8 Nov 2026 — helmet head: self-calibration, search and lock
+
+## Goal (user, 8 Nov)
+
+1. **Automatic calibration.** The HackRF is placed at a known direction and distance from the base. The head calibrates
+   itself: it steps through pan (yaw) and tilt (pitch) angles and measures, at each one, the pattern of each antenna
+   (power over noise on RX1 and on RX2) and their relative pattern (dDB = P1 − P2).
+2. **Search mode.** After calibration the head turns ±180° looking for the source. The OLED shows that it is searching.
+3. **Lock.** Once it finds the source it locks onto it: the head keeps pointing at the source whatever the helmet
+   does, and the OLED shows the **bearing to the source relative to the helmet** (= pan angle + residual angle from
+   dDB). If the source is lost, back to search.
+
+## How it would work
+
+One program on the Pi, `head_app.py`, owns the Pluto, the C3 UART and the OLED (the existing pieces: `df_live` capture
+and power measurement, `pi_state` frame reader, luma.oled).
+
+**Calibrate.** The user puts the HackRF on the head's 0° at a known distance and height, centres the head on it by eye,
+`z`. The app steps a grid, e.g. pan −60…+60° every 2°, tilt −10…+50° every 10° (≈ 430 points, ~0.3 s each ≈ 2–3 min),
+and saves P1, P2, dDB per (pan, tilt) to `cal/head_<time>.json`. From that: the dDB → angle curve at the source's
+elevation, its monotonic range, and the SNR threshold for "source seen".
+
+**Search.** At each of 2–3 tilt levels, pan sweeps −180…+180 at ~30°/s while measuring; keep the pan angle of
+the strongest reading; when the SNR passes the threshold, go there and switch to lock.
+
+**Lock.** Heading hold (`h 2`) keeps the platform pointing in a fixed direction between DF updates (gyro, 200 Hz). At
+each DF update (~4/s) the Pi converts dDB to an angle error and shifts the hold's heading target by it. Needs a new C3
+command (e.g. `H <deg>`: move the heading target by deg) — today the target can only be reset to the current yaw.
+Bearing on the OLED = pan angle (step count) + residual angle. Lost: SNR below threshold for ~2 s → search.
+
+## Before any of this
+
+- **Pan motor not moving on the power banks** (H2, 8 Nov): step pulses counted to +180° but yaw did not react. Check the
+  12 V from the PD trigger to the TMC2209; re-zero after.
+- `h 0` before `h 2`, so the gyro offset is measured again (drift was 0.1°/s with an old offset).
+- UART overruns: ~1 lost frame per 16 s while df_live runs. Fine for now.
+
+## Decided (user, 13:10)
+
+- **Field today, reduced:** leave ~14:30 with whatever works by then; the outdoor calibration sweep first, then search
+  and lock if ready.
+- **Source:** HackRF on one CW frequency (phone app, fixed), ~4 DF updates/s on the Pi.
+- **Calibration grid:** pan −60…+60° every 2°, tilt −10…+50° every 10°.
+- **Search covers tilt too, but coarse:** the panels have a ~40° vertical beam, so 2–3 tilt levels cover the range
+  (e.g. 0°, +25°, +50°), one ±180° pan pass at each.
+- Firmware: `H <deg>` added (shift the held heading in `h 2`), flashed by OTA.
+
+## Field procedure
+
+On the Pi (`cd ~/mavic_finder`), source = HackRF CW **5800.25 MHz**, pointed at the head.
+
+1. Power up (PD trigger into the bank first). Laptop and Pi on the hotspot; `ssh … ivan@helmet.local`.
+2. Pan zero = base forward: `python3 c3.py e0`, turn the platform to the base's front by hand, `python3 c3.py e1 z`.
+3. Source straight ahead of the base at a measured distance (10–20 m), note its height relative to the head.
+4. Calibrate (~3 min, don't touch the head):
+   `python3 head_app.py cal --src-dist <m> --src-dh <m>` → prints the curve file name, its monotonic range and peak SNR.
+5. Search + lock: `python3 head_app.py run --cal cal/head_curve_<time>.json --thr <peak SNR − 15, at least 12>`.
+   Turn the base slowly, then faster; walk the source around the head; switch the source off for > 2 s (→ search).
+6. Copy back the logs: `logs/head_*.jsonl`, `cal/head_*.json`.
+
+## Results
+
+**Indoors, 13:30, HackRF 4 m ahead (dry run before the field).** Calibration tilt 0, pan ±40° every 4°: peak SNR
+37 dB, dDB crosses 0 near pan +4°, ~1.3 dB/° in the middle; clean from source angle −16° to +32°, reflections on the
+other side. Search (`--thr 30`, indoors the reflections are above 12 dB everywhere) found it on the first pass at
+pan +43° (smeared by the 30°/s sweep); lock pulled the head onto it in 2 updates (±0.7°). Turning the base by hand
+±70°: the head stayed on the source (error mostly < 3°, 5.6° at the fastest), bearing followed the base turn, no
+loss of lock. `head_app.py` + firmware `H` command flashed by OTA.
+

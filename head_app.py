@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Helmet head on the Pi: self-calibration, search and lock on a CW source (HackRF).
+
+Owns the Pluto, the C3 UART (/dev/serial0) and the OLED. Pan + = right, as the C3 counts it.
+
+    python3 head_app.py cal --src-dist 10 --src-dh 0      pan 0 = base forward (e0, centre by hand, e1, z), source there
+    python3 head_app.py run --cal cal/head_curve_X.json   search, then lock; Ctrl-C stops (motors stay as they are)
+
+cal: steps tilt (-10..50 every 10) x pan (src_az-60..src_az+60 every 2), measures each point; writes cal/head_grid_<time>.json
+     (all points) and cal/head_curve_<time>.json (dDB vs source angle at the tilt nearest the source elevation, in the
+     df_live --cal format: angle = source angle from boresight, + = source to the right).
+run: search: at each tilt level, pan sweeps -180..+180 (alternating direction) while measuring; the source is "seen"
+     when the stronger channel's SNR passes --thr. Then go to the best pan angle, h 2, and lock: each DF update moves
+     the held heading by the measured angle (C3 command H). OLED: SEARCH / LOCK and the bearing relative to the base
+     (helmet) = pan + residual angle. No good update for --lost s -> search again.
+Logs every update to logs/head_<mode>_<time>.jsonl.
+"""
+import argparse
+import datetime
+import json
+import math
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import serial
+
+import df_live
+from pi_state import frames
+
+
+class C3:
+    """State frames read in a thread (keeps the UART drained while the Pluto captures); commands sent as text."""
+
+    def __init__(self, port='/dev/serial0', baud=460800):
+        self.s = serial.Serial(port, baud, timeout=0.1)
+        self.s.reset_input_buffer()
+        self.st = None          # (seq, t_ms, pitch, yaw, pan, tilt, flags)
+        self.t_st = 0
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for f in frames(self.s):
+            if f is not None:
+                self.st, self.t_st = f, time.time()
+
+    def cmd(self, c, wait=0.05):
+        self.s.write((c + '\n').encode())
+        time.sleep(wait)
+
+    @property
+    def pan(self):
+        return self.st[4] if self.st else float('nan')
+
+    def wait_pan(self, target, tol=0.3, timeout=15):
+        t_end = time.time() + timeout
+        while time.time() < t_end:
+            if abs(self.pan - target) <= tol:
+                return True
+            time.sleep(0.02)
+        return False
+
+
+class Oled:
+    def __init__(self):
+        try:
+            from luma.core.interface.serial import i2c
+            from luma.oled.device import ssd1306
+            from luma.core.render import canvas
+            self.dev, self.canvas = ssd1306(i2c(port=1, address=0x3C)), canvas
+            self.dev.persist = True
+        except Exception as e:      # run without a display rather than not at all
+            print('OLED off:', e)
+            self.dev = None
+
+    def show(self, *lines):
+        if not self.dev:
+            return
+        with self.canvas(self.dev) as d:
+            for i, l in enumerate(lines[:5]):
+                d.text((0, i * 13), l, fill='white')
+
+    # Two-colour SSD1306: rows 0-15 yellow (status text), 16-63 blue (bearing / big word, arrows at the bottom).
+    def big(self, text, small=''):
+        """Small status in the yellow strip, one word in a large font below (SEARCH, WEAK...)."""
+        if not self.dev:
+            return
+        from PIL import ImageFont
+        f = ImageFont.load_default(size=24)
+        with self.canvas(self.dev) as d:
+            d.text((0, 2), small, fill='white')
+            w = d.textlength(text, font=f)
+            d.text(((128 - w) / 2, 22), text, font=f, fill='white')
+
+    def lock(self, brg, small=''):
+        """Yellow strip: small status. Blue: the bearing, large; bottom row: turn arrows (one triangle 5..30 deg, two
+        beyond 30, "ON" within 5), left arrows at the left edge, right arrows at the right edge."""
+        if not self.dev:
+            return
+        from PIL import ImageFont
+        f = ImageFont.load_default(size=30)
+        n = 0 if abs(brg) < 5 else 1 if abs(brg) < 30 else 2
+        with self.canvas(self.dev) as d:
+            d.text((0, 2), small, fill='white')
+            t = f'{brg:+.0f}\u00b0'
+            w = d.textlength(t, font=f)
+            d.text(((128 - w) / 2, 8), t, font=f, fill='white')
+            for i in range(n):
+                if brg > 0:
+                    x = 127 - i * 26
+                    d.polygon([(x, 53), (x - 22, 43), (x - 22, 63)], fill='white')
+                else:
+                    x = i * 26
+                    d.polygon([(x, 53), (x + 22, 43), (x + 22, 63)], fill='white')
+            if n == 0:
+                d.text((56, 48), 'ON', fill='white')
+
+
+class DF:
+    def __init__(self, a):
+        self.a = a
+        self.fs = a.fs * 1e6
+        self.n = int(a.ms * 1e-3 * self.fs)
+        df_live.configure(a)
+
+    def measure(self):
+        """(snr1, snr2, dDB) in dB, or None if the Pluto didn't answer."""
+        try:
+            x1, x2 = df_live.capture(self.a, self.n)
+        except Exception:
+            return None
+        r = df_live.measure_tone(x1, x2, self.fs, self.a.tone * 1e6, self.a.search * 1e6)
+        db = df_live.db
+        s1 = db(r['p1']) - db(r['n1']) if r['n1'] > 0 else float('nan')
+        s2 = db(r['p2']) - db(r['n2']) if r['n2'] > 0 else float('nan')
+        return s1, s2, db(r['p1']) - db(r['p2'])
+
+
+def stamp():
+    return datetime.datetime.now().strftime('%Y%m%d_%H%M')
+
+
+def logger(name):
+    f = open(f'logs/head_{name}_{stamp()}.jsonl', 'w')
+
+    def w(**k):
+        k['t'] = round(time.time(), 3)
+        f.write(json.dumps(k) + '\n')
+        f.flush()
+    return w
+
+
+def start_head(c3, oled, msg):
+    """Driver on, gyro offset measured (keep still), tilt hold on."""
+    oled.show(msg, 'keep still...')
+    c3.cmd('e1')
+    c3.cmd('h 0')
+    c3.cmd('h 1', wait=1.0)
+
+
+def do_cal(a, c3, df, oled):
+    log = logger('cal')
+    start_head(c3, oled, 'CALIBRATE')
+    tilts = np.arange(a.tilt_lo, a.tilt_hi + 0.1, a.tilt_step)
+    pans = a.src_az + np.arange(-a.pan_span, a.pan_span + 0.1, a.pan_step)
+    pts = []
+    t0 = time.time()
+    for i, tl in enumerate(tilts):
+        c3.cmd(f'T {tl:g}', wait=0.8)
+        row = pans if i % 2 == 0 else pans[::-1]        # serpentine
+        for p in row:
+            c3.cmd(f'g {p:g}')
+            c3.wait_pan(p)
+            time.sleep(a.cal_settle)
+            ms = [m for m in (df.measure() for _ in range(a.avg)) if m]
+            if not ms:
+                continue
+            s1, s2, d = (float(np.mean([m[k] for m in ms])) for k in range(3))
+            pitch = c3.st[2] if c3.st else None
+            pts.append(dict(tilt=float(tl), pan=float(p), pitch=pitch, snr1=s1, snr2=s2, ddb=d))
+            log(**pts[-1])
+            print(f'tilt {tl:+5.0f} pan {p:+6.1f}  snr {s1:5.1f} {s2:5.1f}  dDB {d:+6.2f}', flush=True)
+            oled.show('CALIBRATE', f'tilt {tl:+.0f} pan {p:+.0f}', f'SNR {s1:.0f} {s2:.0f}', f'dDB {d:+.1f}',
+                      f'{len(pts)}/{len(tilts) * len(pans)} {time.time() - t0:.0f}s')
+    c3.cmd('g 0')
+    c3.cmd('T 0')
+    ts = stamp()
+    elev = math.degrees(math.atan2(a.src_dh, a.src_dist))
+    Path('cal').mkdir(exist_ok=True)
+    Path(f'cal/head_grid_{ts}.json').write_text(json.dumps(dict(
+        src_az=a.src_az, src_dist=a.src_dist, src_dh=a.src_dh, src_elev=elev, fc=a.fc, tone=a.tone, gain=a.gain, points=pts)))
+    # curve at the tilt nearest the source elevation; source angle from boresight = src_az - pan
+    tl = min(tilts, key=lambda x: abs(x - elev))
+    row = sorted((p for p in pts if p['tilt'] == tl), key=lambda p: a.src_az - p['pan'])
+    ang = [a.src_az - p['pan'] for p in row]
+    dd = np.array([p['ddb'] for p in row])
+    dd = np.convolve(np.pad(dd, 1, mode='edge'), np.ones(3) / 3, mode='valid')     # 3-point smoothing
+    snr = [max(p['snr1'], p['snr2']) for p in row]
+    curve = f'cal/head_curve_{ts}.json'
+    Path(curve).write_text(json.dumps(dict(angle_deg=ang, delta_db=dd.tolist(), tilt=float(tl), src_elev=elev,
+                                           peak_snr=max(snr), grid=f'cal/head_grid_{ts}.json')))
+    c = df_live.load_cal(curve)
+    print(f'\nsaved {curve}: tilt {tl:+.0f} (source elevation {elev:+.1f}), monotonic {c[0][0]:+.0f}..{c[0][-1]:+.0f} deg, '
+          f'dDB {c[1][0]:+.1f}..{c[1][-1]:+.1f}, peak SNR {max(snr):.1f} dB, {time.time() - t0:.0f} s')
+    oled.show('CAL DONE', f'{c[0][0]:+.0f}..{c[0][-1]:+.0f} deg', f'peak SNR {max(snr):.0f}')
+
+
+def search(a, c3, df, oled, log):
+    """Sweep pan at each tilt level until the SNR passes --thr. Returns (pan, tilt) of the best reading, or None."""
+    c3.cmd('h 1')
+    c3.cmd(f'v {a.search_speed:g}')
+    for i, tl in enumerate(a.search_tilts):
+        start = -180 if i % 2 == 0 else 180          # alternate, so the next pass starts where this one ended
+        c3.cmd(f'T {tl:g}')
+        c3.cmd(f'g {start:g}')
+        c3.wait_pan(start, tol=1, timeout=30)
+        c3.cmd(f'g {-start:g}')
+        best = None
+        while abs(c3.pan + start) > 1:
+            m = df.measure()
+            if not m:
+                continue
+            s = max(m[0], m[1])
+            pan = c3.pan
+            log(mode='search', tilt=tl, pan=pan, snr1=m[0], snr2=m[1], ddb=m[2])
+            oled.big('SEARCH', f'tilt {tl:+.0f} pan {pan:+.0f} snr {s:.0f}')
+            if s >= a.thr and (best is None or s > best[0]):
+                best = (s, pan)
+            elif best and s < best[0] - 6:           # walked past the peak
+                break
+        if best:
+            c3.cmd('s', wait=0.5)
+            print(f'found: SNR {best[0]:.1f} at pan {best[1]:+.1f}, tilt {tl:+.0f}', flush=True)
+            return best[1], tl
+    return None
+
+
+def lock(a, c3, df, oled, log, cal, pan, tl):
+    c3.cmd(f'v 180')
+    c3.cmd(f'g {pan:g}')
+    c3.wait_pan(pan, tol=1)
+    c3.cmd('h 2', wait=0.1)
+    last_good = time.time()
+    while time.time() - last_good < a.lost:
+        m = df.measure()
+        if not m:
+            continue
+        s1, s2, d = m
+        p = c3.pan
+        if max(s1, s2) < a.thr:
+            log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, weak=True)
+            oled.big('WEAK', f'snr {max(s1, s2):.0f}  {time.time() - last_good:.1f}s')
+            continue
+        last_good = time.time()
+        ang, side = df_live.angle_from(cal, d)
+        if ang is None:
+            step = a.side_step if side == 'R' else -a.side_step
+            c3.cmd(f'H {step:g}', wait=0)
+            log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, side=side)
+            oled.lock(p + (a.side_step if side == 'R' else -a.side_step), f'LOCK edge {side}  snr {max(s1, s2):.0f}')
+            continue
+        if abs(ang) > a.lock_db:
+            c3.cmd(f'H {a.gain_lock * ang:+.2f}', wait=0)
+        brg = p + ang
+        brg = (brg + 180) % 360 - 180
+        log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg)
+        print(f'LOCK  bearing {brg:+6.1f}  pan {p:+6.1f}  err {ang:+5.1f}  SNR {s1:4.1f} {s2:4.1f}', flush=True)
+        oled.lock(brg, f'LOCK err {ang:+.1f}  snr {max(s1, s2):.0f}')
+    print('lost', flush=True)
+
+
+def main():
+    ap = df_live.make_parser()
+    ap.description = __doc__
+    ap.add_argument('mode', choices=['cal', 'run'])
+    ap.add_argument('--src-dist', type=float, default=10, help='cal: distance to the source, m')
+    ap.add_argument('--src-az', type=float, default=0, help='cal: source direction from the base forward (pan 0), deg, + = right')
+    ap.add_argument('--src-dh', type=float, default=0, help='cal: source height above the head, m')
+    ap.add_argument('--pan-span', type=float, default=60)
+    ap.add_argument('--pan-step', type=float, default=2)
+    ap.add_argument('--tilt-lo', type=float, default=-10)
+    ap.add_argument('--tilt-hi', type=float, default=50)
+    ap.add_argument('--tilt-step', type=float, default=10)
+    ap.add_argument('--cal-settle', type=float, default=0.15, help='cal: s after each move before measuring')
+    ap.add_argument('--thr', type=float, default=12, help='run: SNR (stronger channel) for "source seen", dB')
+    ap.add_argument('--search-tilts', type=lambda s: [float(x) for x in s.split(',')], default=[0, 25, 50])
+    ap.add_argument('--search-speed', type=float, default=30, help='deg/s')
+    ap.add_argument('--lost', type=float, default=2, help='s without a good update -> search')
+    ap.add_argument('--gain-lock', type=float, default=0.7, help='fraction of the measured angle corrected per update')
+    ap.add_argument('--lock-db', type=float, default=0.5, help='deg: smaller errors are left alone')
+    ap.add_argument('--side-step', type=float, default=15, help='deg per update when beyond the calibrated range')
+    ap.set_defaults(uri='usb:1.2.5', fc=5800, tone=0.25, ms=12, gain=50, search=0.2)
+    a = df_live.parse_args(ap)
+    if a.mode == 'run' and not a.cal:
+        ap.error('run needs --cal')
+
+    oled = Oled()
+    c3 = C3()
+    time.sleep(0.3)
+    if not c3.st:
+        raise SystemExit('no state frames from the C3')
+    df = DF(a)
+    try:
+        if a.mode == 'cal':
+            do_cal(a, c3, df, oled)
+        else:
+            cal = df_live.load_cal(a.cal)
+            log = logger('run')
+            start_head(c3, oled, 'START')
+            while True:
+                f = search(a, c3, df, oled, log)
+                if f:
+                    lock(a, c3, df, oled, log, cal, *f)
+    except KeyboardInterrupt:
+        c3.cmd('s')
+        oled.show('STOPPED')
+
+
+if __name__ == '__main__':
+    main()
