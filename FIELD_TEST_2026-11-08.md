@@ -45,9 +45,36 @@ Bearing on the OLED = pan angle (step count) + residual angle. Lost: SNR below t
   (e.g. 0°, +25°, +50°), one ±180° pan pass at each.
 - Firmware: `H <deg>` added (shift the held heading in `h 2`), flashed by OTA.
 
+## To-do (from the field)
+
+- [ ] **Calibration moves are too sharp: the antennas shake while being measured** (user, field, 8 Nov). Each 2° step
+  runs at the default a 1000 °/s², v 180, then waits only 0.15 s (`--cal-settle`) before capturing. Fix: softer
+  moves during calibration (e.g. `a 200`, `v 30`, set by head_app before the grid and restored after) and a longer
+  settle (~0.4 s), or check the gyro rate in the state frame and capture only once the platform is still.
+
+- [ ] **Locked on the wrong direction (−150°) once** while walking at ~10 dB SNR with `--thr 12`: back lobe or a
+  reflection passed the threshold. Fix: in search, take the strongest direction of the whole pass (not the first one
+  over the threshold), or reject a find much weaker than the best seen.
+- [ ] **Swing past ±180° (wrap) not tested yet**, nor the arrow direction after the sign flip (both changed in the
+  field just before the IMU failed).
+- [ ] **Search takes the strongest single channel**, ~30° off the source (each panel is squinted), so lock needs 2
+  updates to centre. Use the cal curve at the moment of detection to land in one.
+- [ ] **Page and app don't start at boot.** A systemd unit for `head_web.py` (needs the user's OK: it was blocked as
+  persistence). After every Pi reboot in the field the page had to be started over ssh.
+- [ ] **Copy the rest of the field logs from the Pi** (the Pi went offline before they were all copied): `logs/head_run_*`
+  from 14:06–16:20 and `logs/head_cal_*`.
+- [ ] **IMU contact is intermittent** (field): after the antennas hit the board the BMI160 answers on 0x69 (SAO not
+  grounded) and drops to all-zero readings minutes after a reboot. Resolder VCC/GND/SAO; until then `--no-imu`.
+
 ## Field procedure
 
-On the Pi (`cd ~/mavic_finder`), source = HackRF CW **5800.25 MHz**, pointed at the head.
+**Easiest: the control page** `http://helmet.local:8080` (or the Pi's IP, port 8080) from the laptop or the phone:
+Driver off → centre by hand → Driver on + zero; Calibrate (distance, height); Search (threshold, "no IMU" box);
+STOP. `head_web.py` runs `head_app.py` / `c3.py` as children (one at a time) and shows their output. It must run **on
+the Pi**; start it after each Pi boot: `ssh … ivan@helmet.local 'cd ~/mavic_finder && nohup python3 -u head_web.py >
+logs/head_web.out 2>&1 &'`.
+
+Or by hand, on the Pi (`cd ~/mavic_finder`), source = HackRF CW **5800.25 MHz**, pointed at the head.
 
 1. Power up (PD trigger into the bank first). Laptop and Pi on the hotspot; `ssh … ivan@helmet.local`.
 2. Pan zero = base forward: `python3 c3.py e0`, turn the platform to the base's front by hand, `python3 c3.py e1 z`.
@@ -66,4 +93,37 @@ other side. Search (`--thr 30`, indoors the reflections are above 12 dB everywhe
 pan +43° (smeared by the 30°/s sweep); lock pulled the head onto it in 2 updates (±0.7°). Turning the base by hand
 ±70°: the head stayed on the source (error mostly < 3°, 5.6° at the fastest), bearing followed the base turn, no
 loss of lock. `head_app.py` + firmware `H` command flashed by OTA.
+
+**Field, 15:30–16:25, open ground, HackRF 10 m ahead, 1.5 m above the head, phone hotspot.**
+
+| What | Result |
+|---|---|
+| Start-up | Pi joined the hotspot by itself; laptop and phone reached it; control page used for everything |
+| Calibration (7 tilts × 61 pans, 291 s) | Peak SNR 22 dB (37 at 4 m indoors). At tilt +10 (nearest the 8.5° elevation): **dDB = 0.07 at pan 0**, monotonic from source angle −30° to +24°, **0.6 dB/°** near the centre (0.9 on 24 Oct). Vertical beam: within 3 dB from −10° to +20° |
+| Search | Found the source on the first ±180° pass at 30°/s, at the strongest single channel (~+30°); lock centred it in 2 updates |
+| Lock, base turned by hand (IMU heading hold + DF, 258 s) | **\|err\| median 0.3°, 90 % < 3.0°**, SNR ~20 dB; bearing followed the base over −180…+173°; at the +180° pan limit it stopped following (→ wrap added) |
+| Lock while walking, no IMU (136 s) | \|err\| median 1.3°, 90 % < 6.1°, SNR median 13 dB; source lost once when the HackRF stopped / body blocked it, found again |
+| Lock while walking + tilt scan, no IMU (81 s) | \|err\| median 0.6°, 90 % < 1.5° at only **8 dB** SNR; tilt scan 0° vs +20° within ~1 dB (source near the horizon) |
+
+What went wrong and what was changed on the spot (all in `head_app.py` / `head_web.py`):
+
+- **Threshold:** the page kept the threshold from the indoor calibration (22 dB) → every lock dropped as "weak". The
+  box now refills when a new calibration appears; lock keeps the source down to `thr − 6` dB (`--hyst`).
+- **Arrows pointed the wrong way:** + pan turns the head left seen from behind. The OLED now shows −(C3 bearing):
+  **+ and the right arrows = source to the right of the base** (`SHOW_SIGN`; logs keep the C3 sign). Not re-checked.
+- **Tilt sign:** the C3's tilt + looks **down**; the +50° search level put the antennas onto the electronics board.
+  head_app now uses + = up (`TILT_SIGN`) and never tilts more than 20° down (`TILT_DOWN`). The servo-angle command `t`
+  has the opposite sign to the hold target `T`, and the linkage turns the platform ~1.7× the servo
+  (`SERVO_PER_PLATFORM` 0.6).
+- **IMU failed after the knock** (address 0x68 → 0x69, then all-zero readings): tilt hold drove the servo to its end
+  stop and heading hold would run away. Added `--no-imu` (page checkbox): tilt by servo angle, pan corrected by the DF
+  only (`j`), no `h` commands. Walking tests above ran this way.
+- **Search tilts** reduced to 0° and +20° up (user); **tilt scan** in lock picks the stronger of the two, again when
+  the SNR drops 4 dB (at most every 10 s).
+- **Wrap past ±180°:** when the source is > 20° past the limit, swing a full turn the other way and lock again (not
+  tested).
+- **Pushing the platform by hand skipped ~9° of steps** (no encoder); re-zeroed while locked on the source.
+- **Pi reboots** (power) kill the page; restarted over ssh each time.
+
+Files: `cal/head_{grid,curve}_20261108_1541.json` (field), `_1330` (indoors); `logs/head_run_20261108_{1545,1612,1622}.jsonl`.
 

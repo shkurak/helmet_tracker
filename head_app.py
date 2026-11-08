@@ -30,6 +30,42 @@ import df_live
 from pi_state import frames
 
 
+# Field, 8 Nov 2026: with the C3's pan sign the arrows pointed the wrong way (+ pan turns the head left seen from
+# behind). The OLED shows SHOW_SIGN * bearing, so + and the right arrows = source to the right of the base.
+# The logs keep the C3's sign.
+SHOW_SIGN = -1
+# Field, 8 Nov 2026: the C3's tilt + looks DOWN on this head (search at +50 put the antennas onto the board).
+# Here tilt + = up; every tilt goes through set_tilt(), which flips the sign and never looks down more than TILT_DOWN.
+TILT_SIGN = -1
+TILT_DOWN = 20
+SERVO_PER_PLATFORM = 0.6
+
+
+NO_IMU = False   # --no-imu: tilt by servo angle (t, hold 0), pan corrected by the DF only (j), no h commands
+
+
+def set_tilt(c3, tl, wait=0.05):
+    """Platform tilt in deg, + = up; clamped to >= -TILT_DOWN. Returns the tilt actually set.
+    With the IMU: tilt hold target (T). Without: servo angle (t), 0 = level as measured on the bench."""
+    tl = max(tl, -TILT_DOWN)
+    if NO_IMU:   # servo angle: the linkage turns the platform ~1.7x the servo (8 Nov: platform +50 at servo -30)
+        # field 8 Nov: the servo command t has the opposite sign to the tilt hold T: t + = up
+        c3.cmd(f't {tl * SERVO_PER_PLATFORM:.1f}', wait=wait)
+    else:
+        c3.cmd(f'T {TILT_SIGN * tl:g}', wait=wait)
+    return tl
+
+
+def hold(c3, h, wait=0.05):
+    if not NO_IMU:
+        c3.cmd(f'h {h}', wait=wait)
+
+
+def turn(c3, deg):
+    """Lock correction: move the held heading (H) or, without the IMU, jog the pan (j)."""
+    c3.cmd(f'{"j" if NO_IMU else "H"} {deg:+.2f}', wait=0)
+
+
 class C3:
     """State frames read in a thread (keeps the UART drained while the Pluto captures); commands sent as text."""
 
@@ -100,6 +136,7 @@ class Oled:
             return
         from PIL import ImageFont
         f = ImageFont.load_default(size=30)
+        brg = SHOW_SIGN * brg
         n = 0 if abs(brg) < 5 else 1 if abs(brg) < 30 else 2
         with self.canvas(self.dev) as d:
             d.text((0, 2), small, fill='white')
@@ -155,6 +192,9 @@ def start_head(c3, oled, msg):
     """Driver on, gyro offset measured (keep still), tilt hold on."""
     oled.show(msg, 'keep still...')
     c3.cmd('e1')
+    if NO_IMU:
+        set_tilt(c3, 0, wait=0.5)
+        return
     c3.cmd('h 0')
     c3.cmd('h 1', wait=1.0)
 
@@ -162,12 +202,12 @@ def start_head(c3, oled, msg):
 def do_cal(a, c3, df, oled):
     log = logger('cal')
     start_head(c3, oled, 'CALIBRATE')
-    tilts = np.arange(a.tilt_lo, a.tilt_hi + 0.1, a.tilt_step)
+    tilts = np.arange(max(a.tilt_lo, -TILT_DOWN), a.tilt_hi + 0.1, a.tilt_step)
     pans = a.src_az + np.arange(-a.pan_span, a.pan_span + 0.1, a.pan_step)
     pts = []
     t0 = time.time()
     for i, tl in enumerate(tilts):
-        c3.cmd(f'T {tl:g}', wait=0.8)
+        set_tilt(c3, tl, wait=0.8)
         row = pans if i % 2 == 0 else pans[::-1]        # serpentine
         for p in row:
             c3.cmd(f'g {p:g}')
@@ -177,14 +217,14 @@ def do_cal(a, c3, df, oled):
             if not ms:
                 continue
             s1, s2, d = (float(np.mean([m[k] for m in ms])) for k in range(3))
-            pitch = c3.st[2] if c3.st else None
+            pitch = TILT_SIGN * c3.st[2] if c3.st else None
             pts.append(dict(tilt=float(tl), pan=float(p), pitch=pitch, snr1=s1, snr2=s2, ddb=d))
             log(**pts[-1])
             print(f'tilt {tl:+5.0f} pan {p:+6.1f}  snr {s1:5.1f} {s2:5.1f}  dDB {d:+6.2f}', flush=True)
             oled.show('CALIBRATE', f'tilt {tl:+.0f} pan {p:+.0f}', f'SNR {s1:.0f} {s2:.0f}', f'dDB {d:+.1f}',
                       f'{len(pts)}/{len(tilts) * len(pans)} {time.time() - t0:.0f}s')
     c3.cmd('g 0')
-    c3.cmd('T 0')
+    set_tilt(c3, 0)
     ts = stamp()
     elev = math.degrees(math.atan2(a.src_dh, a.src_dist))
     Path('cal').mkdir(exist_ok=True)
@@ -208,11 +248,11 @@ def do_cal(a, c3, df, oled):
 
 def search(a, c3, df, oled, log):
     """Sweep pan at each tilt level until the SNR passes --thr. Returns (pan, tilt) of the best reading, or None."""
-    c3.cmd('h 1')
+    hold(c3, 1)
     c3.cmd(f'v {a.search_speed:g}')
     for i, tl in enumerate(a.search_tilts):
         start = -180 if i % 2 == 0 else 180          # alternate, so the next pass starts where this one ended
-        c3.cmd(f'T {tl:g}')
+        set_tilt(c3, tl)
         c3.cmd(f'g {start:g}')
         c3.wait_pan(start, tol=1, timeout=30)
         c3.cmd(f'g {-start:g}')
@@ -236,11 +276,34 @@ def search(a, c3, df, oled, log):
     return None
 
 
+def tilt_scan(a, c3, df, oled, log, center):
+    """Try each of --search-tilts (user, field 8 Nov: 0 and +20 up), keep the strongest.
+    Returns (tilt, mean SNR there). Pan is not corrected during the ~2.5 s scan."""
+    best = None
+    for tl in a.search_tilts:
+        set_tilt(c3, tl, wait=0.3)
+        v = [max(m[0], m[1]) for m in (df.measure() for _ in range(2)) if m]
+        if not v:
+            continue
+        v = float(np.mean(v))
+        log(mode='tiltscan', tilt=tl, snr=v)
+        oled.big('TILT', f'tilt {tl:+.0f}  snr {v:.0f}')
+        if best is None or v > best[1]:
+            best = (tl, v)
+    if best is None:
+        best = (center, float('nan'))
+    set_tilt(c3, best[0], wait=0.3)
+    print(f'TILT  best {best[0]:+.0f} (snr {best[1]:.1f})', flush=True)
+    return best
+
+
 def lock(a, c3, df, oled, log, cal, pan, tl):
     c3.cmd(f'v 180')
     c3.cmd(f'g {pan:g}')
     c3.wait_pan(pan, tol=1)
-    c3.cmd('h 2', wait=0.1)
+    hold(c3, 2, wait=0.1)
+    tl, ref = tilt_scan(a, c3, df, oled, log, tl)
+    ema, t_scan = ref, time.time()
     last_good = time.time()
     while time.time() - last_good < a.lost:
         m = df.measure()
@@ -248,20 +311,40 @@ def lock(a, c3, df, oled, log, cal, pan, tl):
             continue
         s1, s2, d = m
         p = c3.pan
-        if max(s1, s2) < a.thr:
+        if max(s1, s2) < a.thr - a.hyst:          # lock keeps a weaker source than search needs to find it
             log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, weak=True)
             oled.big('WEAK', f'snr {max(s1, s2):.0f}  {time.time() - last_good:.1f}s')
             continue
         last_good = time.time()
+        ema += 0.2 * (max(s1, s2) - ema)
+        if ema < ref - a.rescan_db and time.time() - t_scan > 10:   # signal dropped: maybe the source moved up/down
+            tl, ref = tilt_scan(a, c3, df, oled, log, tl)
+            ema, t_scan = ref, time.time()
+            last_good = time.time()
+            continue
         ang, side = df_live.angle_from(cal, d)
+        edge = max(abs(cal[0][0]), abs(cal[0][-1])) + 5     # beyond the curve: at least this far off
+        want = p + (ang if ang is not None else (edge if side == 'R' else -edge))
+        if abs(want) > 180 + a.wrap_margin:
+            # the source is past the cable limit: swing a full turn the other way to the same direction, lock again
+            new = want - math.copysign(360, want)
+            log(mode='wrap', pan=p, want=want, to=new)
+            print(f'WRAP  pan {p:+.0f} -> {new:+.0f}', flush=True)
+            oled.big('WRAP', f'pan {p:+.0f} -> {new:+.0f}')
+            c3.cmd('v 180')
+            c3.cmd(f'g {new:.1f}')
+            c3.wait_pan(new, tol=2, timeout=8)
+            hold(c3, 2, wait=0.1)
+            last_good = time.time()
+            continue
         if ang is None:
             step = a.side_step if side == 'R' else -a.side_step
-            c3.cmd(f'H {step:g}', wait=0)
+            turn(c3, step)
             log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, side=side)
             oled.lock(p + (a.side_step if side == 'R' else -a.side_step), f'LOCK edge {side}  snr {max(s1, s2):.0f}')
             continue
         if abs(ang) > a.lock_db:
-            c3.cmd(f'H {a.gain_lock * ang:+.2f}', wait=0)
+            turn(c3, a.gain_lock * ang)
         brg = p + ang
         brg = (brg + 180) % 360 - 180
         log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg)
@@ -284,14 +367,21 @@ def main():
     ap.add_argument('--tilt-step', type=float, default=10)
     ap.add_argument('--cal-settle', type=float, default=0.15, help='cal: s after each move before measuring')
     ap.add_argument('--thr', type=float, default=12, help='run: SNR (stronger channel) for "source seen", dB')
-    ap.add_argument('--search-tilts', type=lambda s: [float(x) for x in s.split(',')], default=[0, 25, 50])
+    ap.add_argument('--search-tilts', type=lambda s: [float(x) for x in s.split(',')], default=[0, 20])
     ap.add_argument('--search-speed', type=float, default=30, help='deg/s')
+    ap.add_argument('--hyst', type=float, default=6, help='lock: weak below thr - hyst, dB')
+    ap.add_argument('--wrap-margin', type=float, default=20,
+                    help='lock: swing a full turn when the source is this far past +-180 deg')
+    ap.add_argument('--rescan-db', type=float, default=4, help='lock: scan tilt again when the SNR drops this much')
     ap.add_argument('--lost', type=float, default=2, help='s without a good update -> search')
     ap.add_argument('--gain-lock', type=float, default=0.7, help='fraction of the measured angle corrected per update')
     ap.add_argument('--lock-db', type=float, default=0.5, help='deg: smaller errors are left alone')
     ap.add_argument('--side-step', type=float, default=15, help='deg per update when beyond the calibrated range')
     ap.set_defaults(uri='usb:1.2.5', fc=5800, tone=0.25, ms=12, gain=50, search=0.2)
+    ap.add_argument('--no-imu', action='store_true', help='IMU unreliable: tilt by servo angle, pan by DF only')
     a = df_live.parse_args(ap)
+    global NO_IMU
+    NO_IMU = a.no_imu
     if a.mode == 'run' and not a.cal:
         ap.error('run needs --cal')
 
