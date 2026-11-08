@@ -69,6 +69,7 @@ Everything else stays inside its zone.
 | 10 | GPIO15 RXD | ESP32-C3 GPIO21 (TX) |
 | 2 | 5 V in | 5 V bus (buck) |
 | 9 | GND | GND bus |
+| 14 | GND | ESP32-C3 GND (bench: the only link between the two grounds) |
 | micro-USB "USB" | OTG | Pluto |
 
 **Pi setup** (`/boot/firmware/config.txt`):
@@ -293,6 +294,44 @@ To do (stabiliser):
   it each update, on `usb:` found by `iio_info -s` (the address `usb:1.2.5` changes with the port). Expected:
   `--ms 12` capture ~95–110 ms instead of 155, so ~4.5–5 updates/s instead of 3.9. Not needed for the 2–5 Hz target.
 
+## Pi ↔ C3 UART, 8 November 2026
+
+- **Wiring:** Pi pin 8 (TXD) → C3 GPIO20, Pi pin 10 (RXD) ← C3 GPIO21, Pi pin 14 (GND) → C3 GND (pin 6 is taken by
+  the OLED). 3.3 V both sides, no level shifter. Only the GND is shared: the Pi runs from its power bank, the C3 from
+  laptop USB on the bench.
+- **Echo** (firmware sent every byte back, 10 kB random in 64-byte chunks, wait for each): 0 byte errors in 4 runs,
+  44 kB/s counting both ways (link 46 kB/s at 460800). The first open after boot gave one stray `0x00` in the text
+  probe, later runs clean: the framed protocol drops such bytes.
+- **State frame**, C3 → Pi at 100 Hz on Serial1 (`sendState()` in `firmware/pan_jog/pan_jog.ino`), 27 bytes,
+  little-endian: `A5 5A | seq u16 | t_ms u32 | pitch f32 | yaw f32 | pan f32 | tiltCmd f32 | flags u8 | crc16`.
+  Flags: bits 0–1 hold, bit 2 driver on, bit 3 IMU ok. CRC-16/XMODEM over the bytes after the sync
+  (`binascii.crc_hqx(b, 0)`). 2.7 kB/s, ~6% of the link. Bytes from the Pi are read and dropped for now.
+  Reader on the Pi: `pi_state.py` (resyncs on a bad CRC, reports frames/s, CRC errors, seq gaps, C3 frame interval).
+
+  | Run | Frames/s | CRC errors | Lost | C3 interval |
+  |---|---|---|---|---|
+  | No IMU, 10 s | 100.1 | 0 | 0 | 9–11 ms |
+  | IMU on, 10 s | 100.0 | 0 | 0 | 5–15 ms (IMU reads delay the loop, mean 10.00) |
+  | + `df_live` on the Pluto at the same time, 15 s | 100.0 | 0 | 0 | 5–14 ms |
+  | + servo and stepper moving, 45 s | 100.0 | 0 | 0 | 5–15 ms |
+
+- **Pluto with antennas, on the Pi** (`usb:`, 5200 MHz = home router 5 GHz ch 40, `--ms 52`, 25 updates): both
+  channels ~39 dB over noise, coherence ~0.7. Two sources apart: the router beacons at dDB +0.4…+1.0, phase ~+18°,
+  and a short-burst source at dDB +4…+5.3, phase ~−20°. At 5819.5 MHz with nothing transmitting: no signal,
+  coherence 0.01. Pi 43 °C, no USB drops.
+- **Motion seen from the Pi** (commands from the PC over USB, head taped to the table):
+  - Tilt: `t 0` from below → pitch +0.7°, `t 10` → +12.6°, `t 0` from above → +2.6°; again `t 0` +1.6°, `t 5` +5.9°,
+    `t 0` +2.4°. ~1–2° of backlash between the two approach directions, so the gain on small moves is not repeatable
+    (0.86–1.2). The IMU loop corrects it; the servo command alone can't.
+  - Pan (`v 30`): `g 10` / `g −10` / `g 0` → yaw +10.3 / −19.6 / +10.3°, within 0.5° of the steps; + pan = + yaw.
+  - `e1` made yaw jump +3.2° (a rotor snap should be < 1°): watch it, the heading hold starts there.
+  - Yaw drifts ~0.25°/s with the gyro offset not measured (hold 0). `h 1`/`h 2` measure it.
+- **Bench limit:** the Pluto–Pi USB cable is short, so pan stays within ±20°. `l -20 20` after every C3 reboot (the
+  limits reset).
+- Fixed: `t` now sets `tiltCmd`, so the frame carries the commanded tilt (it was only set by the stabiliser). `p` still
+  doesn't (only `servo_jog.py` uses it).
+- [ ] Commands Pi → C3 over the same UART (hold mode, targets), framed the same way.
+
 ## Bring-up order (one step at a time)
 
 1. Pi alone: boot, SSH over Wi-Fi, I2C and UART set up. **Done 7 Nov.**
@@ -303,7 +342,7 @@ To do (stabiliser):
    accelerations that the stepper and servo must follow.
 6. Servo on the C3, unmounted: 3.3 V signal, range sweep, PWM frame rate.
 7. MT6701 on the C3: angle read-out with the magnet held by hand, then on the motor.
-8. Pi ↔ C3 UART: echo, then the state stream at 100 Hz.
+8. Pi ↔ C3 UART: echo, then the state stream at 100 Hz. **Done 8 Nov: 0 errors, 100.0 frames/s.**
 9. On the printed head: commanded tilt vs IMU tilt; pan steps vs MT6701.
 10. Stabiliser on: turn the head by hand, and check the platform holds its direction.
 11. DF in the loop: tracking on the table, then on the helmet.

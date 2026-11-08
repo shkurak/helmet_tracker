@@ -40,6 +40,7 @@ const int SERVO_MIN_US = 1500 - 35 * 2000 / 180;                // 1111
 const int SERVO_MAX_US = 1500 + 45 * 2000 / 180;                // 2000
 const int SERVO_BITS = 14;
 const int PIN_SDA = 8, PIN_SCL = 9, ENC_ADDR = 0x06;
+const int PIN_PI_RX = 20, PIN_PI_TX = 21;   // UART to the Pi (Pi pin 8 TXD -> 20, Pi pin 10 RXD <- 21), 460800
 const float STEPS_PER_DEG = 200.0 * 32 / 360.0;  // 17.78
 
 long pos = 0, target = 0;        // steps
@@ -269,7 +270,7 @@ void handle(String c) {
     case 't': { hold = 0;
                 int us = lroundf(TILT_ZERO_US + x * SERVO_US_PER_DEG);
                 if (us < SERVO_MIN_US || us > SERVO_MAX_US) { Serial.printf("t: %.1f outside the tilt range\n", x); break; }
-                servoWrite(us); Serial.printf("tilt %.1f deg = %d us\n", x, us); break; }
+                servoWrite(us); tiltCmd = x; Serial.printf("tilt %.1f deg = %d us\n", x, us); break; }
     case 'p': { hold = 0; int us = (int)x;
                 if (us != 0 && (us < SERVO_MIN_US || us > SERVO_MAX_US)) {
                   Serial.printf("p: %d..%d us, or 0\n", SERVO_MIN_US, SERVO_MAX_US); break; }
@@ -292,8 +293,31 @@ void handle(String c) {
   }
 }
 
+// State frame to the Pi, 100 Hz on Serial1, little-endian, 27 bytes:
+//   A5 5A | seq u16 | t_ms u32 | pitch f32 | yaw f32 | pan f32 | tiltCmd f32 | flags u8 | crc u16
+// pitch/yaw/pan/tiltCmd in deg; flags: bits 0-1 hold, bit 2 driver enabled, bit 3 IMU ok.
+// crc: CRC-16/XMODEM (poly 0x1021, init 0) over everything after the sync bytes (Python: binascii.crc_hqx(b, 0)).
+uint16_t crc16(const uint8_t *b, int n) {
+  uint16_t c = 0;
+  while (n--) { c ^= *b++ << 8; for (int i = 0; i < 8; i++) c = c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1; }
+  return c;
+}
+
+void sendState() {
+  static uint16_t seq = 0;
+  uint8_t f[27]; int i = 0;
+  auto put = [&](const void *p, int n) { memcpy(f + i, p, n); i += n; };
+  f[i++] = 0xA5; f[i++] = 0x5A;
+  uint32_t t = millis(); float pan = deg(pos);
+  uint8_t flags = (hold & 3) | (enabled ? 4 : 0) | (imuOk ? 8 : 0);
+  put(&seq, 2); put(&t, 4); put(&pitch, 4); put(&yaw, 4); put(&pan, 4); put(&tiltCmd, 4); put(&flags, 1);
+  uint16_t c = crc16(f + 2, i - 2); put(&c, 2);
+  Serial1.write(f, i); seq++;
+}
+
 void setup() {
   Serial.begin(115200);
+  Serial1.begin(460800, SERIAL_8N1, PIN_PI_RX, PIN_PI_TX);
   pinMode(PIN_EN, OUTPUT); pinMode(PIN_STEP, OUTPUT); pinMode(PIN_DIR, OUTPUT);
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   imuOk = imuInit();
@@ -306,6 +330,13 @@ void setup() {
 }
 
 void loop() {
+  while (Serial1.available()) Serial1.read();   // nothing from the Pi yet
+  static unsigned long lastTx = 0;
+  unsigned long tx = micros();
+  if (tx - lastTx >= 10000) {   // 100 Hz without drift; after a long stall (setup) restart instead of bursting
+    lastTx = tx - lastTx > 20000 ? tx : lastTx + 10000;
+    sendState();
+  }
   while (Serial.available()) {
     char ch = Serial.read();
     if (ch == '\n' || ch == '\r') { handle(line); line = ""; }
