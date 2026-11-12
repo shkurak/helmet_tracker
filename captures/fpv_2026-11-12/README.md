@@ -49,8 +49,11 @@ Replay file `E3_500mW_2m_clean17s_x3.cs8` (the clean 17 s ×3, peak 120/127, +9.
 - VTX 25→500 mW: +14.7 dB measured (nominal 13.0).
 - HackRF repeat within 0.6 dB on RX1 (RX2 moved ~5 dB: not aimed, multipath; use RX1 only).
 - Free-space equivalent: replay at 2 m ≈ drone 25 mW at ~70 m ≈ drone 500 mW at ~370 m.
-- HackRF ~15 dB weaker than the paper estimate; its antenna (possibly the trimmed strip, poor at 5.8 GHz) and
-  CP-vs-linear polarisation are the likely causes. The offset is valid for this antenna pairing only.
+- HackRF antenna: a dual-band (2.4/5 GHz) Wi-Fi antenna with a red mark, gain unknown (not the trimmed strip).
+  Keep exactly this antenna on the HackRF for replay, or the levels below shift by the gain difference.
+- HackRF ~15 dB weaker than the paper estimate. With a proper 5 GHz antenna the likely causes are the HackRF's low
+  output at 5.7 GHz, CP (drone) vs linear (HackRF) polarisation (~3 dB) and the unknown antenna gains.
+  The offset is valid for this antenna pairing only.
 
 ## Simulated distance levels (500 mW drone, free space, Pluto RX1 gain 50, HackRF at the marked 2 m spot)
 
