@@ -2,7 +2,7 @@
 """Control page for the helmet head: http://helmet.local:8080 (laptop or phone on the same Wi-Fi / hotspot).
 
 Buttons run head_app.py (cal / run) or c3.py (driver off, set zero) as child processes; only one at a time, since
-each owns /dev/serial0. The page shows the child's output live. Stop = Ctrl-C to the child (head_app stops the pan).
+each drives the C3 SPI link. The page shows the child's output live. Stop = Ctrl-C to the child (head_app stops the pan).
 Standard library only.
 
     python3 head_web.py [--port 8080]

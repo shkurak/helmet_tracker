@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Helmet head on the Pi: self-calibration, search and lock on a CW source (HackRF).
 
-Owns the Pluto, the C3 UART (/dev/serial0) and the OLED. Pan + = right, as the C3 counts it.
+Owns the Pluto, the C3 SPI link (c3.py) and the OLED. Pan + = right, as the C3 counts it.
 
     python3 head_app.py cal --src-dist 10 --src-dh 0      pan 0 = base forward (e0, centre by hand, e1, z), source there
     python3 head_app.py run --cal cal/head_curve_X.json   search, then lock; Ctrl-C stops (motors stay as they are)
@@ -24,10 +24,9 @@ import time
 from pathlib import Path
 
 import numpy as np
-import serial
 
 import df_live
-from pi_state import frames
+from c3 import C3Spi
 
 
 # Field, 8 Nov 2026: with the C3's pan sign the arrows pointed the wrong way (+ pan turns the head left seen from
@@ -62,27 +61,47 @@ def hold(c3, h, wait=0.05):
 
 
 def turn(c3, deg):
-    """Lock correction: move the held heading (H) or, without the IMU, jog the pan (j)."""
-    c3.cmd(f'{"j" if NO_IMU else "H"} {deg:+.2f}', wait=0)
+    """Lock correction: move the held heading (H) in hold 2; otherwise (--no-imu, or the C3 dropped the hold because the
+    IMU was lost) jog the pan (j), which works in any hold mode."""
+    use_h = not NO_IMU and c3.state()['hold'] == 2
+    c3.cmd(f'{"H" if use_h else "j"} {deg:+.2f}', wait=0)
 
 
 class C3:
-    """State frames read in a thread (keeps the UART drained while the Pluto captures); commands sent as text."""
+    """SPI transfers in a thread (one per C3 state frame, 100 Hz, also while the Pluto captures); commands as text."""
 
-    def __init__(self, port='/dev/serial0', baud=460800):
-        self.s = serial.Serial(port, baud, timeout=0.1)
-        self.s.reset_input_buffer()
+    def __init__(self):
+        self.link = C3Spi()
+        self.link.sync()
         self.st = None          # (seq, t_ms, pitch, yaw, pan, tilt, flags)
         self.t_st = 0
+        self.on_text = None     # called with each text line the C3 sends (replies, "IMU lost", "H: h 2 first"...)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
-        for f in frames(self.s):
+        """State frames update self.st; the reply text is passed on line by line."""
+        txt = ''
+        for f, text in self.link.stream():
             if f is not None:
-                self.st, self.t_st = f, time.time()
+                self.st, self.t_st = f, self.link.t_st
+            txt += text
+            while '\n' in txt:
+                line, _, txt = txt.partition('\n')
+                line = line.strip()
+                if line:
+                    print(f'C3: {line}', flush=True)
+                    if self.on_text:
+                        self.on_text(line)
+
+    def state(self):
+        """Hold mode, IMU flag and age of the last state frame (s), for the logs."""
+        if not self.st:
+            return dict(hold=None, imu=None, age=None)
+        fl = self.st[6]
+        return dict(hold=fl & 3, imu=fl >> 3 & 1, age=round(time.time() - self.t_st, 2))
 
     def cmd(self, c, wait=0.05):
-        self.s.write((c + '\n').encode())
+        self.link.send(c)
         time.sleep(wait)
 
     @property
@@ -215,13 +234,21 @@ def stamp():
     return datetime.datetime.now().strftime('%Y%m%d_%H%M')
 
 
-def logger(name):
+def logger(name, c3=None):
+    """JSONL log; with c3, every record also carries the C3's hold mode, IMU flag and state-frame age, and each C3
+    text line is logged as {"mode": "c3", "text": ...}."""
     f = open(f'logs/head_{name}_{stamp()}.jsonl', 'w')
+    lk = threading.Lock()
 
     def w(**k):
         k['t'] = round(time.time(), 3)
-        f.write(json.dumps(k) + '\n')
-        f.flush()
+        if c3 is not None and k.get('mode') != 'c3':
+            k.update(c3.state())
+        with lk:
+            f.write(json.dumps(k) + '\n')
+            f.flush()
+    if c3 is not None:
+        c3.on_text = lambda line: w(mode='c3', text=line)
     return w
 
 
@@ -237,7 +264,7 @@ def start_head(c3, oled, msg):
 
 
 def do_cal(a, c3, df, oled):
-    log = logger('cal')
+    log = logger('cal', c3)
     start_head(c3, oled, 'CALIBRATE')
     tilts = np.arange(max(a.tilt_lo, -TILT_DOWN), a.tilt_hi + 0.1, a.tilt_step)
     pans = a.src_az + np.arange(-a.pan_span, a.pan_span + 0.1, a.pan_step)
@@ -342,15 +369,29 @@ def lock(a, c3, df, oled, log, cal, pan, tl):
     tl, ref = tilt_scan(a, c3, df, oled, log, tl)
     ema, t_scan = ref, time.time()
     last_good = time.time()
+    t_rehold = 0
     while time.time() - last_good < a.lost:
         m = df.measure()
         if not m:
             continue
         s1, s2, d = m
         p = c3.pan
+        imu_note = ''
+        if not NO_IMU:
+            # The C3 drops the hold when the IMU is lost and finds the IMU again by itself, but leaves the hold off:
+            # put heading hold back once the IMU flag returns (h 2 from hold 0 re-measures the gyro offset, ~0.5 s).
+            st = c3.state()
+            if st['imu'] == 0:
+                imu_note = 'NO IMU '
+            elif st['hold'] != 2 and time.time() - t_rehold > 2:
+                t_rehold = time.time()
+                log(mode='rehold', pan=p, was=st['hold'])
+                print(f'REHOLD  hold {st["hold"]} -> 2 (IMU back)', flush=True)
+                hold(c3, 2, wait=0.1)
+                continue
         if max(s1, s2) < a.thr - a.hyst:          # lock keeps a weaker source than search needs to find it
             log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, weak=True)
-            oled.big('WEAK', f'snr {max(s1, s2):.0f}  {time.time() - last_good:.1f}s')
+            oled.big('WEAK', f'{imu_note}snr {max(s1, s2):.0f}  {time.time() - last_good:.1f}s')
             continue
         last_good = time.time()
         ema += 0.2 * (max(s1, s2) - ema)
@@ -378,7 +419,7 @@ def lock(a, c3, df, oled, log, cal, pan, tl):
             step = a.side_step if side == 'R' else -a.side_step
             turn(c3, step)
             log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, side=side)
-            oled.lock(p + (a.side_step if side == 'R' else -a.side_step), f'LOCK edge {side}  snr {max(s1, s2):.0f}')
+            oled.lock(p + (a.side_step if side == 'R' else -a.side_step), f'{imu_note or "LOCK "}edge {side}  snr {max(s1, s2):.0f}')
             continue
         if abs(ang) > a.lock_db:
             turn(c3, a.gain_lock * ang)
@@ -386,7 +427,7 @@ def lock(a, c3, df, oled, log, cal, pan, tl):
         brg = (brg + 180) % 360 - 180
         log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg)
         print(f'LOCK  bearing {brg:+6.1f}  pan {p:+6.1f}  err {ang:+5.1f}  SNR {s1:4.1f} {s2:4.1f}', flush=True)
-        oled.lock(brg, f'LOCK err {ang:+.1f}  snr {max(s1, s2):.0f}')
+        oled.lock(brg, f'{imu_note or "LOCK "}err {ang:+.1f}  snr {max(s1, s2):.0f}')
     print('lost', flush=True)
 
 
@@ -433,7 +474,7 @@ def main():
             do_cal(a, c3, df, oled)
         else:
             cal = df_live.load_cal(a.cal)
-            log = logger('run')
+            log = logger('run', c3)
             start_head(c3, oled, 'START')
             while True:
                 f = search(a, c3, df, oled, log)

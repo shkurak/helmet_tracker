@@ -1,7 +1,9 @@
-// Pan axis bench test: ESP32-C3 + TMC2209 (standalone, 1/32) + 17HS4401 under the helmet head.
+// Helmet head: ESP32-C3, pan servo FT6335M (GPIO1) + tilt servo DS3218MG (GPIO0), BMI160 on the platform.
+// Pan (14 Nov 2026): the FT6335M replaced the TMC2209 + 17HS4401. The motion code still counts virtual "steps"
+// (17.78/deg) with the same ramps; each step now rewrites the pan pulse: 1500 us = pan 0, 2000/360 us per deg.
 // Serial commands (115200, newline-terminated), used to find the safe pan range:
-//   e0 / e1      driver off (turn the head by hand) / on
-//   z            the current position becomes 0 deg (centre the head by hand with e0, then e1, z)
+//   e0 / e1      pan servo pulses off (limp) / on: on goes straight to the current pan angle (0 after boot) at full speed
+//   z            not used with the servo: pan 0 is always the servo centre (1500 us)
 //   j <deg>      jog relative, e.g. j 10, j -5
 //   g <deg>      go to an absolute angle
 //   l <lo> <hi>  soft limits in deg (default -180 180); moves outside them are refused
@@ -10,49 +12,76 @@
 //   ?            status
 //   t <deg>      tilt, 0 = platform horizontal; limited to the measured range (-30..+50)
 //   p <us>       raw servo pulse, only inside the limits below; p 0 = no pulses (servo limp)
-//   f <Hz>       servo frame rate, 50..333 (default 200)
+//   f <Hz>       tilt servo frame rate, 50..333 (default 200)
+//   q <Hz>       pan servo frame rate, 50..333 (default 50: the FT6335M was bench-tested at 50 only)
 //   i            BMI160 once: chip id, accel (g), gyro (deg/s), tilt angles; I toggles a 5 Hz stream
 //   h 0/1/2      stabiliser: 0 off, 1 hold tilt, 2 hold tilt + pan heading. Keep the head still for 0.5 s
 //                when switching on: it measures the gyro offset. Needs the driver on (e1) for pan.
 //   H <deg>      in h 2: move the held heading by deg (+ = same way as + pan); the Pi's lock loop uses it
 //   T <deg>      platform tilt to hold, from horizontal (default 0)
 //   k <1/s>      tilt loop gain (default 4)
-//   P <0..1>     pan gain in position mode (F 0): fraction of the heading error corrected per 5 ms cycle (default 0.3)
+//   P <0..1>     pan gain in position mode (F 0): fraction of the heading error corrected per 5 ms cycle (default 0.15)
 //   F <1/s>      pan speed mode: motor speed = -(measured base turn rate) - F * heading error; F 0 = old position mode
 //                (default 0 = position mode; 5 was used in the first tests)
 //   W <ms>       pan speed mode: low-pass time constant on the measured base rate (default 50)
 //   D            20 Hz debug stream: platform pitch, servo tilt command, heading, pan steps
 //   m            MT6701 angle once; M toggles a 5 Hz stream of step angle vs encoder angle
 //   U            Wi-Fi update mode: motors off, join the hotspot (wifi_secrets.h), wait for OTA. Reboot to leave.
-//   B            reboot into the ROM bootloader (flash from the Pi over GPIO20/21)
-// The same commands work from the Pi UART (GPIO20/21, 460800); replies go to the port the command came from.
+//   B            reboot into the ROM bootloader on UART0 (GPIO20/21; not wired to the Pi since the SPI link)
+// The same commands work from the Pi over SPI (see "SPI link" below); replies go to the port the command came from.
 // MT6701 HW-994 board (I2C only, 2.2k pull-ups on board, M pad open): SDA GPIO8, SCL GPIO9, VDD 3V3, addr 0x06.
 // Angle: reg 0x03 = bits 13..6, reg 0x04 bits 7..2 = bits 5..0.
 // BMI160 (I2C, same bus as the MT6701): addr 0x68 (SAO to GND), CS to 3V3. Accel +-2 g, gyro +-2000 deg/s.
 // Servo DS3218MG: signal GPIO0, power from a separate 5 V source, common GND.
-// Wiring: EN GPIO4 (LOW = on), STEP GPIO5, DIR GPIO6, VDD 3V3, common GND, MS1/MS2 GND.
-// Angle is counted from steps since the last z: no encoder, missed steps go unnoticed.
+// Servo FT6335M (pan): signal GPIO1, power from the servo buck, common GND. 500..2500 us = 0..360 deg, positional.
 #include <Wire.h>
 #include "soc/rtc_cntl_reg.h"
 #include <WiFi.h>
 #include <ArduinoOTA.h>
 #include "esp_ota_ops.h"
+#include "driver/spi_slave.h"
+#include "soc/gpio_reg.h"
 #include "wifi_secrets.h"   // WIFI_SSID, WIFI_PASS, OTA_PASS; not in git, see wifi_secrets.example.h
-// Replies and text streams go to the port the last command came from: USB (Serial) or the Pi UART (Serial1).
-// On Serial1 the text is mixed with the binary state frames; readers skip anything that isn't a valid frame.
+// Replies and text streams go to the port the last command came from: USB (Serial) or the Pi SPI link (spiOut).
+// SPI link (14 Nov 2026), C3 = SPI2 slave, mode 0: MOSI GPIO7, MISO GPIO5, SCLK GPIO6, CS GPIO10, RDY GPIO20 (out).
+// Every 10 ms the C3 queues one 64-byte transfer and raises RDY; the Pi clocks it out and RDY drops.
+//   C3 -> Pi: [0..27) state frame (below) | [27] n text bytes (0..36) | [28..28+n) reply text
+//   Pi -> C3: [0] 0xC3 | [1] n (0..62) | [2..2+n) command text, lines end with a newline
+// Text the Pi hasn't fetched yet waits in a 2 kB ring; more is dropped.
+class SpiOut : public Print {
+ public:
+  static const int N = 2048;
+  uint8_t buf[N]; volatile int head = 0, tail = 0;
+  size_t write(uint8_t c) override {
+    int h = (head + 1) % N;
+    if (h == tail) return 0;   // full: drop
+    buf[head] = c; head = h; return 1;
+  }
+  size_t write(const uint8_t *b, size_t n) override { size_t k = 0; while (k < n && write(b[k])) k++; return k; }
+  int peek(uint8_t *dst, int max) {   // copy up to max bytes without removing them
+    int n = 0, t = tail;
+    while (n < max && t != head) { dst[n++] = buf[t]; t = (t + 1) % N; }
+    return n;
+  }
+  void drop(int n) { tail = (tail + n) % N; }
+} spiOut;
 Print *con = &Serial;
-const int PIN_EN = 4, PIN_STEP = 5, PIN_DIR = 6;
-const int PIN_SERVO = 0;
+const int PIN_SERVO = 0;   // tilt
+const int PIN_PAN = 1;     // pan FT6335M
+int panHz = 50, panUs = 0;
+const float PAN_US_PER_DEG = 2000.0 / 360.0;   // 5.56
+const int PAN_SIGN = -1;   // 14 Nov 2026: with +1 the FT6335M turned the head the opposite way to the stepper (yaw = -pan), and h 2 ran away
 int servoUs = 0, servoHz = 200;
 // Measured on the assembled head, 7 Nov 2026: 180 deg over 500..2500 us (11.1 us/deg).
 // Servo -5 deg (1444 us) = platform horizontal; end stops at servo -35 deg and +45 deg.
 const float SERVO_US_PER_DEG = 2000.0 / 180.0;
-const float TILT_ZERO_US = 1500 - 5 * SERVO_US_PER_DEG;        // 1444
-const int SERVO_MIN_US = 1500 - 35 * 2000 / 180;                // 1111
-const int SERVO_MAX_US = 1500 + 45 * 2000 / 180;                // 2000
+const float TILT_ZERO_US = 1693;   // 14 Nov 2026, stand reassembled: platform level (1690 us = -0.3 deg mean, +-0.4 backlash)
+const int SERVO_MIN_US = 1383;     // 14 Nov 2026: platform -30.5 deg, user-set lower limit
+const int SERVO_MAX_US = 2275;   // 14 Nov 2026, stand reassembled: platform +55 deg (2263 us = +53.9 deg measured)
 const int SERVO_BITS = 14;
 const int PIN_SDA = 8, PIN_SCL = 9, ENC_ADDR = 0x06;
-const int PIN_PI_RX = 20, PIN_PI_TX = 21;   // UART to the Pi (Pi pin 8 TXD -> 20, Pi pin 10 RXD <- 21), 460800
+const int PIN_MOSI = 7, PIN_MISO = 5, PIN_SCLK = 6, PIN_CS = 10, PIN_RDY = 20;   // SPI to the Pi (pins 19/21/23/24, RDY -> 22)
+const int SPI_LEN = 64, FRAME_LEN = 27, TEXT_MAX = SPI_LEN - FRAME_LEN - 1;
 const float STEPS_PER_DEG = 200.0 * 32 / 360.0;  // 17.78
 
 long pos = 0, target = 0;        // steps
@@ -61,7 +90,7 @@ float lo = -180, hi = 180;       // deg
 float v = 0;                     // current speed, deg/s, always >= 0
 bool enabled = false;
 unsigned long lastStep = 0, lastUpd = 0;
-String line, line1;   // command lines from USB and from the Pi
+String line;   // command line from USB
 bool stream = false, imuStream = false;
 bool imuOk = false;
 // Wi-Fi update mode (U): motors off, joins WIFI_SSID, waits for an OTA upload. Normal running has Wi-Fi off, because
@@ -77,7 +106,7 @@ float gbias[3] = {0, 0, 0};
 float tiltTarget = 0, tiltCmd = 0;   // deg, same units as 't'
 float headTarget = 0;
 float ki = 4;
-float kp = 0.3f;                     // pan: 1.0 (whole error each cycle) shook at rest; 0.1 quiet but lagged 13° turning; bench 7 Nov 2026
+float kp = 0.15f;                    // pan: 0.3 suited the stepper (7 Nov) but made the FT6335M hunt +-3-5 deg; 0.15 quiet (14 Nov 2026), lags more on fast turns
 float kf = 0;                        // pan speed mode heading gain, 1/s; 0 = position mode (default: speed mode is not
                                      // tuned yet, rang 1.5-2 s after flicks with W 50; F 5 to try it)
 float ffTau = 0.05f;                 // s: low-pass on the base-rate estimate; unfiltered, the platform wobble on the motor
@@ -132,9 +161,11 @@ void imuPrint() {
                 a[0], a[1], a[2], sqrtf(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]), g[0], g[1], g[2], aboutY, aboutX, servoUs);
 }
 
-// The module is mounted with X pointing down when the platform is level, and the tilt axis along Z
-// (gyro Z is + when the platform tilts up). Measured 7 Nov 2026.
-float accPitch(const float a[3]) { return atan2f(a[1], -a[0]) * 57.2958f; }
+// Mounting since the stand was reassembled (14 Nov 2026): the module lies flat, Z up when the platform is level, tilt
+// axis along Y; tilting up turns gravity towards +X, so pitch = atan2(ax, az), and the pitch rate is -gyro Y.
+// (7 Nov 2026 it stood on its edge: X down, tilt axis Z, pitch = atan2(ay, -ax), rate +gyro Z.)
+float accPitch(const float a[3]) { return atan2f(a[0], a[2]) * 57.2958f; }
+float pitchRate(const float g[3]) { return -g[1]; }
 
 void gyroCal() {
   float sum[3] = {0, 0, 0}, g[3], a[3]; int n = 0;
@@ -169,9 +200,8 @@ void velStep(unsigned long now) {
   long dir = vel > 0 ? 1 : -1;
   if (deg(pos + dir) > hi || deg(pos + dir) < lo) { vel = 0; return; }
   lastStep = now;
-  digitalWrite(PIN_DIR, dir > 0 ? HIGH : LOW); delayMicroseconds(2);
-  digitalWrite(PIN_STEP, HIGH); delayMicroseconds(5); digitalWrite(PIN_STEP, LOW);
   pos += dir;
+  panWrite();
 }
 
 // IMU safety (field 8 Nov 2026: a floating SAO pin made the BMI160 drop off the bus or read all zeros; zero gravity
@@ -216,7 +246,7 @@ void control(unsigned long now) {
   if (dt > 0.05f) dt = 0.05f;
   for (int k = 0; k < 3; k++) g[k] -= gbias[k];
   // complementary filter: gyro for fast changes, gravity to stop the drift (time constant ~0.5 s)
-  pitch = 0.99f * (pitch + g[2] * dt) + 0.01f * accPitch(a);
+  pitch = 0.99f * (pitch + pitchRate(g) * dt) + 0.01f * accPitch(a);
   // heading: rotation rate about the measured vertical (the accelerometer vector points up)
   float rate = (g[0]*a[0] + g[1]*a[1] + g[2]*a[2]) / an;   // platform turn rate, deg/s
   yaw += rate * dt;
@@ -262,19 +292,26 @@ void servoWrite(int us) {
   ledcWrite(PIN_SERVO, duty);
 }
 
+void panWrite() {
+  if (!enabled) { panUs = 0; ledcWrite(PIN_PAN, 0); return; }
+  panUs = lroundf(1500 + PAN_SIGN * deg(pos) * PAN_US_PER_DEG);
+  panUs = constrain(panUs, 500, 2500);
+  ledcWrite(PIN_PAN, (uint32_t)((uint64_t)panUs * panHz * (1 << SERVO_BITS) / 1000000));
+}
+
 void setEnable(bool on) {
   enabled = on;
-  digitalWrite(PIN_EN, on ? LOW : HIGH);
   if (!on) { target = pos; v = 0; }
+  panWrite();
 }
 
 void status() {
-  con->printf("pos %.2f deg  target %.2f  limits [%.0f, %.0f]  v %.0f a %.0f  driver %s  servo %d us @ %d Hz\n",
-                deg(pos), deg(target), lo, hi, vmax, acc, enabled ? "ON" : "off", servoUs, servoHz);
+  con->printf("pan %.2f deg  target %.2f  limits [%.0f, %.0f]  v %.0f a %.0f  pan %s %d us @ %d Hz  tilt %d us @ %d Hz\n",
+                deg(pos), deg(target), lo, hi, vmax, acc, enabled ? "ON" : "off", panUs, panHz, servoUs, servoHz);
 }
 
 void moveTo(float d) {
-  if (!enabled) { con->println("driver off: e1 first"); return; }
+  if (!enabled) { con->println("pan off: e1 first"); return; }
   if (d < lo || d > hi) { con->printf("refused: %.1f outside [%.0f, %.0f]\n", d, lo, hi); return; }
   target = lround(d * STEPS_PER_DEG);
   con->printf("go %.2f\n", d);
@@ -289,8 +326,7 @@ void handle(String c) {
   if (maint && strchr("ejgtphzH", k)) { con->println("update mode: motion off, reboot to leave"); return; }
   switch (k) {
     case 'e': setEnable(x != 0); status(); break;
-    case 'z': if (pos != target) { con->println("moving: s first"); break; }
-              pos = target = 0; con->println("zero set"); break;
+    case 'z': con->println("z: pan servo is absolute, 0 = 1500 us"); break;
     case 'j': if (hold > 1) hold = 1; moveTo(deg(target) + x); break;
     case 'g': if (hold > 1) hold = 1; moveTo(x); break;
     case 'l': { int sp = rest.indexOf(' ');
@@ -333,6 +369,10 @@ void handle(String c) {
                 if (hz < 50 || hz > 333) { con->println("f: 50..333 Hz"); break; }
                 servoHz = hz; ledcChangeFrequency(PIN_SERVO, servoHz, SERVO_BITS); servoWrite(servoUs);
                 con->printf("servo frame %d Hz\n", servoHz); break; }
+    case 'q': { int hz = (int)x;
+                if (hz < 50 || hz > 333) { con->println("q: 50..333 Hz"); break; }
+                panHz = hz; ledcChangeFrequency(PIN_PAN, panHz, SERVO_BITS); panWrite();
+                con->printf("pan frame %d Hz\n", panHz); break; }
     case 'i': if (!imuOk) imuOk = imuInit();
               con->printf("imu at 0x%02X, chip id 0x%02X (expect 0xD1), %s\n", IMU_ADDR, imuRead8(0x00), imuOk ? "running" : "NOT running");
               if (imuOk) imuPrint(); break;
@@ -353,11 +393,11 @@ void handle(String c) {
               REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
               esp_restart(); break;
     case 'M': stream = !stream; con->printf("stream %s\n", stream ? "on" : "off"); break;
-    default: con->println("? e0 e1 z j g l v a s t p f h T k D i I m M U B");
+    default: con->println("? e0 e1 j g l v a s t p f q h T k D i I m M U B");
   }
 }
 
-// State frame to the Pi, 100 Hz on Serial1, little-endian, 27 bytes:
+// State frame to the Pi, 100 Hz over SPI, little-endian, 27 bytes:
 //   A5 5A | seq u16 | t_ms u32 | pitch f32 | yaw f32 | pan f32 | tiltCmd f32 | flags u8 | crc u16
 // pitch/yaw/pan/tiltCmd in deg; flags: bits 0-1 hold, bit 2 driver enabled, bit 3 IMU ok.
 // crc: CRC-16/XMODEM (poly 0x1021, init 0) over everything after the sync bytes (Python: binascii.crc_hqx(b, 0)).
@@ -367,30 +407,74 @@ uint16_t crc16(const uint8_t *b, int n) {
   return c;
 }
 
+// SPI slave: one transfer in flight at a time. RDY is set by the driver callbacks (ISR context: plain register writes).
+WORD_ALIGNED_ATTR uint8_t spiTx[SPI_LEN], spiRx[SPI_LEN];
+spi_slave_transaction_t spiT;
+bool spiBusy = false;
+int spiTextN = 0;   // text bytes in the transfer in flight, dropped from the ring when it completes
+String lineSpi;
+void IRAM_ATTR rdyHigh(spi_slave_transaction_t *) { REG_WRITE(GPIO_OUT_W1TS_REG, 1 << PIN_RDY); }
+void IRAM_ATTR rdyLow(spi_slave_transaction_t *) { REG_WRITE(GPIO_OUT_W1TC_REG, 1 << PIN_RDY); }
+
+void spiBegin() {
+  pinMode(PIN_RDY, OUTPUT); digitalWrite(PIN_RDY, LOW);
+  spi_bus_config_t bus = {};
+  bus.mosi_io_num = PIN_MOSI; bus.miso_io_num = PIN_MISO; bus.sclk_io_num = PIN_SCLK;
+  bus.quadwp_io_num = -1; bus.quadhd_io_num = -1;
+  spi_slave_interface_config_t slv = {};
+  slv.spics_io_num = PIN_CS; slv.queue_size = 1; slv.mode = 0;
+  slv.post_setup_cb = rdyHigh; slv.post_trans_cb = rdyLow;
+  gpio_set_pull_mode((gpio_num_t)PIN_CS, GPIO_PULLUP_ONLY);     // idle high while the Pi isn't driving CE0
+  gpio_set_pull_mode((gpio_num_t)PIN_SCLK, GPIO_PULLDOWN_ONLY);
+  esp_err_t e = spi_slave_initialize(SPI2_HOST, &bus, &slv, SPI_DMA_CH_AUTO);
+  if (e != ESP_OK) Serial.printf("spi: init failed %d\n", e);
+}
+
+void spiPoll() {   // collect a finished transfer: run the Pi's command text
+  if (!spiBusy) return;
+  spi_slave_transaction_t *r;
+  if (spi_slave_get_trans_result(SPI2_HOST, &r, 0) != ESP_OK) return;
+  spiBusy = false;
+  spiOut.drop(spiTextN);
+  if (r->trans_len < SPI_LEN * 8 || spiRx[0] != 0xC3) return;   // short or not from our master
+  int n = min((int)spiRx[1], SPI_LEN - 2);
+  for (int i = 0; i < n; i++) {
+    char ch = spiRx[2 + i];
+    if (ch == '\n' || ch == '\r') { if (lineSpi.length()) { con = &spiOut; handle(lineSpi); } lineSpi = ""; }
+    else if (lineSpi.length() < 64) lineSpi += ch;
+  }
+}
+
 void sendState() {
   static uint16_t seq = 0;
-  uint8_t f[27]; int i = 0;
+  if (spiBusy) { seq++; return; }   // the Pi hasn't taken the last one: skip (the gap shows in seq)
+  uint8_t *f = spiTx; int i = 0;
   auto put = [&](const void *p, int n) { memcpy(f + i, p, n); i += n; };
   f[i++] = 0xA5; f[i++] = 0x5A;
   uint32_t t = millis(); float pan = deg(pos);
   uint8_t flags = (hold & 3) | (enabled ? 4 : 0) | (imuOk ? 8 : 0);
   put(&seq, 2); put(&t, 4); put(&pitch, 4); put(&yaw, 4); put(&pan, 4); put(&tiltCmd, 4); put(&flags, 1);
   uint16_t c = crc16(f + 2, i - 2); put(&c, 2);
-  Serial1.write(f, i); seq++;
+  seq++;
+  spiTextN = spiOut.peek(spiTx + FRAME_LEN + 1, TEXT_MAX);
+  spiTx[FRAME_LEN] = spiTextN;
+  memset(spiTx + FRAME_LEN + 1 + spiTextN, 0, TEXT_MAX - spiTextN);
+  memset(spiRx, 0, SPI_LEN);
+  spiT = {}; spiT.length = SPI_LEN * 8; spiT.tx_buffer = spiTx; spiT.rx_buffer = spiRx;
+  if (spi_slave_queue_trans(SPI2_HOST, &spiT, 0) == ESP_OK) spiBusy = true;
 }
 
 void setup() {
   Serial.begin(115200);
-  Serial1.setTxBufferSize(1024);   // replies queue here instead of blocking the step loop
-  Serial1.begin(460800, SERIAL_8N1, PIN_PI_RX, PIN_PI_TX);
-  pinMode(PIN_EN, OUTPUT); pinMode(PIN_STEP, OUTPUT); pinMode(PIN_DIR, OUTPUT);
+  spiBegin();
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   imuOk = imuInit();
   ledcAttach(PIN_SERVO, servoHz, SERVO_BITS);
   ledcWrite(PIN_SERVO, 0);   // no pulses until 'p': the servo stays where it is
-  setEnable(false);   // starts off: centre the head by hand, then e1, z
+  ledcAttach(PIN_PAN, panHz, SERVO_BITS);
+  setEnable(false);   // pan limp until e1
   delay(1500);
-  con->println("pan_jog ready. Centre by hand, then: e1, z, j 5");
+  con->println("pan_jog ready (servo pan). e1 = pan to 0 (1500 us), then j 10 / g -30; t 0 for tilt");
   status();
 }
 
@@ -411,11 +495,7 @@ void loop() {
     }
     if (otaUp) ArduinoOTA.handle();
   }
-  while (Serial1.available()) {   // commands from the Pi, same text as over USB
-    char ch = Serial1.read();
-    if (ch == '\n' || ch == '\r') { con = &Serial1; handle(line1); line1 = ""; }
-    else if (line1.length() < 64) line1 += ch;   // junk without a newline can't grow forever
-  }
+  spiPoll();   // commands from the Pi, same text as over USB
   static unsigned long lastTx = 0;
   unsigned long tx = micros();
   if (tx - lastTx >= 10000) {   // 100 Hz without drift; after a long stall (setup) restart instead of bursting
@@ -459,10 +539,8 @@ void loop() {
   unsigned long period = (unsigned long)(1e6 / (vs * STEPS_PER_DEG));
   if (now - lastStep >= period) {
     lastStep = now;
-    digitalWrite(PIN_DIR, togo > 0 ? HIGH : LOW);
-    delayMicroseconds(2);
-    digitalWrite(PIN_STEP, HIGH); delayMicroseconds(5); digitalWrite(PIN_STEP, LOW);
     pos += togo > 0 ? 1 : -1;
+    panWrite();
     if (pos == target) con->printf("at %.2f\n", deg(pos));
   }
 }
