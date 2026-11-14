@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Helmet head on the Pi: self-calibration, search and lock on a CW source (HackRF).
 
-Owns the Pluto, the C3 SPI link (c3.py) and the OLED. Pan + = right, as the C3 counts it.
+Owns the Pluto, the C3 SPI link (c3.py), the OLED and the FPV OSD (MSP on /dev/serial0, same information as the OLED).
+Pan + = left, as the C3 counts it (FT6335M servo, checked 14 Nov); the OLED/OSD show + = right.
 
     python3 head_app.py cal --src-dist 10 --src-dh 0      pan 0 = base forward (e0, centre by hand, e1, z), source there
     python3 head_app.py run --cal cal/head_curve_X.json   search, then lock; Ctrl-C stops (motors stay as they are)
@@ -208,6 +209,104 @@ class Oled:
                     d.polygon([(x, 53), (x + 22, 43), (x + 22, 63)], fill='white')
             if n == 0:
                 d.text((56, 48), 'ON', fill='white')
+
+
+class Osd:
+    """The same information on the FPV OSD module (OSD_CONTROL.md on the Pi): MSP v1 at 115200 on /dev/serial0.
+    Text = the OSD name element (cmd 11, max 16 chars, upper case + digits + <>^-+.:), pointer = the crosshair element
+    (cmd 85, index 2), moved left/right with the bearing in lock and centred otherwise. Both live in the module's RAM
+    only (never EEPROM_WRITE). A thread sends only what changed: at most 5 texts per second, and the crosshair walks
+    one column every 250 ms towards its target (smooth instead of jumping)."""
+    TEXT_S, CROSS_S = 0.2, 0.25
+    CROSS, ROW, MID = 2, 7, 13          # crosshair element, row and centre column (PAL 30x16, crosshair 3 chars wide)
+    OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <>^-+.:')
+
+    def __init__(self, dev='/dev/serial0'):
+        self.port = None
+        if dev:
+            try:
+                import serial
+                self.port = serial.Serial(dev, 115200, timeout=0)
+            except Exception as e:      # run without the OSD rather than not at all
+                print('OSD off:', e)
+        self.text, self.col = 'START', self.MID
+        self.errors = 0
+        self._cv = threading.Condition()
+        if self.port:
+            threading.Thread(target=self._loop, daemon=True).start()
+
+    @staticmethod
+    def _frame(cmd, data):
+        crc = len(data) ^ cmd
+        for b in data:
+            crc ^= b
+        return b'$M<' + bytes([len(data), cmd]) + data + bytes([crc])
+
+    def _send_text(self, t):
+        self.port.write(self._frame(11, t.encode('ascii')))
+
+    def _send_cross(self, col):
+        pos = 0x3800 | (self.ROW << 5) | col
+        self.port.write(self._frame(85, bytes([self.CROSS, pos & 0xFF, pos >> 8])))
+
+    def _loop(self):
+        sent_t, sent_c, t_t, t_c = None, None, 0, 0
+        while True:
+            with self._cv:
+                self._cv.wait(0.05)
+                text, col = self.text, self.col
+            now = time.monotonic()
+            try:
+                if text != sent_t and now - t_t >= self.TEXT_S:
+                    self._send_text(text)
+                    sent_t, t_t = text, now
+                if col != sent_c and now - t_c >= self.CROSS_S:
+                    c = col if sent_c is None else sent_c + (1 if col > sent_c else -1)
+                    self._send_cross(c)
+                    sent_c, t_c = c, now
+                self.errors += self.port.read(256).count(b'$M!')
+            except Exception as e:
+                print('OSD:', e, flush=True)
+                time.sleep(1)
+
+    def _set(self, text, col=None):
+        if not self.port:
+            return
+        text = ''.join(c if c in self.OK else ' ' for c in text.upper())[:16].rstrip() or ' '
+        with self._cv:
+            self.text, self.col = text, self.MID if col is None else col
+            self._cv.notify()
+
+    def show(self, *lines):
+        self._set(lines[0] if lines else '')
+
+    def big(self, text, small=''):
+        self._set(text)
+
+    def lock(self, brg, small=''):
+        """Like the OLED: bearing (+ = right), arrows on the side to turn to (one 5..30 deg, two beyond), ON within 5.
+        The crosshair sits left/right of centre in proportion to the bearing (full side at 90 deg)."""
+        brg = SHOW_SIGN * brg
+        n = 0 if abs(brg) < 5 else 1 if abs(brg) < 30 else 2
+        left, right = ('<' * n, '') if brg < 0 else ('', '>' * n)
+        mid = 'ON' if n == 0 else f'{brg:+.0f}'
+        col = self.MID + round(max(-1.0, min(1.0, brg / 90)) * self.MID)
+        self._set(f'{left:<2} {mid:>4} {right:<2}', min(27, max(0, col)))
+
+    def flush(self, timeout=1.0):
+        """Give the thread time to send the last text and crosshair (before the program exits)."""
+        if self.port:
+            time.sleep(min(timeout, self.TEXT_S + 0.1))
+
+
+class Screens:
+    """The OLED and the OSD get the same calls."""
+
+    def __init__(self, *outs):
+        self.outs = outs
+
+    def __getattr__(self, name):
+        return lambda *a, **k: [getattr(o, name)(*a, **k) for o in self.outs]
 
 
 class DF:
@@ -457,13 +556,14 @@ def main():
     ap.add_argument('--side-step', type=float, default=15, help='deg per update when beyond the calibrated range')
     ap.set_defaults(uri='usb:1.2.5', fc=5800, tone=0.25, ms=12, gain=50, search=0.2)
     ap.add_argument('--no-imu', action='store_true', help='IMU unreliable: tilt by servo angle, pan by DF only')
+    ap.add_argument('--osd', default='/dev/serial0', help='serial port of the FPV OSD module (MSP); "" = no OSD')
     a = df_live.parse_args(ap)
     global NO_IMU
     NO_IMU = a.no_imu
     if a.mode == 'run' and not a.cal:
         ap.error('run needs --cal')
 
-    oled = Oled()
+    oled = Screens(Oled(), Osd(a.osd))
     c3 = C3()
     time.sleep(0.3)
     if not c3.st:
