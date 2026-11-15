@@ -20,6 +20,7 @@ import argparse
 import datetime
 import json
 import math
+import os
 import threading
 import time
 from pathlib import Path
@@ -95,11 +96,13 @@ class C3:
                         self.on_text(line)
 
     def state(self):
-        """Hold mode, IMU flag and age of the last state frame (s), for the logs."""
+        """For the logs: hold mode, IMU flag, age of the last state frame (s), and (15 Nov, after a tilt dive that left
+        no trace) the C3's pitch, yaw, pan, servo tilt command (deg) and uptime (ms: a drop = the C3 rebooted)."""
         if not self.st:
             return dict(hold=None, imu=None, age=None)
-        fl = self.st[6]
-        return dict(hold=fl & 3, imu=fl >> 3 & 1, age=round(time.time() - self.t_st, 2))
+        _, t_ms, pitch, yaw, pan, tilt_cmd, fl = self.st
+        return dict(hold=fl & 3, imu=fl >> 3 & 1, age=round(time.time() - self.t_st, 2), c3_ms=t_ms,
+                    pitch=round(pitch, 2), yaw=round(yaw, 2), pan=round(pan, 2), tilt_cmd=round(tilt_cmd, 2))
 
     def cmd(self, c, wait=0.05):
         self.link.send(c)
@@ -360,11 +363,17 @@ def stamp():
     return datetime.datetime.now().strftime('%Y%m%d_%H%M')
 
 
+STATE_LOG_S = 0.1   # {"mode": "state"} record rate, s
+
+
 def logger(name, c3=None):
-    """JSONL log; with c3, every record also carries the C3's hold mode, IMU flag and state-frame age, and each C3
-    text line is logged as {"mode": "c3", "text": ...}."""
+    """JSONL log; with c3, every record also carries the C3 state (C3.state(): hold, IMU, pitch, tilt command...),
+    each C3 text line is logged as {"mode": "c3", "text": ...}, and a thread writes {"mode": "state"} every
+    STATE_LOG_S, so moves between DF updates (start-up, search turns) are on record too. The file is fsynced every
+    second: a power cut on 15 Nov lost a whole new log that was only in the page cache."""
     f = open(f'logs/head_{name}_{stamp()}.jsonl', 'w')
     lk = threading.Lock()
+    t_sync = [time.time()]
 
     def w(**k):
         k['t'] = round(time.time(), 3)
@@ -373,8 +382,23 @@ def logger(name, c3=None):
         with lk:
             f.write(json.dumps(k) + '\n')
             f.flush()
+            if k['t'] - t_sync[0] >= 1:
+                os.fsync(f.fileno())
+                t_sync[0] = k['t']
+
+    def state_loop():
+        while True:
+            time.sleep(STATE_LOG_S)
+            w(mode='state')
+
     if c3 is not None:
         c3.on_text = lambda line: w(mode='c3', text=line)
+        threading.Thread(target=state_loop, daemon=True).start()
+    with lk:                    # the file itself survives a power cut from the start (data + directory entry)
+        os.fsync(f.fileno())
+        d = os.open('logs', os.O_RDONLY)
+        os.fsync(d)
+        os.close(d)
     return w
 
 
