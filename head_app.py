@@ -225,6 +225,7 @@ class Osd:
     one column every 250 ms towards its target (smooth instead of jumping)."""
     TEXT_S, CROSS_S = 0.2, 0.25
     CROSS, ROW, MID = 2, 7, 13          # crosshair element, row and centre column (PAL 30x16, crosshair 3 chars wide)
+    ARROWS = (1, 7, 15, 30)             # user, 15 Nov: ON within 1 deg, then < << <<< <<<< (lock wobble: fix later)
     FOV_HALF = 45                       # camera field of view 90 deg (user, 15 Nov): +-45 deg = screen edge
     OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <>^-+.:')
 
@@ -291,15 +292,15 @@ class Osd:
         self._set(text)
 
     def lock(self, brg, small=''):
-        """Like the OLED: bearing (+ = right), arrows on the side to turn to (one 5..30 deg, two beyond), ON within 5.
+        """Like the OLED: bearing (+ = right), arrows on the side to turn to (1..4, ARROWS), ON within 1.
         The crosshair sits where the source is in the camera picture (FOV_HALF to each side = screen edge, columns
         0..27 for the 3-character crosshair); further out it stays at the edge and the text gives the angle."""
         brg = SHOW_SIGN * brg
-        n = 0 if abs(brg) < 5 else 1 if abs(brg) < 30 else 2
+        n = sum(abs(brg) > t for t in self.ARROWS)        # 0 = ON, 1..4 arrows
         left, right = ('<' * n, '') if brg < 0 else ('', '>' * n)
         x = max(-1.0, min(1.0, brg / self.FOV_HALF))
         col = self.MID + round(x * (27 - self.MID if x > 0 else self.MID))
-        self._set(f'ON {brg:+.0f}' if n == 0 else f'{left:<2} {brg:+4.0f} {right:<2}', col)   # number always (15 Nov)
+        self._set(f'ON {brg:+.0f}' if n == 0 else f'{left:<4} {brg:+4.0f} {right:<4}', col)   # number always (15 Nov)
 
     def flush(self, timeout=1.0):
         """Give the thread time to send the last text and crosshair (before the program exits)."""
