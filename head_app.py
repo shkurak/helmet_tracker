@@ -297,10 +297,9 @@ class Osd:
         brg = SHOW_SIGN * brg
         n = 0 if abs(brg) < 5 else 1 if abs(brg) < 30 else 2
         left, right = ('<' * n, '') if brg < 0 else ('', '>' * n)
-        mid = 'ON' if n == 0 else f'{brg:+.0f}'
         x = max(-1.0, min(1.0, brg / self.FOV_HALF))
         col = self.MID + round(x * (27 - self.MID if x > 0 else self.MID))
-        self._set(f'{left:<2} {mid:>4} {right:<2}', col)
+        self._set(f'ON {brg:+.0f}' if n == 0 else f'{left:<2} {brg:+4.0f} {right:<2}', col)   # number always (15 Nov)
 
     def flush(self, timeout=1.0):
         """Give the thread time to send the last text and crosshair (before the program exits)."""
