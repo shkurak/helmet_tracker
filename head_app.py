@@ -319,12 +319,36 @@ class DF:
         self.n = int(a.ms * 1e-3 * self.fs)
         df_live.configure(a)
 
+    # --band (analog FPV video: continuous FM ~+-4 MHz, no gaps, so neither the tone nor the wideband on/off mode fits).
+    # Power density over BAND (|f - fc|, MHz; the centre is left out: Pluto DC + a HackRF replay's LO leak), noise
+    # density from NOISE near the edges of the 20 MS/s capture, same capture and channel (pluto_band.py idea).
+    BAND, NOISE, NF = (0.3, 5.0), (7.5, 9.5), 4096
+
+    def measure_band(self, x1, x2):
+        f = np.abs(np.fft.fftfreq(self.NF, 1 / self.fs)) / 1e6
+        band = (f >= self.BAND[0]) & (f <= self.BAND[1])
+        noise = (f >= self.NOISE[0]) & (f <= self.NOISE[1])
+        win = np.hanning(self.NF).astype(np.float32)
+        out = []
+        for x in (x1, x2):
+            k = len(x) // self.NF
+            psd = (np.abs(np.fft.fft(x[:k * self.NF].reshape(k, self.NF) * win, axis=1)) ** 2).mean(axis=0)
+            out.append((psd[band].mean(), np.median(psd[noise])))
+        (p1, n1), (p2, n2) = out
+        db = df_live.db
+        s1, s2 = db(p1 / n1), db(p2 / n2)
+        # signal power without the noise; if a channel is at the noise floor, fall back to the raw ratio
+        d = db(p1 - n1) - db(p2 - n2) if p1 > n1 and p2 > n2 else db(p1) - db(p2)
+        return s1, s2, d
+
     def measure(self):
         """(snr1, snr2, dDB) in dB, or None if the Pluto didn't answer."""
         try:
             x1, x2 = df_live.capture(self.a, self.n)
         except Exception:
             return None
+        if self.a.band:
+            return self.measure_band(x1, x2)
         r = df_live.measure_tone(x1, x2, self.fs, self.a.tone * 1e6, self.a.search * 1e6)
         db = df_live.db
         s1 = db(r['p1']) - db(r['n1']) if r['n1'] > 0 else float('nan')
@@ -560,11 +584,16 @@ def main():
     ap.set_defaults(uri='usb:1.2.5', fc=5800, tone=0.25, ms=12, gain=50, search=0.2)
     ap.add_argument('--no-imu', action='store_true', help='IMU unreliable: tilt by servo angle, pan by DF only')
     ap.add_argument('--osd', default='/dev/serial0', help='serial port of the FPV OSD module (MSP); "" = no OSD')
+    ap.add_argument('--band', action='store_true',
+                    help='analog FPV video instead of a CW tone: band power 0.3-5 MHz from fc vs noise at 7.5-9.5 MHz '
+                         '(set --fc to the channel, e.g. 5725 for A8; needs --fs 20)')
     a = df_live.parse_args(ap)
     global NO_IMU
     NO_IMU = a.no_imu
     if a.mode == 'run' and not a.cal:
         ap.error('run needs --cal')
+    if a.band and a.fs < 20:
+        ap.error('--band needs --fs 20 (the noise reference is at 7.5-9.5 MHz)')
 
     oled = Screens(Oled(), Osd(a.osd))
     c3 = C3()
