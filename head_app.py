@@ -10,8 +10,8 @@ Pan + = left, as the C3 counts it (FT6335M servo, checked 14 Nov); the OLED/OSD 
 cal: steps tilt (-10..50 every 10) x pan (src_az-60..src_az+60 every 2), measures each point; writes cal/head_grid_<time>.json
      (all points) and cal/head_curve_<time>.json (dDB vs source angle at the tilt nearest the source elevation, in the
      df_live --cal format: angle = source angle from boresight, + = source to the right).
-run: search: at each tilt level, pan sweeps -180..+180 (alternating direction) while measuring; the source is "seen"
-     when the stronger channel's SNR passes --thr. Then go to the best pan angle, h 2, and lock: each DF update moves
+run: search: at each tilt level, pan sweeps -180..+180 (alternating direction) while measuring; the strongest
+     direction of the pass is the source if it passes --thr and beats every reading more than --excl deg away by --margin. Then go to the best pan angle, h 2, and lock: each DF update moves
      the held heading by the measured angle (C3 command H). OLED: SEARCH / LOCK and the bearing relative to the base
      (helmet) = pan + residual angle. No good update for --lost s -> search again.
 Logs every update to logs/head_<mode>_<time>.jsonl.
@@ -461,7 +461,10 @@ def do_cal(a, c3, df, oled):
 
 
 def search(a, c3, df, oled, log):
-    """Sweep pan at each tilt level until the SNR passes --thr. Returns (pan, tilt) of the best reading, or None."""
+    """Sweep the full pan pass at each tilt level and take the strongest direction. Accept it when it passes --thr
+    and beats the strongest reading more than --excl deg away (reflections, side lobes) by --margin dB.
+    A fixed threshold alone fails: at 3 m the beam was 22 dB and strays reached 15 (sweep 15 Nov).
+    Returns (pan, tilt) of the middle of the strong plateau, or None."""
     hold(c3, 1)
     c3.cmd(f'v {a.search_speed:g}')
     for i, tl in enumerate(a.search_tilts):
@@ -470,23 +473,37 @@ def search(a, c3, df, oled, log):
         c3.cmd(f'g {start:g}')
         c3.wait_pan(start, tol=1, timeout=30)
         c3.cmd(f'g {-start:g}')
-        best = None
+        pts = []
         while abs(c3.pan + start) > 1:
             m = df.measure()
             if not m:
                 continue
             s = max(m[0], m[1])
             pan = c3.pan
+            pts.append((s, pan))
             log(mode='search', tilt=tl, pan=pan, snr1=m[0], snr2=m[1], ddb=m[2])
             oled.big('SEARCH', f'tilt {tl:+.0f} pan {pan:+.0f} snr {s:.0f}')
-            if s >= a.thr and (best is None or s > best[0]):
-                best = (s, pan)
-            elif best and s < best[0] - 6:           # walked past the peak
-                break
-        if best:
+        if not pts:
+            continue
+        best = max(pts)
+        far = [s for s, p in pts if abs((p - best[1] + 180) % 360 - 180) > a.excl]
+        second = max(far) if far else float('-inf')
+        ok = best[0] >= a.thr and best[0] - second >= a.margin
+        # The two panels make a ~70 deg wide plateau, not a peak; its middle is nearer the source than the strongest
+        # point (15 Nov: strongest -118, middle -98, dDB = 0 at -101). Middle of the readings within 3 dB of the best
+        # and within --excl of it (not a contiguous run: one dip in the middle would cut it):
+        near = [p for v, p in pts if v >= best[0] - 3 and abs((p - best[1] + 180) % 360 - 180) <= a.excl]
+        d = [(p - best[1] + 180) % 360 - 180 for p in near]
+        lo, hi = best[1] + min(d), best[1] + max(d)
+        mid = (best[1] + (min(d) + max(d)) / 2 + 180) % 360 - 180
+        log(mode='search_pass', tilt=tl, best_snr=best[0], best_pan=best[1], second_snr=second, ok=ok,
+            plateau=[lo, hi], pan=mid)
+        print(f'pass tilt {tl:+.0f}: best SNR {best[0]:.1f} at pan {best[1]:+.1f}, plateau {lo:+.0f}..'
+              f'{hi:+.0f} -> pan {mid:+.0f}; next (>{a.excl:g} deg away) {second:.1f} -> '
+              f'{"found" if ok else "no clear source"}', flush=True)
+        if ok:
             c3.cmd('s', wait=0.5)
-            print(f'found: SNR {best[0]:.1f} at pan {best[1]:+.1f}, tilt {tl:+.0f}', flush=True)
-            return best[1], tl
+            return mid, tl
     return None
 
 
@@ -595,6 +612,8 @@ def main():
     ap.add_argument('--tilt-step', type=float, default=10)
     ap.add_argument('--cal-settle', type=float, default=0.15, help='cal: s after each move before measuring')
     ap.add_argument('--thr', type=float, default=12, help='run: SNR (stronger channel) for "source seen", dB')
+    ap.add_argument('--margin', type=float, default=4, help='run: search peak must beat the best far reading by this, dB')
+    ap.add_argument('--excl', type=float, default=75, help='run: "far" = more than this from the search peak, deg')
     ap.add_argument('--search-tilts', type=lambda s: [float(x) for x in s.split(',')], default=[0, 20])
     ap.add_argument('--search-speed', type=float, default=30, help='deg/s')
     ap.add_argument('--hyst', type=float, default=6, help='lock: weak below thr - hyst, dB')
