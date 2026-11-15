@@ -214,11 +214,12 @@ class Oled:
 class Osd:
     """The same information on the FPV OSD module (OSD_CONTROL.md on the Pi): MSP v1 at 115200 on /dev/serial0.
     Text = the OSD name element (cmd 11, max 16 chars, upper case + digits + <>^-+.:), pointer = the crosshair element
-    (cmd 85, index 2), moved left/right with the bearing in lock and centred otherwise. Both live in the module's RAM
+    (cmd 85, index 2), placed at the source's position in the 90 deg camera picture in lock and centred otherwise. Both live in the module's RAM
     only (never EEPROM_WRITE). A thread sends only what changed: at most 5 texts per second, and the crosshair walks
     one column every 250 ms towards its target (smooth instead of jumping)."""
     TEXT_S, CROSS_S = 0.2, 0.25
     CROSS, ROW, MID = 2, 7, 13          # crosshair element, row and centre column (PAL 30x16, crosshair 3 chars wide)
+    FOV_HALF = 45                       # camera field of view 90 deg (user, 15 Nov): +-45 deg = screen edge
     OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <>^-+.:')
 
     def __init__(self, dev='/dev/serial0'):
@@ -285,13 +286,15 @@ class Osd:
 
     def lock(self, brg, small=''):
         """Like the OLED: bearing (+ = right), arrows on the side to turn to (one 5..30 deg, two beyond), ON within 5.
-        The crosshair sits left/right of centre in proportion to the bearing (full side at 90 deg)."""
+        The crosshair sits where the source is in the camera picture (FOV_HALF to each side = screen edge, columns
+        0..27 for the 3-character crosshair); further out it stays at the edge and the text gives the angle."""
         brg = SHOW_SIGN * brg
         n = 0 if abs(brg) < 5 else 1 if abs(brg) < 30 else 2
         left, right = ('<' * n, '') if brg < 0 else ('', '>' * n)
         mid = 'ON' if n == 0 else f'{brg:+.0f}'
-        col = self.MID + round(max(-1.0, min(1.0, brg / 90)) * self.MID)
-        self._set(f'{left:<2} {mid:>4} {right:<2}', min(27, max(0, col)))
+        x = max(-1.0, min(1.0, brg / self.FOV_HALF))
+        col = self.MID + round(x * (27 - self.MID if x > 0 else self.MID))
+        self._set(f'{left:<2} {mid:>4} {right:<2}', col)
 
     def flush(self, timeout=1.0):
         """Give the thread time to send the last text and crosshair (before the program exits)."""
