@@ -245,6 +245,10 @@ Measured with raw `p` pulses and the IMU (`i`, x-z angle; the BMI160 now lies fl
 - **Level: 1693 µs** (1690 µs = −0.3° mean, ±0.4° backlash). Was 1444 µs.
 - **Limits (user, by eye): 1383 µs = −30.5° and 2275 µs ≈ +55°** (2263 µs = +53.9° measured). Firmware
   `TILT_ZERO_US` / `SERVO_MIN_US` / `SERVO_MAX_US` updated.
+- **15 Nov: lower limit raised to 1490 µs = −20°** (user), after a tilt hold drove the platform far below the safe
+  angle during a `head_app` band run (cause not found: gyro calibration and IMU sign checked fine; the IMU now reads
+  ~7° high, +14.3° at a measured +7°). The mechanical stop is ≈ −37°. `p` and `t` refuse anything lower, and so does
+  the hold (`servoTilt`). Flashed by OTA, checked with the servo unplugged.
 - Gain ≈ 10.2–10.5 µs per platform degree; `t` still uses 11.1, so `t 50` ≈ +54°, `t -20` ≈ −22°.
 - **Stabiliser pitch changed for the new IMU mounting** (it lies flat now; before it stood on its edge, and the old
   formula gave +86° with the platform level): `accPitch()` = atan2(a_x, a_z), pitch rate = −gyro y. Checked over SPI:

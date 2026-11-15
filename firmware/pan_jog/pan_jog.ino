@@ -76,7 +76,9 @@ int servoUs = 0, servoHz = 200;
 // Servo -5 deg (1444 us) = platform horizontal; end stops at servo -35 deg and +45 deg.
 const float SERVO_US_PER_DEG = 2000.0 / 180.0;
 const float TILT_ZERO_US = 1693;   // 14 Nov 2026, stand reassembled: platform level (1690 us = -0.3 deg mean, +-0.4 backlash)
-const int SERVO_MIN_US = 1383;     // 14 Nov 2026: platform -30.5 deg, user-set lower limit
+// 15 Nov 2026 (user): lower limit -20 deg platform, after the tilt hold drove the platform far below the safe angle.
+// 14 Nov: 1693 us = level, 1383 us = -30.5 deg -> 10.16 us per platform deg -> -20 deg = 1490 us.
+const int SERVO_MIN_US = 1490;
 const int SERVO_MAX_US = 2275;   // 14 Nov 2026, stand reassembled: platform +55 deg (2263 us = +53.9 deg measured)
 const int SERVO_BITS = 14;
 const int PIN_SDA = 8, PIN_SCL = 9, ENC_ADDR = 0x06;
