@@ -13,7 +13,7 @@ cal: steps tilt (-10..50 every 10) x pan (src_az-60..src_az+60 every 2), measure
 run: search: at each tilt level, pan sweeps -180..+180 (alternating direction) while measuring; the strongest
      direction of the pass is the source if it passes --thr and beats every reading more than --excl deg away by --margin. Then go to the best pan angle, h 2, and lock: each DF update moves
      the held heading by the measured angle (C3 command H). OLED: SEARCH / LOCK and the bearing relative to the base
-     (helmet) = pan + residual angle. No good update for --lost s -> search again.
+     (helmet) = pan + residual angle - --pan-base. No good update for --lost s -> search again.
 Logs every update to logs/head_<mode>_<time>.jsonl.
 """
 import argparse
@@ -35,6 +35,9 @@ from c3 import C3Spi
 # behind). The OLED shows SHOW_SIGN * bearing, so + and the right arrows = source to the right of the base.
 # The logs keep the C3's sign.
 SHOW_SIGN = -1
+# C3 pan of the base centre (straight ahead of the helmet): the servo horn sits ~40 deg off (14 Nov, +39.3 deg = 1282 us,
+# mechanical; refit the horn later). Bearings shown and logged are from the base centre: C3 pan - PAN_BASE (--pan-base).
+PAN_BASE = 39.3
 # Tilt + = up, in head_app and on the C3 (T and t). In the field (8 Nov) we flipped it to "C3 + = down" while the IMU
 # was failing; the bench check after the IMU fix showed that was wrong. Every tilt goes through set_tilt(), which never
 # looks down more than TILT_DOWN (search at +50 once put the antennas onto the board; not yet clear at which pan/tilt).
@@ -586,11 +589,11 @@ def lock(a, c3, df, oled, log, cal, pan, tl):
             step = a.side_step if side == 'R' else -a.side_step
             turn(c3, step)
             log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, side=side)
-            oled.lock(p + (a.side_step if side == 'R' else -a.side_step), f'{imu_note or "LOCK "}edge {side}  snr {max(s1, s2):.0f}')
+            oled.lock(p - a.pan_base + (a.side_step if side == 'R' else -a.side_step), f'{imu_note or "LOCK "}edge {side}  snr {max(s1, s2):.0f}')
             continue
         if abs(ang) > a.lock_db:
             turn(c3, a.gain_lock * ang)
-        brg = p + ang
+        brg = p + ang - a.pan_base                  # from the base centre, C3 sign (+ = left)
         brg = (brg + 180) % 360 - 180
         log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg)
         print(f'LOCK  bearing {brg:+6.1f}  pan {p:+6.1f}  err {ang:+5.1f}  SNR {s1:4.1f} {s2:4.1f}', flush=True)
@@ -612,6 +615,7 @@ def main():
     ap.add_argument('--tilt-step', type=float, default=10)
     ap.add_argument('--cal-settle', type=float, default=0.15, help='cal: s after each move before measuring')
     ap.add_argument('--thr', type=float, default=12, help='run: SNR (stronger channel) for "source seen", dB')
+    ap.add_argument('--pan-base', type=float, default=PAN_BASE, help='C3 pan of the base centre (horn offset), deg')
     ap.add_argument('--margin', type=float, default=4, help='run: search peak must beat the best far reading by this, dB')
     ap.add_argument('--excl', type=float, default=75, help='run: "far" = more than this from the search peak, deg')
     ap.add_argument('--search-tilts', type=lambda s: [float(x) for x in s.split(',')], default=[0, 20])
