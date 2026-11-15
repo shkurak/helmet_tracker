@@ -426,6 +426,9 @@ still speak UART until they are ported.)
     is now `PartitionScheme=no_fs` (2 × 2 MB app slots, 54%). Cable flashes must use the same option, or the
     layout changes back.
   - Field: Pi and C3 both join the phone hotspot; the laptop or phone uploads from the same hotspot.
+  - **Home network (15 Nov):** with `HOME_SSID` / `HOME_PASS` in `wifi_secrets.h`, `U` tries the home Wi-Fi first for
+    15 s, then the hotspot. Bench: joined TP-Link_1EEA (192.168.0.100, −55 dBm) and took the upload from the laptop
+    without it leaving the home network.
 - **`B` command:** reboots into the ROM bootloader on GPIO20/21 (force-download flag), for esptool on the Pi as a
   fallback. Not tested yet.
 - **Pi on the phone hotspot:** NetworkManager profile `hotspot` (SSID of the phone hotspot), autoconnect priority −10

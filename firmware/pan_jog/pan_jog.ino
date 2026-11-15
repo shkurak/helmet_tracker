@@ -97,7 +97,13 @@ bool stream = false, imuStream = false;
 bool imuOk = false;
 // Wi-Fi update mode (U): motors off, joins WIFI_SSID, waits for an OTA upload. Normal running has Wi-Fi off, because
 // on the single-core C3 the Wi-Fi stack would interrupt the step loop and the 200 Hz stabiliser.
+// 15 Nov 2026: with HOME_SSID/HOME_PASS in wifi_secrets.h it tries the home network first (HOME_WAIT_MS), then the
+// phone hotspot, so on the bench the laptop can flash it without leaving the home Wi-Fi.
 bool maint = false, otaUp = false;
+const char *maintSsid = WIFI_SSID;
+unsigned long maintStart = 0;
+bool maintFallback = true;           // false while the home network is being tried
+const unsigned long HOME_WAIT_MS = 15000;
 // Rollback: a new image is marked good only after it has run 10 s; if it crashes before that, the bootloader goes
 // back to the previous one.
 bool verifyRollbackLater() { return true; }
@@ -387,8 +393,13 @@ void handle(String c) {
     case 'U': maint = true; hold = 0; setEnable(false); ledcWrite(PIN_SERVO, 0); servoUs = 0;
               WiFi.mode(WIFI_STA);
               WiFi.setTxPower(WIFI_POWER_8_5dBm);   // SuperMini: full power often fails to connect (antenna layout)
-              WiFi.begin(WIFI_SSID, WIFI_PASS);
-              con->printf("update mode: motors off, joining %s. Reboot to leave.\n", WIFI_SSID); break;
+#ifdef HOME_SSID
+              maintSsid = HOME_SSID; maintFallback = false; WiFi.begin(HOME_SSID, HOME_PASS);
+#else
+              maintSsid = WIFI_SSID; WiFi.begin(WIFI_SSID, WIFI_PASS);
+#endif
+              maintStart = millis();
+              con->printf("update mode: motors off, joining %s. Reboot to leave.\n", maintSsid); break;
     case 'B': // reboot into the ROM bootloader on UART0 = GPIO20/21, for esptool on the Pi (--before no_reset)
               con->println("bootloader: flash with esptool now"); con->flush(); delay(20);
               setEnable(false); ledcWrite(PIN_SERVO, 0);
@@ -484,6 +495,12 @@ void loop() {
   static bool marked = false;
   if (!marked && millis() > 10000) { marked = true; esp_ota_mark_app_valid_cancel_rollback(); }
   if (maint) {
+    if (!otaUp && !maintFallback && WiFi.status() != WL_CONNECTED && millis() - maintStart > HOME_WAIT_MS) {
+      maintFallback = true; maintSsid = WIFI_SSID;
+      WiFi.disconnect();
+      WiFi.begin(WIFI_SSID, WIFI_PASS);
+      con->printf("update mode: home network not found, joining %s\n", WIFI_SSID);
+    }
     if (!otaUp && WiFi.status() == WL_CONNECTED) {
       otaUp = true;
       ArduinoOTA.setHostname("helmet-c3");
@@ -492,7 +509,7 @@ void loop() {
       ArduinoOTA.onEnd([]() { con->println("ota: done, rebooting"); });
       ArduinoOTA.onError([](ota_error_t e) { con->printf("ota: error %u\n", e); });
       ArduinoOTA.begin();
-      con->printf("update mode: %s at %s, rssi %d dBm, waiting for upload\n", WIFI_SSID,
+      con->printf("update mode: %s at %s, rssi %d dBm, waiting for upload\n", maintSsid,
                   WiFi.localIP().toString().c_str(), WiFi.RSSI());
     }
     if (otaUp) ArduinoOTA.handle();
