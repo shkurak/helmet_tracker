@@ -232,13 +232,17 @@ class Oled:
 class Osd:
     """The same information on the FPV OSD module (OSD_CONTROL.md on the Pi): MSP v1 at 115200 on /dev/serial0.
     Text = the OSD name element (cmd 11, max 16 chars, upper case + digits + <>^-+.:), pointer = the crosshair element
-    (cmd 85, index 2), placed at the source's position in the 90 deg camera picture in lock and centred otherwise. Both live in the module's RAM
+    (cmd 85, index 2), placed at the source's position in the 90 deg camera picture in lock (height from the servo tilt, the camera
+    looks CAM_UP above the helmet) and centred otherwise. Both live in the module's RAM
     only (never EEPROM_WRITE). A thread sends only what changed: at most 5 texts per second, and the crosshair walks
-    one column every 250 ms towards its target (smooth instead of jumping)."""
+    one column and row every 250 ms towards its target (smooth instead of jumping)."""
     TEXT_S, CROSS_S = 0.2, 0.25
     CROSS, ROW, MID = 2, 7, 13          # crosshair element, row and centre column (PAL 30x16, crosshair 3 chars wide)
     ARROWS = (1, 7, 15, 30)             # user, 15 Nov: ON within 1 deg, then < << <<< <<<< (lock wobble: fix later)
     FOV_HALF = 45                       # camera field of view 90 deg (user, 15 Nov): +-45 deg = screen edge
+    CAM_UP = 30                         # the FPV camera looks 30 deg up from the helmet (user, 15 Nov)
+    DEG_ROW = 4.6                       # 90 deg wide 4:3 picture = ~74 deg tall over 16 rows
+    ROW_MAX = 12                        # lowest crosshair row: just above the text (row 13)
     OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <>^-+.:')
 
     def __init__(self, dev='/dev/serial0'):
@@ -249,7 +253,8 @@ class Osd:
                 self.port = serial.Serial(dev, 115200, timeout=0)
             except Exception as e:      # run without the OSD rather than not at all
                 print('OSD off:', e)
-        self.text, self.col = 'START', self.MID
+        self.text, self.col, self.row = 'START', self.MID, self.ROW
+        self.tilt_cmd = lambda: None    # main() sets it: servo tilt from the helmet, deg (C3 state)
         self.errors = 0
         self._cv = threading.Condition()
         if self.port:
@@ -265,8 +270,8 @@ class Osd:
     def _send_text(self, t):
         self.port.write(self._frame(11, t.encode('ascii')))
 
-    def _send_cross(self, col):
-        pos = 0x3800 | (self.ROW << 5) | col
+    def _send_cross(self, col, row):
+        pos = 0x3800 | (row << 5) | col
         self.port.write(self._frame(85, bytes([self.CROSS, pos & 0xFF, pos >> 8])))
 
     def _loop(self):
@@ -274,27 +279,29 @@ class Osd:
         while True:
             with self._cv:
                 self._cv.wait(0.05)
-                text, col = self.text, self.col
+                text, col = self.text, (self.col, self.row)
             now = time.monotonic()
             try:
                 if text != sent_t and now - t_t >= self.TEXT_S:
                     self._send_text(text)
                     sent_t, t_t = text, now
                 if col != sent_c and now - t_c >= self.CROSS_S:
-                    c = col if sent_c is None else sent_c + (1 if col > sent_c else -1)
-                    self._send_cross(c)
+                    step = lambda want, now: now + (want > now) - (want < now)    # one column / row per step
+                    c = col if sent_c is None else (step(col[0], sent_c[0]), step(col[1], sent_c[1]))
+                    self._send_cross(*c)
                     sent_c, t_c = c, now
                 self.errors += self.port.read(256).count(b'$M!')
             except Exception as e:
                 print('OSD:', e, flush=True)
                 time.sleep(1)
 
-    def _set(self, text, col=None):
+    def _set(self, text, col=None, row=None):
         if not self.port:
             return
         text = ''.join(c if c in self.OK else ' ' for c in text.upper())[:16].rstrip() or ' '
         with self._cv:
             self.text, self.col = text, self.MID if col is None else col
+            self.row = self.ROW if row is None else row
             self._cv.notify()
 
     def show(self, *lines):
@@ -312,7 +319,11 @@ class Osd:
         left, right = ('<' * n, '') if brg < 0 else ('', '>' * n)
         x = max(-1.0, min(1.0, brg / self.FOV_HALF))
         col = self.MID + round(x * (27 - self.MID if x > 0 else self.MID))
-        self._set(f'ON {brg:+.0f}' if n == 0 else f'{left:<4} {brg:+4.0f} {right:<4}', col)   # number always (15 Nov)
+        # Height: the head points at the source, so it is (pitch - tilt_cmd + CAM_UP) - pitch = CAM_UP - tilt_cmd
+        # below the picture centre (helmet pitch = IMU pitch - servo tilt); nodding changes tilt_cmd, the row follows.
+        t = self.tilt_cmd()
+        row = self.ROW if t is None else max(0, min(self.ROW_MAX, self.ROW + round((self.CAM_UP - t) / self.DEG_ROW)))
+        self._set(f'ON {brg:+.0f}' if n == 0 else f'{left:<4} {brg:+4.0f} {right:<4}', col, row)   # number always (15 Nov)
 
     def flush(self, timeout=1.0):
         """Give the thread time to send the last text and crosshair (before the program exits)."""
@@ -679,8 +690,10 @@ def main():
     if a.band and a.fs < 20:
         ap.error('--band needs --fs 20 (the noise reference is at 7.5-9.5 MHz)')
 
-    oled = Screens(Oled(), Osd(a.osd))
+    osd = Osd(a.osd)
+    oled = Screens(Oled(), osd)
     c3 = C3()
+    osd.tilt_cmd = lambda: c3.state().get('tilt_cmd')
     time.sleep(0.3)
     if not c3.st:
         raise SystemExit('no state frames from the C3')
