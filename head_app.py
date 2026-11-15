@@ -11,8 +11,8 @@ cal: steps tilt (-10..50 every 10) x pan (src_az-60..src_az+60 every 2), measure
      (all points) and cal/head_curve_<time>.json (dDB vs source angle at the tilt nearest the source elevation, in the
      df_live --cal format: angle = source angle from boresight, + = source to the right).
 run: search: at each tilt level, pan sweeps -180..+180 (alternating direction) while measuring; the strongest
-     direction of the pass is the source if it passes --thr and beats every reading more than --excl deg away by --margin. Then go to the best pan angle, h 2, and lock: each DF update moves
-     the held heading by the measured angle (C3 command H). OLED: SEARCH / LOCK and the bearing relative to the base
+     direction of the pass is the source if it passes --thr and beats every reading more than --excl deg away by --margin. Then go to the best pan angle, h 2, and lock: the head stays still
+     while the source is within --deadband of boresight and re-centres (C3 command H) beyond it. OLED: SEARCH / LOCK and the bearing relative to the base
      (helmet) = pan + residual angle - --pan-base. No good update for --lost s -> search again.
 Logs every update to logs/head_<mode>_<time>.jsonl.
 """
@@ -63,6 +63,18 @@ def set_tilt(c3, tl, wait=0.05):
 def hold(c3, h, wait=0.05):
     if not NO_IMU:
         c3.cmd(f'h {h}', wait=wait)
+
+
+def settle(c3, timeout=2.0):
+    """Wait until the pan stops moving (< 0.3 deg in 0.1 s), at most timeout s."""
+    t_end, last = time.time() + timeout, c3.pan
+    time.sleep(0.15)
+    while time.time() < t_end:
+        time.sleep(0.1)
+        now = c3.pan
+        if abs(now - last) < 0.3:
+            return
+        last = now
 
 
 def turn(c3, deg):
@@ -540,12 +552,15 @@ def lock(a, c3, df, oled, log, cal, pan, tl):
     ema, t_scan = ref, time.time()
     last_good = time.time()
     t_rehold = 0
+    brgs = []                                   # recent bearings from the base (helmet frame: our own moves don't change it)
+    angs = []                                   # angles since the last re-centre
+    t_moved, prev = 0, None                     # time of the last re-centre (0 = settled), previous bearing while settling
     while time.time() - last_good < a.lost:
+        p = c3.pan                              # pan at the capture (measure() captures first, then ~0.3 s of maths)
         m = df.measure()
         if not m:
             continue
         s1, s2, d = m
-        p = c3.pan
         imu_note = ''
         if not NO_IMU:
             # The C3 drops the hold when the IMU is lost and finds the IMU again by itself, but leaves the hold off:
@@ -591,13 +606,34 @@ def lock(a, c3, df, oled, log, cal, pan, tl):
             log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, side=side)
             oled.lock(p - a.pan_base + (a.side_step if side == 'R' else -a.side_step), f'{imu_note or "LOCK "}edge {side}  snr {max(s1, s2):.0f}')
             continue
-        if abs(ang) > a.lock_db:
-            turn(c3, a.gain_lock * ang)
-        brg = p + ang - a.pan_base                  # from the base centre, C3 sign (+ = left)
-        brg = (brg + 180) % 360 - 180
-        log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg)
-        print(f'LOCK  bearing {brg:+6.1f}  pan {p:+6.1f}  err {ang:+5.1f}  SNR {s1:4.1f} {s2:4.1f}', flush=True)
-        oled.lock(brg, f'{imu_note or "LOCK "}err {ang:+.1f}  snr {max(s1, s2):.0f}')
+        # The bearing comes from the calibration, the antenna needn't point at the source: the head stays still while
+        # the source is within --deadband and only re-centres (by the median of the last angles) beyond it, then waits
+        # for the servo to stop, so no correction is chasing the previous one (the old 0.7-per-update loop overshot).
+        brg = (p + ang - a.pan_base + 180) % 360 - 180      # from the base centre, C3 sign (+ = left)
+        if t_moved:
+            # After a re-centre the first readings can be off by 10-15 deg for ~1 s (15 Nov: the reported pan is the
+            # command, the head lags/rings): use readings again once two in a row agree, at most 3 s after the move.
+            ok = prev is not None and abs((brg - prev + 180) % 360 - 180) < 2 or time.time() - t_moved > 3
+            prev = brg
+            if not ok:
+                log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg, settling=True)
+                print(f'SETTLE bearing {brg:+6.1f}  pan {p:+6.1f}  off {ang:+5.1f}', flush=True)
+                continue
+            t_moved = 0
+        brgs = (brgs + [brg])[-a.brg_avg:]
+        angs = (angs + [ang])[-3:]
+        show = brgs[-1] + float(np.median([(b - brgs[-1] + 180) % 360 - 180 for b in brgs]))
+        show = (show + 180) % 360 - 180
+        mid = float(np.median(angs))
+        move = len(angs) == 3 and abs(mid) > a.deadband
+        log(mode='lock', pan=p, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg, shown=show, move=mid if move else 0)
+        print(f'LOCK  bearing {show:+6.1f} ({brg:+6.1f})  pan {p:+6.1f}  off {ang:+5.1f}  SNR {s1:4.1f} {s2:4.1f}'
+              f'{f"  -> recentre {mid:+.1f}" if move else ""}', flush=True)
+        oled.lock(show, f'{imu_note or "LOCK "}off {ang:+.0f}  snr {max(s1, s2):.0f}')
+        if move:
+            turn(c3, mid)
+            settle(c3)
+            angs, t_moved, prev = [], time.time(), None
     print('lost', flush=True)
 
 
@@ -625,8 +661,9 @@ def main():
                     help='lock: swing a full turn when the source is this far past +-180 deg')
     ap.add_argument('--rescan-db', type=float, default=4, help='lock: scan tilt again when the SNR drops this much')
     ap.add_argument('--lost', type=float, default=2, help='s without a good update -> search')
-    ap.add_argument('--gain-lock', type=float, default=0.7, help='fraction of the measured angle corrected per update')
-    ap.add_argument('--lock-db', type=float, default=0.5, help='deg: smaller errors are left alone')
+    ap.add_argument('--deadband', type=float, default=8,
+                    help='lock: the head stays still while the source is within this many deg (bearing from the curve)')
+    ap.add_argument('--brg-avg', type=int, default=5, help='lock: shown bearing = median of this many updates')
     ap.add_argument('--side-step', type=float, default=15, help='deg per update when beyond the calibrated range')
     ap.set_defaults(uri='usb:1.2.5', fc=5800, tone=0.25, ms=12, gain=50, search=0.2)
     ap.add_argument('--no-imu', action='store_true', help='IMU unreliable: tilt by servo angle, pan by DF only')
