@@ -249,6 +249,9 @@ Measured with raw `p` pulses and the IMU (`i`, x-z angle; the BMI160 now lies fl
   angle during a `head_app` band run (cause not found: gyro calibration and IMU sign checked fine; the IMU now reads
   ~7° high, +14.3° at a measured +7°). The mechanical stop is ≈ −37°. `p` and `t` refuse anything lower, and so does
   the hold (`servoTilt`). Flashed by OTA, checked with the servo unplugged.
+- **15 Nov: IMU re-zeroed.** Platform set level by the user, servo limp: raw x-z +6.8° (50 readings, 6.2–7.3).
+  Firmware `PITCH_ZERO = 6.8` is subtracted in `accPitch()`; after flashing (home Wi-Fi OTA) pitch reads −0.1° level.
+  `i` still prints the raw x-z angle. Servo level (1693 µs) not re-checked against the new zero yet.
 - Gain ≈ 10.2–10.5 µs per platform degree; `t` still uses 11.1, so `t 50` ≈ +54°, `t -20` ≈ −22°.
 - **Stabiliser pitch changed for the new IMU mounting** (it lies flat now; before it stood on its edge, and the old
   formula gave +86° with the platform level): `accPitch()` = atan2(a_x, a_z), pitch rate = −gyro y. Checked over SPI:

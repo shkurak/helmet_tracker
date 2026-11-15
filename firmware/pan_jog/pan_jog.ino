@@ -172,7 +172,11 @@ void imuPrint() {
 // Mounting since the stand was reassembled (14 Nov 2026): the module lies flat, Z up when the platform is level, tilt
 // axis along Y; tilting up turns gravity towards +X, so pitch = atan2(ax, az), and the pitch rate is -gyro Y.
 // (7 Nov 2026 it stood on its edge: X down, tilt axis Z, pitch = atan2(ay, -ax), rate +gyro Z.)
-float accPitch(const float a[3]) { return atan2f(a[0], a[2]) * 57.2958f; }
+// 15 Nov 2026: the IMU read +6.8 deg (mean of 50, 6.2..7.3) with the platform set level by the user (it had moved
+// since 14 Nov, when 1690 us read -0.3). Subtracted here so pitch, hold and logs are from true level; `i` still
+// prints the raw x-z angle.
+const float PITCH_ZERO = 6.8f;
+float accPitch(const float a[3]) { return atan2f(a[0], a[2]) * 57.2958f - PITCH_ZERO; }
 float pitchRate(const float g[3]) { return -g[1]; }
 
 void gyroCal() {
