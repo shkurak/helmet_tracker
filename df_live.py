@@ -221,7 +221,12 @@ def add_freq_args(ap):
 def load_cal(path):
     """Monotonic stretch of the curve around 0 deg -> (angles, deltas) with deltas increasing, for np.interp."""
     c = json.loads(Path(path).read_text())
-    ang, dd = np.asarray(c["angle_deg"], float), np.asarray(c["delta_db"], float)
+    return monotonic(c["angle_deg"], c["delta_db"], path)
+
+
+def monotonic(ang, dd, name="curve"):
+    """(angles, deltas) of the monotonic stretch around 0 deg, deltas increasing (load_cal for a curve in memory)."""
+    ang, dd = np.asarray(ang, float), np.asarray(dd, float)
     u = np.unique(ang)
     dd = np.array([np.mean(dd[ang == a]) for a in u])  # repeats (e.g. 0 deg at start and end) averaged
     i0 = int(np.argmin(np.abs(u)))
@@ -234,7 +239,7 @@ def load_cal(path):
         hi += 1
     a, d = u[lo:hi + 1], dd[lo:hi + 1]
     if len(a) < 2:
-        raise SystemExit(f"{path}: no monotonic stretch around 0 deg")
+        raise SystemExit(f"{name}: no monotonic stretch around 0 deg")
     return (a, d) if sgn > 0 else (a[::-1], d[::-1])
 
 
