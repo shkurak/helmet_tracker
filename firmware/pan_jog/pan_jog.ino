@@ -26,9 +26,10 @@
 //   W <ms>       pan speed mode: low-pass time constant on the measured base rate (default 50)
 //   D            20 Hz debug stream: platform pitch, servo tilt command, heading, pan steps
 //   m            MT6701 angle once; M toggles a 5 Hz stream of step angle vs encoder angle
-//   U            Wi-Fi update mode: motors off, join the hotspot (wifi_secrets.h), wait for OTA. Reboot to leave.
+//   U            motors off and print the Wi-Fi state (OTA uploads are always accepted while Wi-Fi is up)
 //   B            reboot into the ROM bootloader on UART0 (GPIO20/21; not wired to the Pi since the SPI link)
-// The same commands work from the Pi over SPI (see "SPI link" below); replies go to the port the command came from.
+// The same commands work from the Pi over SPI (see "SPI link" below) and over Wi-Fi (see "Wi-Fi link");
+// replies go to the port the command came from.
 // MT6701 HW-994 board (I2C only, 2.2k pull-ups on board, M pad open): SDA GPIO8, SCL GPIO9, VDD 3V3, addr 0x06.
 // Angle: reg 0x03 = bits 13..6, reg 0x04 bits 7..2 = bits 5..0.
 // BMI160 (I2C, same bus as the MT6701): addr 0x68 (SAO to GND), CS to 3V3. Accel +-2 g, gyro +-2000 deg/s.
@@ -38,6 +39,7 @@
 #include "soc/rtc_cntl_reg.h"
 #include <WiFi.h>
 #include <ArduinoOTA.h>
+#include <WiFiUdp.h>
 #include "esp_ota_ops.h"
 #include "driver/spi_slave.h"
 #include "soc/gpio_reg.h"
@@ -65,6 +67,7 @@ class SpiOut : public Print {
   }
   void drop(int n) { tail = (tail + n) % N; }
 } spiOut;
+SpiOut udpOut;   // reply text for the Pi over Wi-Fi, sent with the state packets
 Print *con = &Serial;
 const int PIN_SERVO = 0;   // tilt
 const int PIN_PAN = 1;     // pan FT6335M
@@ -75,10 +78,13 @@ int servoUs = 0, servoHz = 200;
 // Measured on the assembled head, 7 Nov 2026: 180 deg over 500..2500 us (11.1 us/deg).
 // Servo -5 deg (1444 us) = platform horizontal; end stops at servo -35 deg and +45 deg.
 const float SERVO_US_PER_DEG = 2000.0 / 180.0;
-const float TILT_ZERO_US = 1693;   // 14 Nov 2026, stand reassembled: platform level (1690 us = -0.3 deg mean, +-0.4 backlash)
+// 21 Nov 2026, calibration table: platform level by a phone level at 1734 us (old stand, 14 Nov: 1693 us).
+const float TILT_ZERO_US = 1734;
 // 15 Nov 2026 (user): lower limit -20 deg platform, after the tilt hold drove the platform far below the safe angle.
 // 14 Nov: 1693 us = level, 1383 us = -30.5 deg -> 10.16 us per platform deg -> -20 deg = 1490 us.
-const int SERVO_MIN_US = 1490;
+// 21 Nov 2026, calibration table (user): lower limit = platform -30 deg. The tilt linkage has play (can't be tightened),
+// so the point was searched from level downwards: 1330 us = -30.4..-30.6 deg coming down, -31.3 coming up (IMU, 3 runs).
+const int SERVO_MIN_US = 1330;
 const int SERVO_MAX_US = 2275;   // 14 Nov 2026, stand reassembled: platform +55 deg (2263 us = +53.9 deg measured)
 const int SERVO_BITS = 14;
 const int PIN_SDA = 8, PIN_SCL = 9, ENC_ADDR = 0x06;
@@ -95,15 +101,23 @@ unsigned long lastStep = 0, lastUpd = 0;
 String line;   // command line from USB
 bool stream = false, imuStream = false;
 bool imuOk = false;
-// Wi-Fi update mode (U): motors off, joins WIFI_SSID, waits for an OTA upload. Normal running has Wi-Fi off, because
-// on the single-core C3 the Wi-Fi stack would interrupt the step loop and the 200 Hz stabiliser.
-// 15 Nov 2026: with HOME_SSID/HOME_PASS in wifi_secrets.h it tries the home network first (HOME_WAIT_MS), then the
-// phone hotspot, so on the bench the laptop can flash it without leaving the home Wi-Fi.
-bool maint = false, otaUp = false;
-const char *maintSsid = WIFI_SSID;
-unsigned long maintStart = 0;
-bool maintFallback = true;           // false while the home network is being tried
+// Until 18 Nov 2026 Wi-Fi was on only in the U update mode (worry: the Wi-Fi stack interrupting the step loop and the
+// 200 Hz stabiliser); now it is always on, see "Wi-Fi link" below.
+// 18 Nov 2026 (user): the Pi and the C3 are separated (fixed antennas on the helmet, the C3 turns the calibration
+// table), so Wi-Fi is now always on: home network first, then the hotspot, alternating every HOME_WAIT_MS until one
+// connects. The control loop tolerates the Wi-Fi stack's pauses (dt is clamped; the servos are hardware PWM).
+// Wi-Fi link (UDP): the Pi sends "#<n> <command>" to port UDP_PORT; any packet from it (also its 1 Hz keepalive "@")
+// makes it the Pi. A command runs once per number n (the Pi resends until acked). Every 20 ms the C3 sends the Pi:
+//   'C' '3' | ack u16 (last command number) | k u8 frames | k x 27-byte state frames (as on SPI) | text n u16 | text
+// It broadcasts "C3HELLO" to port UDP_PORT + 1 once a second so a Pi program can find it.
 const unsigned long HOME_WAIT_MS = 15000;
+const uint16_t UDP_PORT = 4210;
+WiFiUDP udp;
+bool netUp = false, otaUp = false, piKnown = false;
+const char *netSsid = WIFI_SSID;
+unsigned long netStart = 0, lastHello = 0;
+IPAddress piIp; uint16_t piPort = 0;
+uint16_t lastCmdN = 0;
 // Rollback: a new image is marked good only after it has run 10 s; if it crashes before that, the bootloader goes
 // back to the previous one.
 bool verifyRollbackLater() { return true; }
@@ -175,9 +189,13 @@ void imuPrint() {
 // 15 Nov 2026: the IMU read +6.8 deg (mean of 50, 6.2..7.3) with the platform set level by the user (it had moved
 // since 14 Nov, when 1690 us read -0.3). Subtracted here so pitch, hold and logs are from true level; `i` still
 // prints the raw x-z angle.
-const float PITCH_ZERO = 6.8f;
-float accPitch(const float a[3]) { return atan2f(a[0], a[2]) * 57.2958f - PITCH_ZERO; }
-float pitchRate(const float g[3]) { return -g[1]; }
+// 21 Nov 2026, calibration table: the tilt axis is the module's X, and tilting up turns gravity towards -Y
+// (t +3 -> y-z angle -3.5), so pitch = -atan2(ay, az) and the pitch rate is -gyro X. At level (phone level) the
+// re-strapped module read y-z -0.9, subtracted here. Its x-z reads -9.9 at level: the module is rolled on its strap
+// (not used by pitch; heading uses the whole gravity vector, so the roll does not matter there).
+const float PITCH_ZERO = 0.9f;
+float accPitch(const float a[3]) { return -atan2f(a[1], a[2]) * 57.2958f - PITCH_ZERO; }
+float pitchRate(const float g[3]) { return -g[0]; }
 
 void gyroCal() {
   float sum[3] = {0, 0, 0}, g[3], a[3]; int n = 0;
@@ -233,7 +251,7 @@ void imuLost() {
 }
 
 void imuRetry(unsigned long nowMs) {
-  if (maint || nowMs - lastImuTry < 1000 || pos != target || fabsf(vel) > 0.5f) return;   // init blocks ~0.2 s
+  if (nowMs - lastImuTry < 1000 || pos != target || fabsf(vel) > 0.5f) return;   // init blocks ~0.2 s
   lastImuTry = nowMs;
   if (!imuInit()) return;
   float g[3], a[3];
@@ -335,7 +353,6 @@ void handle(String c) {
   char k = c[0];
   String rest = c.substring(1); rest.trim();
   float x = rest.toFloat();
-  if (maint && strchr("ejgtphzH", k)) { con->println("update mode: motion off, reboot to leave"); return; }
   switch (k) {
     case 'e': setEnable(x != 0); status(); break;
     case 'z': con->println("z: pan servo is absolute, 0 = 1500 us"); break;
@@ -394,16 +411,10 @@ void handle(String c) {
     case 'm': { float a = readEnc();
                 if (a < 0) con->println("enc: no answer at 0x06 (check SDA/SCL/VDD/GND)");
                 else con->printf("enc %.2f deg\n", a); break; }
-    case 'U': maint = true; hold = 0; setEnable(false); ledcWrite(PIN_SERVO, 0); servoUs = 0;
-              WiFi.mode(WIFI_STA);
-              WiFi.setTxPower(WIFI_POWER_8_5dBm);   // SuperMini: full power often fails to connect (antenna layout)
-#ifdef HOME_SSID
-              maintSsid = HOME_SSID; maintFallback = false; WiFi.begin(HOME_SSID, HOME_PASS);
-#else
-              maintSsid = WIFI_SSID; WiFi.begin(WIFI_SSID, WIFI_PASS);
-#endif
-              maintStart = millis();
-              con->printf("update mode: motors off, joining %s. Reboot to leave.\n", maintSsid); break;
+    case 'U': hold = 0; setEnable(false); ledcWrite(PIN_SERVO, 0); servoUs = 0;
+              con->printf("motors off. Wi-Fi %s %s, %s, rssi %d dBm, Pi %s\n", netSsid, netUp ? "up" : "connecting",
+                          WiFi.localIP().toString().c_str(), WiFi.RSSI(), piKnown ? piIp.toString().c_str() : "none");
+              break;
     case 'B': // reboot into the ROM bootloader on UART0 = GPIO20/21, for esptool on the Pi (--before no_reset)
               con->println("bootloader: flash with esptool now"); con->flush(); delay(20);
               setEnable(false); ledcWrite(PIN_SERVO, 0);
@@ -462,17 +473,113 @@ void spiPoll() {   // collect a finished transfer: run the Pi's command text
   }
 }
 
-void sendState() {
-  static uint16_t seq = 0;
-  if (spiBusy) { seq++; return; }   // the Pi hasn't taken the last one: skip (the gap shows in seq)
-  uint8_t *f = spiTx; int i = 0;
+void buildFrame(uint8_t *f, uint16_t seq) {
+  int i = 0;
   auto put = [&](const void *p, int n) { memcpy(f + i, p, n); i += n; };
   f[i++] = 0xA5; f[i++] = 0x5A;
   uint32_t t = millis(); float pan = deg(pos);
   uint8_t flags = (hold & 3) | (enabled ? 4 : 0) | (imuOk ? 8 : 0);
   put(&seq, 2); put(&t, 4); put(&pitch, 4); put(&yaw, 4); put(&pan, 4); put(&tiltCmd, 4); put(&flags, 1);
   uint16_t c = crc16(f + 2, i - 2); put(&c, 2);
+}
+
+// Wi-Fi link: collect state frames, send them in pairs with the reply text to the Pi.
+const int UDP_FRAMES = 2, UDP_TEXT_MAX = 400;
+uint8_t udpPkt[5 + UDP_FRAMES * FRAME_LEN + 2 + UDP_TEXT_MAX];
+int udpNf = 0;
+void udpFrame(const uint8_t *fr) {
+  if (!netUp || !piKnown) { udpNf = 0; return; }
+  memcpy(udpPkt + 5 + udpNf * FRAME_LEN, fr, FRAME_LEN);
+  if (++udpNf < UDP_FRAMES) return;
+  int i = 5 + udpNf * FRAME_LEN;
+  uint16_t tn = udpOut.peek(udpPkt + i + 2, UDP_TEXT_MAX);
+  udpPkt[0] = 'C'; udpPkt[1] = '3'; memcpy(udpPkt + 2, &lastCmdN, 2); udpPkt[4] = udpNf;
+  memcpy(udpPkt + i, &tn, 2);
+  udp.beginPacket(piIp, piPort); udp.write(udpPkt, i + 2 + tn); udp.endPacket();
+  udpOut.drop(tn);   // UDP: text lost with a lost packet is gone (the state frames are what the Pi relies on)
+  udpNf = 0;
+}
+
+void netBegin() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);   // SuperMini: full power often fails to connect (antenna layout)
+  WiFi.setSleep(false);                 // modem sleep would delay packets by up to the beacon interval
+#ifdef HOME_SSID
+  netSsid = HOME_SSID; WiFi.begin(HOME_SSID, HOME_PASS);
+#else
+  netSsid = WIFI_SSID; WiFi.begin(WIFI_SSID, WIFI_PASS);
+#endif
+  netStart = millis();
+}
+
+void netPoll() {
+  bool up = WiFi.status() == WL_CONNECTED;
+  if (up != netUp) {
+    netUp = up;
+    if (up) {
+      udp.begin(UDP_PORT);
+      if (!otaUp) {
+        otaUp = true;
+        ArduinoOTA.setHostname("helmet-c3");
+        ArduinoOTA.setPassword(OTA_PASS);
+        ArduinoOTA.onStart([]() { hold = 0; setEnable(false); ledcWrite(PIN_SERVO, 0); servoUs = 0;
+                                  con->println("ota: receiving, motors off"); });
+        ArduinoOTA.onEnd([]() { con->println("ota: done, rebooting"); });
+        ArduinoOTA.onError([](ota_error_t e) { con->printf("ota: error %u\n", e); });
+        ArduinoOTA.begin();
+      }
+      Serial.printf("wifi: %s at %s, rssi %d dBm\n", netSsid, WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    } else {
+      Serial.println("wifi: lost");
+      netStart = millis();
+    }
+  }
+  if (!up) {
+#ifdef HOME_SSID
+    if (millis() - netStart > HOME_WAIT_MS) {   // alternate home <-> hotspot until one connects
+      bool home = netSsid == (const char *)WIFI_SSID;
+      netSsid = home ? HOME_SSID : WIFI_SSID;
+      WiFi.disconnect();
+      WiFi.begin(netSsid, home ? HOME_PASS : WIFI_PASS);
+      netStart = millis();
+      Serial.printf("wifi: trying %s\n", netSsid);
+    }
+#endif
+    return;
+  }
+  ArduinoOTA.handle();
+  int n;
+  while ((n = udp.parsePacket()) > 0) {
+    char b[96];
+    int k = udp.read((uint8_t *)b, sizeof(b) - 1);
+    if (k <= 0) continue;
+    b[k] = 0;
+    piIp = udp.remoteIP(); piPort = udp.remotePort(); piKnown = true;
+    if (b[0] != '#') continue;          // "@" keepalive: only marks the Pi
+    char *sp = strchr(b, ' ');
+    uint16_t cn = (uint16_t)atoi(b + 1);
+    if (cn == lastCmdN) continue;       // a resend of a command that already ran
+    lastCmdN = cn;
+    String c = sp ? String(sp + 1) : String("");
+    c.trim();
+    if (c.length()) { con = &udpOut; handle(c); }
+  }
+  if (millis() - lastHello > 1000) {   // always: a restarted Pi program finds the C3 again
+    lastHello = millis();
+    udp.beginPacket(IPAddress(255, 255, 255, 255), UDP_PORT + 1);
+    udp.print("C3HELLO");
+    udp.endPacket();
+  }
+}
+
+void sendState() {
+  static uint16_t seq = 0;
+  uint8_t fr[FRAME_LEN];
+  buildFrame(fr, seq);
   seq++;
+  udpFrame(fr);
+  if (spiBusy) return;   // the Pi hasn't taken the last one (or no Pi on the SPI pins): skip
+  memcpy(spiTx, fr, FRAME_LEN);
   spiTextN = spiOut.peek(spiTx + FRAME_LEN + 1, TEXT_MAX);
   spiTx[FRAME_LEN] = spiTextN;
   memset(spiTx + FRAME_LEN + 1 + spiTextN, 0, TEXT_MAX - spiTextN);
@@ -490,6 +597,7 @@ void setup() {
   ledcWrite(PIN_SERVO, 0);   // no pulses until 'p': the servo stays where it is
   ledcAttach(PIN_PAN, panHz, SERVO_BITS);
   setEnable(false);   // pan limp until e1
+  netBegin();
   delay(1500);
   con->println("pan_jog ready (servo pan). e1 = pan to 0 (1500 us), then j 10 / g -30; t 0 for tilt");
   status();
@@ -498,26 +606,7 @@ void setup() {
 void loop() {
   static bool marked = false;
   if (!marked && millis() > 10000) { marked = true; esp_ota_mark_app_valid_cancel_rollback(); }
-  if (maint) {
-    if (!otaUp && !maintFallback && WiFi.status() != WL_CONNECTED && millis() - maintStart > HOME_WAIT_MS) {
-      maintFallback = true; maintSsid = WIFI_SSID;
-      WiFi.disconnect();
-      WiFi.begin(WIFI_SSID, WIFI_PASS);
-      con->printf("update mode: home network not found, joining %s\n", WIFI_SSID);
-    }
-    if (!otaUp && WiFi.status() == WL_CONNECTED) {
-      otaUp = true;
-      ArduinoOTA.setHostname("helmet-c3");
-      ArduinoOTA.setPassword(OTA_PASS);
-      ArduinoOTA.onStart([]() { con->println("ota: receiving"); });
-      ArduinoOTA.onEnd([]() { con->println("ota: done, rebooting"); });
-      ArduinoOTA.onError([](ota_error_t e) { con->printf("ota: error %u\n", e); });
-      ArduinoOTA.begin();
-      con->printf("update mode: %s at %s, rssi %d dBm, waiting for upload\n", maintSsid,
-                  WiFi.localIP().toString().c_str(), WiFi.RSSI());
-    }
-    if (otaUp) ArduinoOTA.handle();
-  }
+  netPoll();   // Wi-Fi: OTA, commands from the Pi over UDP
   spiPoll();   // commands from the Pi, same text as over USB
   static unsigned long lastTx = 0;
   unsigned long tx = micros();
