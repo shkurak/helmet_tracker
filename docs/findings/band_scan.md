@@ -4,7 +4,7 @@ Offline test: `experiments/mavic_snr_2026-11-20/test_scan.py` (outputs `test_sca
 
 **Tool: `band_scan.py`.** It does the same steps, with the measures shared from `df_live.measure_band` / `measure_cp`
 (head_app uses them too).
-- `python3 band_scan.py`: sweeps until Ctrl-C and prints each source as type, MHz, channel, width, excess, peakiness,
+- `python3 src/band_scan.py`: sweeps until Ctrl-C and prints each source as type, MHz, channel, width, excess, peakiness,
   CP, SNR1/SNR2 and dDB. Logs go to `logs/band_scan.jsonl`.
 - `--save DIR`: keeps each sweep's raw step spectra (npz), for the first bench check: with nothing transmitting, is the
   Pluto floor shape the same at every step? Watch the printed "residual excess" (it must stay under `--thr` 3 %).
@@ -62,7 +62,7 @@ Offline test: `experiments/mavic_snr_2026-11-20/test_scan.py` (outputs `test_sca
 
 ## To-do
 
-- [ ] **Pluto, nothing transmitting** (do first): `python3 band_scan.py --count 5 --save logs/scan_bench --label "floor, no TX"`.
+- [ ] **Pluto, nothing transmitting** (do first): `python3 src/band_scan.py --count 5 --save logs/scan_bench --label "floor, no TX"`.
   - The residual excess must stay under `--thr` (3 %) with 0 sources.
   - From the saved spectra: is the floor shape the same at every step? (Per offset bin, the spread across the 20 steps
     should be about the noise, ~2 %.) If it changes with the LO, the median floor fails and we need a stored per-step floor.

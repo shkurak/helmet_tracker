@@ -50,7 +50,7 @@ hackrf_transfer -a 0 -p 0 -l 40 -g 20 -s 20000000 -f 5785000000 -n 100000000 -r 
 
 HackRF sees at most 20 MHz of instantaneous spectrum, so a wide link may be only partly visible in one I/Q recording. `hackrf_sweep` covers the full band over time; its CSV power values are **relative**, not calibrated dBm or a DJI-specific RSSI. If the spectrum shows clipping/false peaks, reduce IF/baseband gain and repeat the entire comparison series with the new fixed settings.
 
-`rf_scan.py` automates the comparison: run `python3 rf_scan.py --save-baseline off.json` during stages 0–1, then `python3 rf_scan.py --baseline off.json --watch --dwell --png` once the aircraft is linked. It flags sources absent from the baseline as NEW and logs every scan to `scan_log.jsonl`. It stores only its summary and the `--png` waterfalls, so still save a raw `hackrf_sweep` recording per stage. The HackRF serves one program at a time: stop one before starting the other.
+`rf_scan.py` automates the comparison: run `python3 legacy/early_rf_2026-10/rf_scan.py --save-baseline off.json` during stages 0–1, then `python3 legacy/early_rf_2026-10/rf_scan.py --baseline off.json --watch --dwell --png` once the aircraft is linked. It flags sources absent from the baseline as NEW and logs every scan to `scan_log.jsonl`. It stores only its summary and the `--png` waterfalls, so still save a raw `hackrf_sweep` recording per stage. The HackRF serves one program at a time: stop one before starting the other.
 
 ## Flight sequence, in priority order
 

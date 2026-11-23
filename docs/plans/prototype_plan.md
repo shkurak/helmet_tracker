@@ -253,7 +253,7 @@ labels `cable pad20 phone cw g* amp *` in `logs/df_live.jsonl`.
   tracking after warm-up (`in_voltage_quadrature_tracking_en` = 0) and check ΔdB stays flat on a cold boot;
   (c) log 0x171/0x173 with every reading and correct ΔdB by the fit above, or reject readings while they ramp. Untested: whether (b) holds over a
   field session; whether the Mavic's wideband signal makes the tracking behave differently; Pluto gains ≠ 50.
-  Unattended repeat: `./cold_cycle.sh <name> [qtrack 1|0]` (no unplugging: the laptop can't cut USB power without root,
+  Unattended repeat: `bench/cold_cycle.sh <name> [qtrack 1|0]` (no unplugging: the laptop can't cut USB power without root,
   so it sleeps the AD9361 via ENSM until it stops cooling, reboots the Pluto and runs the same test; the Zynq stays on).
   The AD9361 temp sensor freezes in ENSM sleep; 2 s in alert reads it (36.8 → 30.7 °C after 2 min asleep).
   Caveat: the Zynq stays at ~53 °C (XADC) with the AD9361 asleep, so the board stays hot (the case feels ≥ 50 °C);

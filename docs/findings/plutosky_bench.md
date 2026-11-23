@@ -97,7 +97,7 @@ is the problem at 5.8 GHz**. It behaves like a 2.4 GHz antenna.
 ## Tools
 
 ```
-python3 pluto_live.py --fc 2472 --gain 40 --rx 1        # live level, burst duty and 10/20 ms frame score, ~1 line/s
-python3 pluto_check.py --rx 1 --fc 2472 --gain 30 --base base2472.npy   # one capture vs a baseline (first run saves it)
+python3 legacy/early_rf_2026-10/pluto_live.py --fc 2472 --gain 40 --rx 1        # live level, burst duty and 10/20 ms frame score, ~1 line/s
+python3 legacy/early_rf_2026-10/pluto_check.py --rx 1 --fc 2472 --gain 30 --base base2472.npy   # one capture vs a baseline (first run saves it)
 iio_attr -u ip:192.168.2.1 -c ad9361-phy temp0 input    # AD9361 temperature (m°C)
 ```

@@ -11,7 +11,7 @@ Date: 2026-10-10
 - A powered external LNA (WYDZ-LNA-10M-6GHz, 20 dB) adds roughly +20–25 dB of signal-to-noise at 5.8 GHz. Keep the HackRF amp **off**.
 - Next: a purpose-built 5.8 GHz antenna (FPV SMA, or a dual-band 2.4/5 GHz one with an RP-SMA → SMA adapter) is the real fix.
   Measure it with the same script and setup:
-  `for i in 1 2 3; do python3 wifi_measure.py --label <name>_$i | tail -5; done` (stop the SDR++ source first).
+  `for i in 1 2 3; do python3 legacy/early_rf_2026-10/wifi_measure.py --label <name>_$i | tail -5; done` (stop the SDR++ source first).
 
 ## Setup
 

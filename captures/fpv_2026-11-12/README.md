@@ -2,7 +2,7 @@
 
 Analog FPV drone, VTX on **band E channel 3 = 5665 MHz**. HackRF One (fw n_250816), trimmed "4G" strip antenna,
 no external LNA. All files: `hackrf_transfer -r`, centre 5665 MHz, **20 Msps**, 8-bit interleaved I/Q (`.cs8`).
-`.cs8` files are git-ignored (local only, ~2.5 GB). Check any file with `python3 capstat.py <file>`.
+`.cs8` files are git-ignored (local only, ~2.5 GB). Check any file with `python3 legacy/early_rf_2026-10/capstat.py <file>`.
 
 | File | Scene | Gains (LNA/VGA/amp) | Usable | Level |
 |---|---|---|---|---|
@@ -26,7 +26,7 @@ Replay (looped; HackRF TX at 5.8 GHz is only about −10…0 dBm vs 27 dBm VTX, 
 
     hackrf_transfer -t captures/fpv_2026-11-12/E3_500mW_2m_clean17s.cs8 -f 5665000000 -s 20000000 -x 47 -a 1 -R
 
-Video decode (`python3 fpv_video_decode.py <file> --start S --fields N --out x.png`, colour by default, `--mono` for greyscale):
+Video decode (`python3 src/fpv_video_decode.py <file> --start S --fields N --out x.png`, colour by default, `--mono` for greyscale):
 - **PAL**, line 64.000 µs, sync = low frequency (about −3.7 MHz). Betaflight OSD: DISARMED, 6S 22.3 V (3.70 V/cell), 0.7 A.
 - decoded_500mW.png: clean picture. decoded_25mW.png: still readable, visible FM noise pattern (21 dB SNR).
 - decoded_*_colour.png: PAL colour from the burst (ACC + 2-line PAL averaging). Scene is mostly grey/beige with a blue spot bottom-left;
@@ -72,7 +72,7 @@ drone 500 mW is 45 dB stronger. Extra loss vs 2 m = 20·log10(d / 2 m).
 
 ## Live picture on the Pluto
 
-`python3 pluto_video_live.py --gain 50 --noise -44.4` — burst mode (60 ms at 20 MS/s per update, USB 2.0 can't stream
+`python3 src/pluto_video_live.py --gain 50 --noise -44.4` — burst mode (60 ms at 20 MS/s per update, USB 2.0 can't stream
 20 MS/s), ~1.6 updates/s, colour; title shows band, SNR, sync share (98 % = perfect), peak/CLIP.
 Test at 370 m level: 17/19 updates clean (98 % sync), 2 noisy with 15–22 % sync and one tear. Not the file (98 % sync
 everywhere) and not HackRF TX (steady 40 MB/s); suspects Wi-Fi ch 132 overlapping 5665 MHz or a Pluto buffer glitch

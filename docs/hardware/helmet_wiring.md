@@ -46,11 +46,11 @@ The Pluto takes its power from the power bank on DEBUG USB-C, as before.
 
 **Check after wiring** (on the Pi):
 1. `i2cdetect -y 1` shows both **3c** (OLED) and **68** (BMI160).
-2. `python3 imu_pi.py --raw` prints chip id 0xD1. With the helmet level, |a| ≈ 1.00 and the accel is ≈ (0, 0, +1).
-3. `python3 imu_pi.py`: keep still for the gyro calibration. Then check the signs: turn right → heading +,
+2. `python3 src/imu_pi.py --raw` prints chip id 0xD1. With the helmet level, |a| ≈ 1.00 and the accel is ≈ (0, 0, +1).
+3. `python3 src/imu_pi.py`: keep still for the gyro calibration. Then check the signs: turn right → heading +,
    nose up → pitch +, right side down → roll +.
 4. **Drift and scale tests** (the paper budget is ≤ 10° per ~1 min scan):
-   - **Still:** `python3 imu_pi.py --log logs/imu_drift_still.jsonl --secs 300`, helmet on the table, 5 min.
+   - **Still:** `python3 src/imu_pi.py --log logs/imu_drift_still.jsonl --secs 300`, helmet on the table, 5 min.
    - **Walking:** the same command with `logs/imu_drift_walk.jsonl`, helmet worn, walking, returning to the start
      direction at the end.
    - **Scale:** 3 full turns to a mark. Heading should read ±1080. If it's off, `--gscale` = 1080 / reading.
@@ -462,7 +462,7 @@ still speak UART until they are ported.)
 - **Commands from the Pi:** the C3 takes the same text commands on the Pi UART as over USB (lines ≤ 64 chars).
   Replies and text streams go to the port the last command came from; on the UART they arrive between the binary
   frames. `c3.py` sends commands and prints the text (cuts out the frames, carries a frame split across two reads
-  over to the next one), e.g. `python3 c3.py 'l -20 20' e1 z 'g 5'`. A 15-command run (tilt, `e1`, `z`, `g 5`,
+  over to the next one), e.g. `python3 src/c3.py 'l -20 20' e1 z 'g 5'`. A 15-command run (tilt, `e1`, `z`, `g 5`,
   `g 0`, `e0`): all replies right, 753 frames in 7.6 s, 0 lost. Serial1 has a 1 kB TX buffer so a reply doesn't
   block the step loop.
 - **Only one program may open `/dev/serial0`.** Running `pi_state.py` next to `c3.py` crashed it ("multiple access
@@ -489,7 +489,7 @@ still speak UART until they are ported.)
   under the home network's 0, so the Pi picks home when both are there and the hotspot in the field. Test (switched
   over and back by a script): joined in a few seconds, 10.197.10.159 from the phone's DHCP, ping 8.8.8.8 ~64 ms
   through the phone. In the field: reach the Pi at `helmet.local` or the address in the phone's hotspot client list
-  (not tested whether this phone passes mDNS); `python3 c3.py U` on the Pi prints the C3's hotspot address.
+  (not tested whether this phone passes mDNS); `python3 src/c3.py U` on the Pi prints the C3's hotspot address.
 - Bench pan range: the short Pluto–Pi cable was replaced, the head turns ±180° again (firmware default limits).
 - [ ] Test rollback with a deliberately crashing image; test `B` + esptool from the Pi.
 

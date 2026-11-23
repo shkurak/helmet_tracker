@@ -66,10 +66,10 @@ Date: 2026-10-13, 13:24–13:54. Indoors, drone on the ground a few metres from 
 ## Tools
 
 ```
-python3 rf_scan.py --bands 5g8 ...                               # single-sweep source finder (5g8 = 5700-5900 MHz)
-python3 mavic_watch.py --save-baseline base_5g8_mean.npz         # drone OFF, LNA ON
-python3 mavic_watch.py --baseline base_5g8_mean.npz > logs/x.log # averaged detector, one line per ~4 s pass
-tail -n +1 -F logs/x.log | python3 -u link_tracker.py            # prints only LINK / LOST channel changes
+python3 legacy/early_rf_2026-10/rf_scan.py --bands 5g8 ...                               # single-sweep source finder (5g8 = 5700-5900 MHz)
+python3 legacy/early_rf_2026-10/mavic_watch.py --save-baseline base_5g8_mean.npz         # drone OFF, LNA ON
+python3 legacy/early_rf_2026-10/mavic_watch.py --baseline base_5g8_mean.npz > logs/x.log # averaged detector, one line per ~4 s pass
+tail -n +1 -F logs/x.log | python3 -u legacy/early_rf_2026-10/link_tracker.py            # prints only LINK / LOST channel changes
 hackrf_transfer -r rec.cs8 -f 5819500000 -s 20000000 -b 20000000 -n 100000000 -l 40 -g 20 -a 0   # 5 s IQ
 inspectrum rec.cs8                                               # view frames, sample rate 20e6
 ```

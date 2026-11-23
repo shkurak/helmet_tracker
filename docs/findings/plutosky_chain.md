@@ -154,7 +154,7 @@ Wiring: `HackRF → barrel → splitter → cable A/B → RX1/RX2`, TX gain 27, 
 | M3 | out1 → B → RX1, out2 → A → RX2 (swap at Pluto) | S − C + R |
 | M4 | out2 → B → RX1, out1 → A → RX2 (swap at splitter) | −S − C + R |
 
-Result (`python3 swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4 "hk0 M4:"`, full table in
+Result (`python3 bench/swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4 "hk0 M4:"`, full table in
 `logs/swap_solve_hk0.txt`):
 
 | MHz | 5500 | 5600 | 5700 | 5800 | 5820 | 5900 | 6000 |
@@ -592,9 +592,9 @@ goes in front of the splitter; the plain path is the reference for the limiter's
   splitter acceptance test: this rewiring voids K.
 
 ```
-python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "limpow A dotCable"
-python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --open-path 1 --label "limpow A leak"
-python3 part_solve.py level --run "limpow A dotCable" --path 1 --leak "limpow A leak" --dbm0 <42 - A>
+python3 bench/chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "limpow A dotCable"
+python3 bench/chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --open-path 1 --label "limpow A leak"
+python3 bench/part_solve.py level --run "limpow A dotCable" --path 1 --leak "limpow A leak" --dbm0 <42 - A>
 ```
 
 ### LNA need test (2026-10-15, 14:30–15:50, valid)
@@ -692,11 +692,11 @@ Logs: `logs/snr_test.jsonl` (labels above), `logs/snr_test_*.log`, `logs/snr_com
 `logs/part_solve_comp4b_limA_pluto_dotCable.txt`.
 
 ```
-python3 snr_test.py --label "snr bare"                     # ~12 s; --freq, --txgain 0-10, --gains
-python3 snr_test.py --label "snr LNA@1"
-python3 snr_test.py --compare "snr bare" "snr LNA@1" --path 1
-python3 chain_compare.py --source hackrf --txgain 5 --gain 62 --freqs 5500:6000:10 --label "lnasweep ..."
-python3 part_solve.py insert --base "comp6 final M1b retight" --with "lnasweep ..." --path 1
+python3 bench/snr_test.py --label "snr bare"                     # ~12 s; --freq, --txgain 0-10, --gains
+python3 bench/snr_test.py --label "snr LNA@1"
+python3 bench/snr_test.py --compare "snr bare" "snr LNA@1" --path 1
+python3 bench/chain_compare.py --source hackrf --txgain 5 --gain 62 --freqs 5500:6000:10 --label "lnasweep ..."
+python3 bench/part_solve.py insert --base "comp6 final M1b retight" --with "lnasweep ..." --path 1
 ```
 
 ### Over-the-air: new Wi-Fi antenna vs trimmed strip (2026-10-16, 16:22)
@@ -821,19 +821,19 @@ Trimmed strip back on RX2, new antenna still rotated, two sweeps back to back (1
 ## Tools
 
 ```
-python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --freqs 5500:6000:10 --label "..."   # 25-65 s
-python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --live --freqs 5820                          # live
-python3 chain_compare.py --source hackrf --txgain 27 --gain 50 --lo 5819.5 --offsets=-9:9:1 --label "..."     # baseband, ~20 s
-python3 swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4 "hk0 M4:"   # splitter / cable / input split
-python3 part_solve.py insert --base "<label>" --with "<label>" --path 1   # one part's loss / phase / group delay
-python3 part_solve.py swap --a "<label>" --b "<label>"                    # difference of two parts swapped between paths
-python3 part_solve.py chain --a "<label>" --b "<label>" --out cal/x.json  # chain 2 / chain 1, splitter cancelled, to JSON
-python3 chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "..."  # level steps, ~1 min
-python3 part_solve.py level --run "<label>" --path 1 [--leak "<label>"] [--dbm0 X]   # limiter compression / phase against input
-python3 snr_test.py --label "..."; python3 snr_test.py --compare "<without>" "<with>" --path 1   # SNR vs RX gain, ~12 s
-python3 chain_compare.py --gain 30 --txatt 30 --freqs 5500:6000:5 --reps 2 --label "..."   # Pluto TX1 source, ~40 s
-python3 antenna_compare.py --freqs 5650:5950:25 --label "..."    # HackRF CW over the air (Pluto gain 60, TX 47)
-python3 antenna_compare.py --live --freqs 5800                   # live RX1/RX2 while moving antennas
+python3 bench/chain_compare.py --source hackrf --txgain 27 --gain 50 --freqs 5500:6000:10 --label "..."   # 25-65 s
+python3 bench/chain_compare.py --source hackrf --txgain 27 --gain 50 --live --freqs 5820                          # live
+python3 bench/chain_compare.py --source hackrf --txgain 27 --gain 50 --lo 5819.5 --offsets=-9:9:1 --label "..."     # baseband, ~20 s
+python3 bench/swap_solve.py --m1 "hk0 M1:" --m2 "hk0 M2:" --m3 "hk0 M3:" --m4 "hk0 M4:"   # splitter / cable / input split
+python3 bench/part_solve.py insert --base "<label>" --with "<label>" --path 1   # one part's loss / phase / group delay
+python3 bench/part_solve.py swap --a "<label>" --b "<label>"                    # difference of two parts swapped between paths
+python3 bench/part_solve.py chain --a "<label>" --b "<label>" --out cal/x.json  # chain 2 / chain 1, splitter cancelled, to JSON
+python3 bench/chain_compare.py --source hackrf --freqs 5820 --gain 10 --txgains 25:47:1 --amp-txgains 27:47:1 --label "..."  # level steps, ~1 min
+python3 bench/part_solve.py level --run "<label>" --path 1 [--leak "<label>"] [--dbm0 X]   # limiter compression / phase against input
+python3 bench/snr_test.py --label "..."; python3 bench/snr_test.py --compare "<without>" "<with>" --path 1   # SNR vs RX gain, ~12 s
+python3 bench/chain_compare.py --gain 30 --txatt 30 --freqs 5500:6000:5 --reps 2 --label "..."   # Pluto TX1 source, ~40 s
+python3 bench/antenna_compare.py --freqs 5650:5950:25 --label "..."    # HackRF CW over the air (Pluto gain 60, TX 47)
+python3 bench/antenna_compare.py --live --freqs 5800                   # live RX1/RX2 while moving antennas
 ```
 
 Logs: `logs/chain_compare.jsonl` (valid: `run7-fine`, `hk0 M1:`…`hk0 M4:`, `reboot test A1…C`, `comp0`…`comp5b`,

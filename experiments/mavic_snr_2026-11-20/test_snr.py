@@ -1,8 +1,8 @@
 """Mavic SNR / dDB methods on 12 ms two-channel pieces: band (head_app --band), burst (df_live.measure_wideband),
 cp (cyclic-prefix correlation folded over the 0.5 ms slot). Mavic recording + added noise, FPV recording alone,
 and Mavic with co-channel FPV from another direction."""
-import sys, numpy as np
-sys.path.insert(0, '/home/ivan/education/projects/mavic_finder')
+import os, sys, numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))   # df_live
 import df_live
 fs = 20e6; L = 240000; NCP = 1333; WCP = 94; SLOT = 199997.31 / 20; NSYM = 7
 rng = np.random.default_rng(1)
