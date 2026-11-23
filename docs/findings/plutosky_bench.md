@@ -74,7 +74,7 @@ is the problem at 5.8 GHz**. It behaves like a 2.4 GHz antenna.
 - The replay shows less burst contrast than the original (+9 vs +12.7 dB). It re-transmits the recorded HackRF noise between
   bursts, and the recording's DC spike goes out as a carrier at the centre.
 - The recording itself is steady: across 50 blocks of 100 ms, the burst level is +11.5 to +12.8 dB over the floor, the duty is 39–46%,
-  and the floor varies by 0.1 dB (`scans/20261013_mavic_recording_level_vs_time.png`).
+  and the floor varies by 0.1 dB (`captures/rf_scans/20261013_mavic_recording_level_vs_time.png`).
 
 ## Level stability (TX gain 30, Pluto gain 40, nobody moving)
 

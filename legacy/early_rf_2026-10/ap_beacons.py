@@ -68,7 +68,7 @@ def main():
         for c in cl:
             print(f"  {c['phase_ms']:>9.2f} {c['beacons']:>8} {c['duration_us']:>7} "
                   f"{c['level_dB']:>6.1f}dB {c['iqr_dB']:>5.1f}")
-        with open("ap_log.jsonl", "a") as fh:
+        with open("logs/ap_log.jsonl", "a") as fh:
             fh.write(json.dumps({"label": args.label, "time": datetime.datetime.now().isoformat(timespec="seconds"),
                                  "freq_MHz": args.freq, "lna": args.lna, "vga": args.vga, "amp": args.amp,
                                  "floor_dBFS": round(floor, 1), "clip_pct": round(clip, 3), "aps": cl}) + "\n")

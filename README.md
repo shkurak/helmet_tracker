@@ -29,10 +29,10 @@ The 2.4 GHz antenna and filter are for the first Wi-Fi access-point experiment. 
 | [docs/findings/antenna_5g8.md](docs/findings/antenna_5g8.md) | 5.8 GHz antenna trimming and external LNA measurements |
 | [experiments/rf_capture_2026-10-09/REPORT.md](experiments/rf_capture_2026-10-09/REPORT.md) | First HackRF receive check with a whip (5.8 GHz part superseded) |
 | `experiments/wifi_bearing_meter.py` | Live 2.4 GHz channel power meter for the Yagi AP test (below) |
-| `rf_scan.py` | Finds RF sources in the 2.4/5 GHz bands, with drone-off baseline comparison; logs to `scan_log.jsonl`, waterfalls in `scans/` |
-| `wifi_measure.py` | Beacon-level measurement of one AP, for comparing antennas; logs to `antenna_log.jsonl` |
+| `rf_scan.py` | Finds RF sources in the 2.4/5 GHz bands, with drone-off baseline comparison; logs to `logs/scan_log.jsonl`, waterfalls in `captures/rf_scans/` |
+| `wifi_measure.py` | Beacon-level measurement of one AP, for comparing antennas; logs to `logs/antenna_log.jsonl` |
 | `beacon_live.py` | Live beacon level while positioning an antenna |
-| `ap_beacons.py` | Separates APs sharing one channel by beacon timing and reports each AP's level; logs to `ap_log.jsonl` |
+| `ap_beacons.py` | Separates APs sharing one channel by beacon timing and reports each AP's level; logs to `logs/ap_log.jsonl` |
 
 Python dependencies: `python3 -m pip install -r requirements.txt`. All tools need `hackrf_transfer`/`hackrf_sweep` on `PATH`, and the HackRF must not be held by SDR++ or another program.
 

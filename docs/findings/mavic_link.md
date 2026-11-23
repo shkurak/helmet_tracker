@@ -2,7 +2,7 @@
 
 Date: 2026-10-13, 13:24–13:54. Indoors, drone on the ground a few metres from the antenna, DJI Fly showing live video.
 
-![summary](../../scans/20261013_mavic_link_summary.png)
+![summary](../../captures/rf_scans/20261013_mavic_link_summary.png)
 
 ## Summary
 
@@ -38,12 +38,12 @@ Date: 2026-10-13, 13:24–13:54. Indoors, drone on the ground a few metres from 
 
 | Time | Event |
 |---|---|
-| 13:24 | Chain check and 5-scan baseline, drone off (`base_5g8.json`, `scans/20261013_132456_5g8.*`). The LNA turned out to be **unpowered**. |
+| 13:24 | Chain check and 5-scan baseline, drone off (`captures/rf_scans/base_5g8.json`, `captures/rf_scans/20261013_132456_5g8.*`). The LNA turned out to be **unpowered**. |
 | 13:26 | Drone on, live video. Nothing in 5.7–5.9 GHz (averaged spectrum = baseline ±0.5 dB). 2.4 GHz through the 5.8 filter showed only HackRF spurs at 2420/2440/2480 MHz. |
-| ~13:28 | LNA powered. A flat 20 MHz block appears at 5810.5–5828.5 MHz (`scans/20261013_mavic_on_lna_5g8.npz`). |
+| ~13:28 | LNA powered. A flat 20 MHz block appears at 5810.5–5828.5 MHz (`captures/rf_scans/20261013_mavic_on_lna_5g8.npz`). |
 | 13:29 | The block vanished for ~1 min: the LNA's powerbank turned itself off (low-current auto-off). |
 | 13:30–13:32 | Back. Three 1 s IQ captures: present in 100% of 10 ms windows, 40% duty, 10 ms frame. |
-| 13:43 | 5 s IQ recording, `recordings/mavic_5819M5_20Msps_20261013_134317.cs8` (200 MB, not in git; metadata in the `.json` beside it). |
+| 13:43 | 5 s IQ recording, `captures/mavic_2026-10-13/mavic_5819M5_20Msps_20261013_134317.cs8` (200 MB, not in git; metadata in the `.json` beside it). |
 | 13:46–13:48 | Checks on request: still on 5810–5829 MHz, +7–8 dB. The "only control" look in SDR++ is the TDD structure. |
 | 13:49–13:54 | Continuous tracking (`logs/mavic_watch_long.log`, 87 passes): always 5810–5830 MHz, level fell from +7–9 to +4–5 dB at the end (drone/antenna moved or 10 MHz mode). |
 
@@ -67,14 +67,14 @@ Date: 2026-10-13, 13:24–13:54. Indoors, drone on the ground a few metres from 
 
 ```
 python3 legacy/early_rf_2026-10/rf_scan.py --bands 5g8 ...                               # single-sweep source finder (5g8 = 5700-5900 MHz)
-python3 legacy/early_rf_2026-10/mavic_watch.py --save-baseline base_5g8_mean.npz         # drone OFF, LNA ON
-python3 legacy/early_rf_2026-10/mavic_watch.py --baseline base_5g8_mean.npz > logs/x.log # averaged detector, one line per ~4 s pass
+python3 legacy/early_rf_2026-10/mavic_watch.py --save-baseline captures/rf_scans/base_5g8_mean.npz         # drone OFF, LNA ON
+python3 legacy/early_rf_2026-10/mavic_watch.py --baseline captures/rf_scans/base_5g8_mean.npz > logs/x.log # averaged detector, one line per ~4 s pass
 tail -n +1 -F logs/x.log | python3 -u legacy/early_rf_2026-10/link_tracker.py            # prints only LINK / LOST channel changes
 hackrf_transfer -r rec.cs8 -f 5819500000 -s 20000000 -b 20000000 -n 100000000 -l 40 -g 20 -a 0   # 5 s IQ
 inspectrum rec.cs8                                               # view frames, sample rate 20e6
 ```
 
-Note: `base_5g8_mean.npz` was made from the 13:24 baseline (drone off, **LNA unpowered**).
+Note: `captures/rf_scans/base_5g8_mean.npz` was made from the 13:24 baseline (drone off, **LNA unpowered**).
 Re-take it with the LNA on before the next session.
 
 ## Files
@@ -83,13 +83,13 @@ Re-take it with the LNA on before the next session.
 - `logs/mavic_watch2.log`: the first averaged watch (13:30–13:32).
 - `logs/mavic_watch_long.log`: the long track (13:49–13:54).
 - `logs/mavic_watch.jsonl`: the averaged detector's regions as JSON, one row per pass.
-- `scans/20261013_*`: sweeps (raw `.npz`), waterfalls, and the summary figure.
-- `scan_log.jsonl`: all `rf_scan.py` results.
-- `recordings/*.json`: IQ recording metadata. The `.cs8` itself stays local.
+- `captures/rf_scans/20261013_*`: sweeps (raw `.npz`), waterfalls, and the summary figure.
+- `logs/scan_log.jsonl`: all `rf_scan.py` results.
+- `captures/mavic_2026-10-13/*.json`: IQ recording metadata. The `.cs8` itself stays local.
 
 ## Signal structure for SNR without decoding (20 Nov 2026)
 
-Blind analysis of `recordings/mavic_5819M5_20Msps_20261013_134317.cs8` (first 0.2–1 s), scripts were ad hoc in the
+Blind analysis of `captures/mavic_2026-10-13/mavic_5819M5_20Msps_20261013_134317.cs8` (first 0.2–1 s), scripts were ad hoc in the
 session scratchpad.
 
 - **LTE numerology OFDM.**

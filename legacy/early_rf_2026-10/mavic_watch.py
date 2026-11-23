@@ -7,8 +7,8 @@ narrow fragments. Averaging ~150 sweeps in linear power cuts the per-bin noise t
 weak flat block stands out as a contiguous rise over the baseline.
 
 Usage:
-  python3 legacy/early_rf_2026-10/mavic_watch.py --save-baseline base_5g8_mean.npz      # drone OFF
-  python3 legacy/early_rf_2026-10/mavic_watch.py --baseline base_5g8_mean.npz           # prints a line per pass, "DETECT" when found
+  python3 legacy/early_rf_2026-10/mavic_watch.py --save-baseline captures/rf_scans/base_5g8_mean.npz      # drone OFF
+  python3 legacy/early_rf_2026-10/mavic_watch.py --baseline captures/rf_scans/base_5g8_mean.npz           # prints a line per pass, "DETECT" when found
 """
 import argparse
 import datetime

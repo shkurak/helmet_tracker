@@ -4,3 +4,5 @@ __pycache__/
 firmware/pan_jog/wifi_secrets.h
 firmware/*/build/
 *.bak*
+reference/*
+!reference/README.md

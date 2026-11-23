@@ -46,7 +46,7 @@ calibration curve, a left/right bar, SNR, and the phase/coherence (logged, not u
 Fixed manual gain on both channels (K was flat over 41–62 dB; 56 by default).
 
 Test signals: first a HackRF tone (`hackrf_cw.py`), then the Mavic replay
-`recordings/mavic_5819M5_20Msps_20261013_134317.cs8` at 5819.5 MHz.
+`captures/mavic_2026-10-13/mavic_5819M5_20Msps_20261013_134317.cs8` at 5819.5 MHz.
 
 ### 4. Calibration curve, outdoors
 

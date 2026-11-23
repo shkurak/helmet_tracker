@@ -2,7 +2,8 @@
 cp (cyclic-prefix correlation folded over the 0.5 ms slot). Mavic recording + added noise, FPV recording alone,
 and Mavic with co-channel FPV from another direction."""
 import os, sys, numpy as np
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))   # df_live
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + '/'   # repo root
+sys.path.insert(0, ROOT + 'src')   # df_live
 import df_live
 fs = 20e6; L = 240000; NCP = 1333; WCP = 94; SLOT = 199997.31 / 20; NSYM = 7
 rng = np.random.default_rng(1)
@@ -10,8 +11,8 @@ def load(path, n=None):
     raw = np.fromfile(path, dtype=np.int8, count=-1 if n is None else 2 * n)
     x = (raw[0::2].astype(np.float32) + 1j * raw[1::2].astype(np.float32)).astype(np.complex64)
     return x - x.mean()
-mav = load('/home/ivan/education/projects/mavic_finder/recordings/mavic_5819M5_20Msps_20261013_134317.cs8')
-fpv = load('/home/ivan/education/projects/mavic_finder/captures/fpv_2026-11-12/E3_500mW_2m_clean17s.cs8', 40_000_000)
+mav = load(ROOT + 'captures/mavic_2026-10-13/mavic_5819M5_20Msps_20261013_134317.cs8')
+fpv = load(ROOT + 'captures/fpv_2026-11-12/E3_500mW_2m_clean17s.cs8', 40_000_000)
 # Mavic levels: noise floor from the quietest 10 us bins, signal power inside bursts
 b = (np.abs(mav[:20_000_000]) ** 2).reshape(-1, 200).mean(1)
 N_REC = np.percentile(b, 5); S_ON = b[b > 2 * N_REC].mean() - N_REC

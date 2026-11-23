@@ -167,7 +167,7 @@ def main():
           f"download {mbit:.1f} Mbit/s")
     if mbit < 2:
         print("WARNING: download too slow/failed - traffic row is not meaningful")
-    with open("antenna_log.jsonl", "a") as fh:
+    with open("logs/antenna_log.jsonl", "a") as fh:
         fh.write(json.dumps(res) + "\n")
     summary()
 
@@ -175,7 +175,7 @@ def main():
 def summary():
     """Median idle beacon level per antenna state (label without the _N run suffix)."""
     groups = {}
-    for line in open("antenna_log.jsonl"):
+    for line in open("logs/antenna_log.jsonl"):
         r = json.loads(line)
         lv = r["idle"].get("beacon_level_dB")
         if lv is None:

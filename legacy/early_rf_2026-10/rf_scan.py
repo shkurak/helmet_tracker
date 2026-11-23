@@ -11,7 +11,7 @@
 5. Optional baseline: scan once with the drone OFF (--save-baseline), then with it ON
    (--baseline): sources not in the baseline are flagged NEW.
 
-Each scan is logged to scan_log.jsonl; --png saves a waterfall per band to scans/.
+Each scan is logged to logs/scan_log.jsonl; --png saves a waterfall per band to captures/rf_scans/.
 
 Usage:
   python3 legacy/early_rf_2026-10/rf_scan.py                         # one scan of both bands
@@ -261,12 +261,12 @@ def scan(args, base):
                                  "floor_dB": round(float(np.median(floor)), 1), "sources": srcs}
         print_band(band, result["bands"][band], args.dwell, base is not None)
         if args.png:
-            os.makedirs("scans", exist_ok=True)
-            p = f"scans/{stamp:%Y%m%d_%H%M%S}_{band}.png"
+            os.makedirs("captures/rf_scans", exist_ok=True)
+            p = f"captures/rf_scans/{stamp:%Y%m%d_%H%M%S}_{band}.png"
             save_png(p, band, freqs, db, floor, srcs)
             np.savez_compressed(p[:-4] + ".npz", freqs=freqs, db=raw.astype(np.float32), floor=floor)
             print(f"  saved {p} (+ .npz raw sweeps)")
-    with open("scan_log.jsonl", "a") as fh:
+    with open("logs/scan_log.jsonl", "a") as fh:
         fh.write(json.dumps(result) + "\n")
     return result
 
@@ -307,7 +307,7 @@ def main():
     ap.add_argument("--min-width", type=float, default=1.0, help="MHz")
     ap.add_argument("--dwell", action="store_true", help="IQ capture at each source for time structure")
     ap.add_argument("--dwell-max", type=int, default=8, help="max sources to dwell on per band")
-    ap.add_argument("--png", action="store_true", help="save waterfall PNG + raw sweeps to scans/")
+    ap.add_argument("--png", action="store_true", help="save waterfall PNG + raw sweeps to captures/rf_scans/")
     ap.add_argument("--save-baseline", metavar="FILE", help="scan with the drone OFF and save as reference")
     ap.add_argument("--base-scans", type=int, default=3, help="scans merged into the baseline")
     ap.add_argument("--baseline", metavar="FILE", help="flag sources not present in this baseline")

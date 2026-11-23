@@ -83,13 +83,13 @@ class Pluto:
 class Sim:
     """Recorded FPV / Mavic moved to the given frequencies, over the real HackRF floor recording (the test_scan.py
     model): each source band-limited to the capture, its own dDB, the same noise floor shape at every step."""
-    D = Path(__file__).resolve().parent.parent     # repo root (captures/, recordings/)
+    D = Path(__file__).resolve().parent.parent     # repo root (captures/)
 
     def __init__(self, spec, n, seed=1):
         self.n, self.rng = n, np.random.default_rng(seed)
         load = lambda p: self._load(self.D / p, 10_000_000)
         self.fpv = load("captures/fpv_2026-11-12/E3_500mW_2m_clean17s.cs8")
-        self.mav = load("recordings/mavic_5819M5_20Msps_20261013_134317.cs8")
+        self.mav = load("captures/mavic_2026-10-13/mavic_5819M5_20Msps_20261013_134317.cs8")
         self.bg = load("captures/fpv_2026-11-12/bg_E3_off_lna40.cs8")
         self.bg /= np.sqrt(np.mean(np.abs(self.bg) ** 2))
         p_fpv, (p_mav_on, n_mav) = np.mean(np.abs(self.fpv[:4_000_000]) ** 2), (33.9, 2.27)   # Mavic in-burst / off

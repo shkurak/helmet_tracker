@@ -7,10 +7,11 @@ rng = np.random.default_rng(3)
 def load(path, n):
     raw = np.fromfile(path, dtype=np.int8, count=2 * n)
     x = (raw[0::2].astype(np.float32) + 1j * raw[1::2].astype(np.float32)).astype(np.complex64); return x - x.mean()
-D = '/home/ivan/education/projects/mavic_finder/'
+import os
+D = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + '/'   # repo root
 fpv = load(D + 'captures/fpv_2026-11-12/E3_500mW_2m_clean17s.cs8', 60_000_000)
 bg = load(D + 'captures/fpv_2026-11-12/bg_E3_off_lna40.cs8', 60_000_000); bg /= np.sqrt(np.mean(np.abs(bg) ** 2))
-mav = load(D + 'recordings/mavic_5819M5_20Msps_20261013_134317.cs8', 60_000_000)
+mav = load(D + 'captures/mavic_2026-10-13/mavic_5819M5_20Msps_20261013_134317.cs8', 60_000_000)
 P_FPV = np.mean(np.abs(fpv[:4_000_000]) ** 2)
 P_MAV_ON = 33.9; N_MAV = 2.27
 def piece(src): i = rng.integers(0, len(src) - L); return src[i:i + L]

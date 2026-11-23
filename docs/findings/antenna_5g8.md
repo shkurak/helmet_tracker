@@ -77,7 +77,7 @@ The idle frame level was roughly the beacon level when beacons made up most of t
 | −6 mm | 11.3 dB | — | 12.4 dB | −57/−58 dBm | Same setup as −5 mm |
 | −6 mm (fixed script) | — | **11.2 dB** (±0.1, 19–20 beacons) | — | −56/−58 dBm | Traffic 18–32 Mbit/s: busy 2.2–3.9 %, p99 6.7–6.9 dB, frames 1100–2080 |
 
-Raw data: `antenna_log.jsonl` (one JSON row per run).
+Raw data: `logs/antenna_log.jsonl` (one JSON row per run).
 
 ## Length analysis (before the trimming series, at 20.5 mm = 9 mm narrow + 11.5 mm wide)
 
