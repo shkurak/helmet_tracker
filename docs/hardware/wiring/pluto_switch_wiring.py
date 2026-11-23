@@ -4,7 +4,7 @@
 JP5 pin 1 = VCC5V, pin 2 = GND (vendor schematic OpenSourceSDRLab/PlutoSky-R2, hardware/PlutoSky-R2-schematic.pdf).
 VCC5V is the same rail as the DEBUG USB-C 5 V: no fuse, straight into the MP2145 bucks, keep it <= 5.5 V.
 The Pi already takes 5 V from JP5, so the switch shares the rail (Pi pin 4 is the same net).
-Run: python3 wiring/pluto_switch_wiring.py
+Run: python3 docs/hardware/wiring/pluto_switch_wiring.py
 """
 from pathlib import Path
 

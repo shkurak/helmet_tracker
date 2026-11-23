@@ -1,7 +1,7 @@
 # PlutoSky R2: first bring-up and replay test
 
 Date: 2026-10-13, about 21:40–23:15. Indoors, on a table. The Mavic was no longer available, so the HackRF replayed this
-afternoon's recording of its video link (see MAVIC_LINK_FINDINGS.md) as the test source.
+afternoon's recording of its video link (see docs/findings/mavic_link.md) as the test source.
 
 ## Summary
 
@@ -92,7 +92,7 @@ is the problem at 5.8 GHz**. It behaves like a 2.4 GHz antenna.
 
 - Get a working 5.8 GHz antenna for the HackRF, check the trimmed one, then repeat the replay at 5819.5 MHz into the patch.
 - Use `pluto_live.py` to measure the Yagi's response (front/side/back) at 2472 MHz.
-- When the second patch and the attenuators arrive, run the conducted calibration and two-channel tests in PLUTOSKY_SETUP.md.
+- When the second patch and the attenuators arrive, run the conducted calibration and two-channel tests in docs/hardware/plutosky_setup.md.
 
 ## Tools
 

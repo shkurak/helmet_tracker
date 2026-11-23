@@ -9,7 +9,7 @@ every 50 ms until the C3 acks n; the C3 runs each n once) and "@" every second (
 Frame times come from the C3 clock (t_ms) plus the smallest Pi-minus-C3 offset seen in the last 10 s, so 100 Hz
 timing survives Wi-Fi jitter.
 
-Wiring (HELMET_WIRING.md): Pi SPI0 CE0 -> C3 SPI slave, Pi GPIO25 (pin 22) <- C3 GPIO20 RDY. Needs dtparam=spi=on
+Wiring (docs/hardware/helmet_wiring.md): Pi SPI0 CE0 -> C3 SPI slave, Pi GPIO25 (pin 22) <- C3 GPIO20 RDY. Needs dtparam=spi=on
 and the user in group spi. Only one program at a time should drive the link (each transfer takes one C3 frame).
 Every 10 ms the C3 queues one 64-byte transfer and raises RDY; we clock it out when RDY is high.
     C3 -> Pi: [0..27) state frame | [27] n (0..36) | [28..28+n) reply text

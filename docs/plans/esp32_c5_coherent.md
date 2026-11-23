@@ -1,6 +1,6 @@
 # Future work: phase-coherent ESP32-C5 receivers at 5.8 GHz
 
-A separate track from the Pluto bearing prototype (PROTOTYPE_PLAN.md) and the turntable (TURNTABLE_PARTS.md). Idea
+A separate track from the Pluto bearing prototype (docs/plans/prototype_plan.md) and the turntable (docs/hardware/turntable_parts.md). Idea
 from 20 October 2026: build an ESPARGOS-style coherent array from ESP32-C5 chips. The C5 is the only ESP32 that tunes
 to 5 GHz (4.8–6.0 GHz with the open esp-sdr firmware), so it could receive the Mavic link at 5819.5 MHz.
 

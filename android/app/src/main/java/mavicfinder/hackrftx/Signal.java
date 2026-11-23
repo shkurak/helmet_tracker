@@ -29,7 +29,7 @@ public class Signal {
     }
 
     /**
-     * Mavic 3 video link look-alike (MAVIC_LINK_FINDINGS.md): a noise-like block 0.9 * rate wide centred on the
+     * Mavic 3 video link look-alike (docs/findings/mavic_link.md): a noise-like block 0.9 * rate wide centred on the
      * requested frequency, sent as 4 bursts of ~1 ms on a 1 ms grid in every 10 ms frame (40% airtime). The bursts
      * are OFDM-like: random QPSK on the subcarriers of a 256-point IFFT within +-0.45 * rate, DC subcarrier empty.
      * The LO sits on the centre, so its leak shows as a narrow spike in the middle of the block. One 10 ms frame is

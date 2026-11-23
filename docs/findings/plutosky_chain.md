@@ -1,6 +1,6 @@
 # PlutoSky R2: antenna comparison and receive-chain calibration
 
-Date: 2026-10-14, about 16:00–23:20, and 2026-10-15 09:35–12:10 (reboot test, fast sweep, parts and chain correction). Indoors, on a table, no LNA. Follows PLUTOSKY_BENCH_FINDINGS.md.
+Date: 2026-10-14, about 16:00–23:20, and 2026-10-15 09:35–12:10 (reboot test, fast sweep, parts and chain correction). Indoors, on a table, no LNA. Follows docs/findings/plutosky_bench.md.
 
 ## Summary
 
@@ -281,7 +281,7 @@ What does depend on the surroundings is ~0.6 dB / 5° in band (up to ~1.2 dB els
   together by 2–4.6 dB at 5820–5980 although RX2's path was untouched: the HackRF's output changes by several dB
   between runs over whole frequency ranges. (An earlier reading of the RX2 change in `comp1` as coupling through the
   splitter was wrong for this reason.) Only the RX2/RX1 ratio is usable.
-- Filter A loses ~4 dB at the Mavic frequency (more than the ≤ 2 dB assumed in PLUTOSKY_SETUP.md), and its phase
+- Filter A loses ~4 dB at the Mavic frequency (more than the ≤ 2 dB assumed in docs/hardware/plutosky_setup.md), and its phase
   turns fast in places (2.9 ns group delay is ~21° across a 20 MHz signal). The correction must be per frequency
   across the signal band, and it must come from the assembled chain; the ~0.6 dB / 5° position dependence means a
   part's number measured in one place does not carry over exactly to another.
@@ -518,7 +518,7 @@ goes in front of the splitter; the plain path is the reference for the limiter's
     an SMA shell before a connector (ESD). The Pluto's RX gain does not change what reaches its input; clipping
     is harmless.
 - **Bench, 2026-10-15 13:50:** the first run stopped at the wiring check ("no tone at all"): both channels ~43 dB
-  below the expected level, the same as this LNA's ~22 dB loss when unpowered (antenna_results.md) predicts. Live
+  below the expected level, the same as this LNA's ~22 dB loss when unpowered (docs/findings/antenna_5g8.md) predicts. Live
   meter at TX gain 25, RX gain 62 (`logs/chain_compare_limpow_lna_check.log`): unpowered −56 / −58 dBFS; LNA switched
   on at 13:55:09 → −10.3 / −11.9 dBFS (bare level +4.7 / +3.1 dB, channels 1.6 dB apart: both attenuators in), then
   back to −54 / −56 at 13:55:35, ~25 s later: the powerbank cuts out at this load. The run needs steady 5 V (USB
@@ -672,7 +672,7 @@ Not a high-frequency roll-off.
 - Coupling: with the HackRF streaming and the LNA switched off → on → off (live meter), RX2 moved 0.17 dB, so the LNA's
   output couples into chain 2 at ≲ −34 dB (≲ 1° of phase error). A −2.4 dB step on both channels a second before
   the LNA came on was the source side.
-- The LNA powered vs unpowered: 35.7 dB, i.e. ~23.7 dB loss when off (antenna_results.md: ~22). The limiter test's
+- The LNA powered vs unpowered: 35.7 dB, i.e. ~23.7 dB loss when off (docs/findings/antenna_5g8.md: ~22). The limiter test's
   wiring check had suggested ~20 dB with the LNA in front of the splitter: consistent with the 20.1 dB found here
   without the limiter.
 - Bare, RX1 and RX2 have the same noise within 0.3 dB and C/N0 within 0.7 dB. Gain 20 is noisier than 30 (gain
@@ -776,7 +776,7 @@ Trimmed strip back on RX2, new antenna still rotated, two sweeps back to back (1
 
 - **No external attenuators in the cable path, whatever the source.** With the Pluto's TX1 that is because of the board leak
   (~45 dB). With the HackRF it is because of its own radiation. Set the level at the source: `--txatt` for TX1,
-  `--txgain` for the HackRF. PLUTOSKY_SETUP.md section 2 (TX1 → 40 dB) is wrong for this board.
+  `--txgain` for the HackRF. docs/hardware/plutosky_setup.md section 2 (TX1 → 40 dB) is wrong for this board.
 - **Check for stray signal on every new wiring.** For the HackRF, the quickest test needs no terminator: change only the
   cable-path level (remove a part with loss, lower `--txgain` to compensate) and confirm that RX2−RX1 stays put.
 - **Prefer the HackRF as the source** for measuring parts and chains. Keep TX1 for quick channel checks with no lossy

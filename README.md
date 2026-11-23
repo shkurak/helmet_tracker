@@ -15,7 +15,7 @@ The converter handles decoded video, not the raw digital radio signal. This shar
 - 2.4 GHz directional Wi-Fi Yagi antenna (30° beam width)
 - External LNA, WYDZ-LNA-10M-6GHz (20 dB, separately powered)
 - 2.4 GHz band-pass filter
-- "4G" SMA strip antenna trimmed to 12 mm for 5.8 GHz (omnidirectional; see [antenna_results.md](antenna_results.md))
+- "4G" SMA strip antenna trimmed to 12 mm for 5.8 GHz (omnidirectional; see [docs/findings/antenna_5g8.md](docs/findings/antenna_5g8.md))
 
 The 2.4 GHz antenna and filter are for the first Wi-Fi access-point experiment. The trimmed strip antenna plus the powered LNA receive 5.8 GHz well enough to find a channel, but the analog 5.8 GHz prototype still needs directional 5.8 GHz antennas and a receiver.
 
@@ -23,10 +23,10 @@ The 2.4 GHz antenna and filter are for the first Wi-Fi access-point experiment. 
 
 | File | Purpose |
 | --- | --- |
-| [RESEARCH.md](RESEARCH.md) | Prior art, project decisions, risks and the test sequence |
-| [MAVIC3_FLIGHT_TEST.md](MAVIC3_FLIGHT_TEST.md) | Plan for the Mavic 3 5.8 GHz flight test |
-| [PLUTOSKY_SETUP.md](PLUTOSKY_SETUP.md) | Wiring, calibration and test setups for the two-channel PlutoSky R2 receiver |
-| [antenna_results.md](antenna_results.md) | 5.8 GHz antenna trimming and external LNA measurements |
+| [docs/research.md](docs/research.md) | Prior art, project decisions, risks and the test sequence |
+| [docs/plans/mavic3_flight_test.md](docs/plans/mavic3_flight_test.md) | Plan for the Mavic 3 5.8 GHz flight test |
+| [docs/hardware/plutosky_setup.md](docs/hardware/plutosky_setup.md) | Wiring, calibration and test setups for the two-channel PlutoSky R2 receiver |
+| [docs/findings/antenna_5g8.md](docs/findings/antenna_5g8.md) | 5.8 GHz antenna trimming and external LNA measurements |
 | [experiments/rf_capture_2026-10-09/REPORT.md](experiments/rf_capture_2026-10-09/REPORT.md) | First HackRF receive check with a whip (5.8 GHz part superseded) |
 | `experiments/wifi_bearing_meter.py` | Live 2.4 GHz channel power meter for the Yagi AP test (below) |
 | `rf_scan.py` | Finds RF sources in the 2.4/5 GHz bands, with drone-off baseline comparison; logs to `scan_log.jsonl`, waterfalls in `scans/` |
@@ -92,4 +92,4 @@ Scan across the full circle, then repeat in reverse order. A plausible bearing i
 
 ## Research
 
-[Prior art and next decisions](RESEARCH.md) consolidates off-the-shelf products, DIY designs, source links, limitations and the proposed test sequence.
+[Prior art and next decisions](docs/research.md) consolidates off-the-shelf products, DIY designs, source links, limitations and the proposed test sequence.

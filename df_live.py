@@ -177,7 +177,7 @@ def measure_band(x1, x2, fs):
 
 
 # DJI O3 video link (LTE-numerology OFDM, 15 kHz subcarriers, CP 4.7 us, 7 symbols per 0.5 ms slot, at 20 MS/s;
-# MAVIC_LINK_FINDINGS.md, 20 Nov 2026). Power can't separate it from the noise (it fills the whole 20 MHz), so use the
+# docs/findings/mavic_link.md, 20 Nov 2026). Power can't separate it from the noise (it fills the whole 20 MHz), so use the
 # cyclic prefix: x[n] x*[n + 1333] folded over the slot gives 7 bumps of 94 samples. Their phase is the same in both
 # channels and all symbols (it depends only on the frequency offset), so they add up. The flat part of the fold
 # (noise, and analog FPV video, which correlates at about one PAL line too) is subtracted. Detection = contrast of

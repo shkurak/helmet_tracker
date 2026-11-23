@@ -2,7 +2,7 @@
 
 Date: 2026-10-13, 13:24–13:54. Indoors, drone on the ground a few metres from the antenna, DJI Fly showing live video.
 
-![summary](scans/20261013_mavic_link_summary.png)
+![summary](../../scans/20261013_mavic_link_summary.png)
 
 ## Summary
 

@@ -1,6 +1,6 @@
 # Wider bearing coverage: 180° and beyond
 
-Written 31 October 2026, after field test 2 (`FIELD_TEST_2026-10-24.md`). Two paths are developed in parallel; the
+Written 31 October 2026, after field test 2 (`docs/field_tests/2026-10-24_field2.md`). Two paths are developed in parallel; the
 choice between them comes later, from field results.
 
 ## Starting point
@@ -39,7 +39,7 @@ Steps:
 
 ## Path B — motor-turned stand, scan then track
 
-Uses the existing pair and the turntable parts (NEMA17 ordered; TMC2209, MT6701, ESP32 per `TURNTABLE_PARTS.md`).
+Uses the existing pair and the turntable parts (NEMA17 ordered; TMC2209, MT6701, ESP32 per `docs/hardware/turntable_parts.md`).
 
 - Search: turn in ~40° steps through ±180° (9 positions), take the reading and the total power (P1+P2) at each.
   The true direction is where total power is highest **and** ΔdB is in the clean zone; this resolves the fold.

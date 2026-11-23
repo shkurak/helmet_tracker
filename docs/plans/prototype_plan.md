@@ -31,7 +31,7 @@ program shows left/right and the angle. Done when:
 
 ### 2. Board pickup check (10 min)
 
-On 16 October an open RX2 port read only 7–9 dB below a real antenna (section 3 of PLUTOSKY_CHAIN_FINDINGS.md). A
+On 16 October an open RX2 port read only 7–9 dB below a real antenna (section 3 of docs/findings/plutosky_chain.md). A
 coherent leak 20 dB down biases ΔdB by up to ±0.9 dB (~2°), 25 dB down by ±0.5 dB.
 
 - Source on, mount as in use. Run `df_live.py` with the patches, then with a 20 dB attenuator as a load on each port.
@@ -414,4 +414,4 @@ Pluto dropped off USB every time the phone was plugged into the laptop (bus 3, b
 
 Two paths in parallel, choice later from field results: **A** switched Maple panels 40° apart (5 panels ≈ 165°,
 RX1 via SP3T, RX2 via SPDT) and **B** motor-turned stand, scan then track (existing pair + turntable parts). Level +
-phase of the current pair alone can't cover 180° (checked on the 24 Oct calibration). Details: `COVERAGE_180.md`.
+phase of the current pair alone can't cover 180° (checked on the 24 Oct calibration). Details: `docs/plans/coverage_180.md`.

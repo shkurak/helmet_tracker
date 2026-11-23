@@ -1,7 +1,7 @@
 # pan_jog bench tools
 
 Small scripts used on 7 Nov 2026 to test the head through the `pan_jog` firmware. All of them open the first
-`/dev/ttyACM*` at 115200. Results and what they showed are in `HELMET_WIRING.md`.
+`/dev/ttyACM*` at 115200. Results and what they showed are in `docs/hardware/helmet_wiring.md`.
 
 | Script | What it does |
 |---|---|
@@ -22,5 +22,5 @@ python3 tools/pan_send.py "h 1" "g 0"              # pan hold off, back to centr
 
 Flash by cable: `arduino-cli compile --upload -p /dev/ttyACM0 --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=no_fs firmware/pan_jog`
 (needs `wifi_secrets.h`: copy `wifi_secrets.example.h`). Over Wi-Fi: send `U`, then
-`espota.py -i <ip> -a <OTA_PASS> -f <build>/pan_jog.ino.bin` from the same network (see HELMET_WIRING.md).
+`espota.py -i <ip> -a <OTA_PASS> -f <build>/pan_jog.ino.bin` from the same network (see docs/hardware/helmet_wiring.md).
 (after a reboot the driver is off and the servo has no pulse).

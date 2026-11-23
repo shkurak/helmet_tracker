@@ -1,6 +1,6 @@
 # HackRF receive check — 2026-10-09
 
-> **Superseded.** The 5.8 GHz conclusions below came from an unsuitable 110–117 mm whip. On 2026-10-10 a trimmed 5.8 GHz strip antenna received the same-room 5745 MHz hotspot's beacons ~12 dB above the noise floor, and ~16–18 dB at 2 m with the external LNA ([antenna_results.md](../../antenna_results.md)). The 5.8 GHz receive path works. The raw `.iq` captures named below were deleted on 2026-10-11; the sweep CSVs and plots remain.
+> **Superseded.** The 5.8 GHz conclusions below came from an unsuitable 110–117 mm whip. On 2026-10-10 a trimmed 5.8 GHz strip antenna received the same-room 5745 MHz hotspot's beacons ~12 dB above the noise floor, and ~16–18 dB at 2 m with the external LNA ([docs/findings/antenna_5g8.md](../../docs/findings/antenna_5g8.md)). The 5.8 GHz receive path works. The raw `.iq` captures named below were deleted on 2026-10-11; the sweep CSVs and plots remain.
 
 Setup: HackRF One with the user's **110 mm minimum-length telescopic whip** connected to RX. All HackRF captures were **receive only**, with RF amplifier and antenna-port power off. The antenna is not calibrated for 5.8 GHz. The local Wi-Fi adapter was used separately to identify access points.
 

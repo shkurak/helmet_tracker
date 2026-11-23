@@ -4,7 +4,7 @@
 # Columns: laptop time, Pluto uptime s, AD9361 temp m°C, XADC temp raw (°C = (raw - 2219) * 0.123),
 # vccint, vccaux, vccpint, vccoddr raw (V = raw * 0.732e-3), RSSI RX1, RSSI RX2, gain RX1, gain RX2,
 # AD9361 regs 0x170-0x178 (0x170-0x173 = quadrature-tracking phase/gain corrections, one pair per RX channel;
-# they dither by 1 LSB normally and ramp when the tracking walks away, see PROTOTYPE_PLAN.md "Cold-start test").
+# they dither by 1 LSB normally and ramp when the tracking walks away, see docs/plans/prototype_plan.md "Cold-start test").
 out=${1:?output csv}
 n=${2:-400}
 sshpass -p analog ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=5 root@192.168.2.1 "

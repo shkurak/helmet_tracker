@@ -4,7 +4,7 @@ Research consolidated on **7 October 2026** from two desk reviews; the separate 
 
 ## Project baseline
 
-The [README](README.md) asks for a passive indicator that tells an FPV pilot which way to turn a directional antenna for a stronger link, **without aircraft GPS or drone telemetry**. Available hardware is a HackRF, a 2.4 GHz directional Wi-Fi Yagi (about 30° beamwidth), a wideband 20 dB LNA (10 MHz–6 GHz), a 2.4 GHz band-pass filter and, since 10 October, an omnidirectional strip antenna trimmed for 5.8 GHz ([antenna_results.md](antenna_results.md)). The first planned test remains a stationary 2.4 GHz Wi-Fi access point. “No telemetry” means no aircraft position or sensor feed; passive measurement of its radio transmission remains in scope.
+The [README](../README.md) asks for a passive indicator that tells an FPV pilot which way to turn a directional antenna for a stronger link, **without aircraft GPS or drone telemetry**. Available hardware is a HackRF, a 2.4 GHz directional Wi-Fi Yagi (about 30° beamwidth), a wideband 20 dB LNA (10 MHz–6 GHz), a 2.4 GHz band-pass filter and, since 10 October, an omnidirectional strip antenna trimmed for 5.8 GHz ([docs/findings/antenna_5g8.md](findings/antenna_5g8.md)). The first planned test remains a stationary 2.4 GHz Wi-Fi access point. “No telemetry” means no aircraft position or sensor feed; passive measurement of its radio transmission remains in scope.
 
 **Project decisions, 7 October 2026:**
 

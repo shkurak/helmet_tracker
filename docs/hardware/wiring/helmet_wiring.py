@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Draw the helmet DF head wiring diagram as SVG (wiring/helmet_wiring.svg).
+"""Draw the helmet DF head wiring diagram as SVG (docs/hardware/wiring/helmet_wiring.svg).
 
 Layout: three zones by what moves (tilt platform, yoke, base) plus the power row.
 The Pi header and the ESP32-C3 SuperMini rows are drawn in their physical pin order;
-other modules show pins where they read best (wire by the printed labels). Run: python3 wiring/helmet_wiring.py
+other modules show pins where they read best (wire by the printed labels). Run: python3 docs/hardware/wiring/helmet_wiring.py
 """
 from pathlib import Path
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """5.8 GHz band scan: find every analog FPV and DJI Mavic (O3) transmitter without knowing its frequency, then dwell
-on each for its type, frequency and dDB (RX1 - RX2). Method and offline results: BAND_SCAN.md (20 Nov 2026).
+on each for its type, frequency and dDB (RX1 - RX2). Method and offline results: docs/findings/band_scan.md (20 Nov 2026).
 
 1. Sweep: Pluto at 20 MS/s, 12 ms per step, steps --step MHz apart, keeping the middle +-step/2 of each.
 2. Floor = median over the steps per channel and offset bin (the receiver's floor shape is the same at every step,
@@ -13,7 +13,7 @@ Usage:
     python3 band_scan.py                                    # sweep until Ctrl-C, Pluto at --uri
     python3 band_scan.py --count 3 --gain 56 --save logs/scan_bench   # also keep the raw step spectra (floor check)
     python3 band_scan.py --sim "fpv:5806:-8:+3,mav:5780:0:-2"         # no Pluto: recordings over the HackRF floor
-                                                            # (kind:MHz:SNR dB:dDB, SNR as in BAND_SCAN.md)
+                                                            # (kind:MHz:SNR dB:dDB, SNR as in docs/findings/band_scan.md)
 """
 import argparse
 import datetime
@@ -35,7 +35,7 @@ for band, fr in (("A", (5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725)),
     for i, f in enumerate(fr):
         CHANNELS[f] = CHANNELS[f] + "/" + f"{band}{i + 1}" if f in CHANNELS else f"{band}{i + 1}"
 
-# hump centre minus the carrier / channel centre, from the recordings (BAND_SCAN.md): FPV FM video puts its power a
+# hump centre minus the carrier / channel centre, from the recordings (docs/findings/band_scan.md): FPV FM video puts its power a
 # bit above the carrier; the Mavic plateau is slightly lopsided
 BIAS = {"fpv": 0.75, "mav": 0.62, "wide": 0.0}
 BW = 0.25                                         # spectrum bin, MHz

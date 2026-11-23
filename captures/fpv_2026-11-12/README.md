@@ -115,7 +115,7 @@ everywhere) and not HackRF TX (steady 40 MB/s); suspects Wi-Fi ch 132 overlappin
 ## To-do
 
 - [ ] **Noise-floor baseline for `--band`** (do first). `band_scan.py` already does this with its sweep floor
-  (BAND_SCAN.md); head_app `--band` still uses the 7.5–9.5 MHz reference.
+  (docs/findings/band_scan.md); head_app `--band` still uses the 7.5–9.5 MHz reference.
   - Capture once with no signal (antennas off or band empty), per gain, and store the in-band / noise-reference ratio per channel.
   - Divide it out of every reading.
   - Without it, a non-flat floor pulls dDB towards 0: on the HackRF floor, +1.1 instead of +6 at −10 dB. The Pluto's floor shape is unknown.

@@ -16,7 +16,7 @@ How:
   tilted (a plain gyro Z would read cos(tilt) of the turn).
 - Gyro offset: measured at start while still (calibrate(); it retries if the head moved).
 
-Wiring: HELMET_WIRING.md, "Fixed helmet". Mount: --mount gives the chip axes that point forward, left and up on
+Wiring: docs/hardware/helmet_wiring.md, "Fixed helmet". Mount: --mount gives the chip axes that point forward, left and up on
 the helmet, e.g. "+x+y+z" (default: module flat, chip X forward) or "-y+x+z".
 
 Run on the Pi:

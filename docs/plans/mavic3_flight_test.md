@@ -2,7 +2,7 @@
 
 Goal: use one short, authorized Mavic 3 flight to learn whether a passive receiver can **find the active 5.8 GHz link** and obtain a repeatable **bearing toward the aircraft**. Keep aircraft control and flight safety with the pilot. This is receive-only RF observation, not O3+ decoding.
 
-**Receiver status, 10 October:** the 5.8 GHz receive path works. The trimmed 12 mm strip antenna receives a same-room 5745 MHz hotspot's beacons ~12 dB above the noise floor at 20 cm, and ~16–18 dB at 2 m with the powered external LNA ([antenna_results.md](antenna_results.md)). The strip antenna is roughly omnidirectional, so it is good for finding the link's channel but not for a bearing sweep. The 9 October whip test ([report](experiments/rf_capture_2026-10-09/REPORT.md)) is superseded.
+**Receiver status, 10 October:** the 5.8 GHz receive path works. The trimmed 12 mm strip antenna receives a same-room 5745 MHz hotspot's beacons ~12 dB above the noise floor at 20 cm, and ~16–18 dB at 2 m with the powered external LNA ([docs/findings/antenna_5g8.md](../findings/antenna_5g8.md)). The strip antenna is roughly omnidirectional, so it is good for finding the link's channel but not for a bearing sweep. The 9 October whip test ([report](../../experiments/rf_capture_2026-10-09/REPORT.md)) is superseded.
 
 ## What to bring
 

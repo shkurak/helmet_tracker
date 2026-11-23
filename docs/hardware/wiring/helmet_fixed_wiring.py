@@ -3,7 +3,7 @@
 
 No motors, no C3 on the helmet: Pi Zero 2 W + PlutoSky R2 + 2 Maples + OLED + OSD module + BMI160.
 The Pi header is drawn in its physical pin order; modules show pins where they read best (wire by the printed
-labels). The old motor head (C3, servos, SPI) is wiring/helmet_wiring.py. Run: python3 wiring/helmet_fixed_wiring.py
+labels). The old motor head (C3, servos, SPI) is docs/hardware/wiring/helmet_wiring.py. Run: python3 docs/hardware/wiring/helmet_fixed_wiring.py
 """
 from pathlib import Path
 
