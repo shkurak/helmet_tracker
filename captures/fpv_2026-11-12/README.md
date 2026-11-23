@@ -77,3 +77,49 @@ drone 500 mW is 45 dB stronger. Extra loss vs 2 m = 20·log10(d / 2 m).
 Test at 370 m level: 17/19 updates clean (98 % sync), 2 noisy with 15–22 % sync and one tear. Not the file (98 % sync
 everywhere) and not HackRF TX (steady 40 MB/s); suspects Wi-Fi ch 132 overlapping 5665 MHz or a Pluto buffer glitch
 (first capture). Not investigated.
+
+## SNR and dDB of the FPV link: how low (offline test, 20 Nov 2026)
+
+`experiments/mavic_snr_2026-11-20/test_fpv.py` (output `test_fpv.out`):
+- **Input:** 12 ms pieces of `E3_500mW_2m_clean17s.cs8` on two simulated channels, RX2 = RX1 − 6 dB (true dDB +6).
+- **Noise:** either white, or the real HackRF floor (`bg_E3_off_lna40.cs8`).
+- **SNR:** FPV power over noise in the whole 20 MHz. For scale, the replay table above puts 1 km at 500 mW at about +10 dB on this scale.
+
+**Methods:**
+- **band:** `head_app --band` (0.3–5 MHz vs median at 7.5–9.5 MHz). It suits FM video, which keeps its power within ±4 MHz.
+- **band + baseline:** the in-band / reference ratio of the floor alone (no signal) divided out.
+- **Line-sync fold:** lag-64 product folded over the PAL line. It finds the sync pulse, and the line period is
+  1279.74 samples, about 200 ppm off 64 µs. But it's about 6 dB less sensitive than band, and it fires on the Mavic and
+  on the real floor, so it's dropped.
+
+| SNR | white: detected | white: dDB within 2 dB | real floor, raw: dDB | real floor + baseline: dDB within 2 dB |
+|---|---|---|---|---|
+| 0 dB | 100 % | 100 % | +4.0 (biased) | 100 % |
+| −5 dB | 100 % | 100 % (sd 0.3) | +2.4 (biased) | 100 % |
+| −10 dB | 100 % | 93–97 % (sd 0.8) | +1.1 | 80 % |
+| −13 dB | 100 % | ~70 % | | 47 % |
+| −16 dB | 100 % | 20–43 % | | 20 % |
+| −20 dB | 23 % | — | | |
+
+**On paper, free space, 500 mW:**
+- **dDB:** reliable to about −10 dB, 20 dB below the 1 km level, so about 10 km.
+- **Detection:** to about −16 dB, so about 20 km.
+- **At 25 mW:** about 2 km for dDB and 4–5 km for detection.
+
+**Limits:**
+- **Floor shape:** the real HackRF floor's reference is 1.7 dB below its in-band floor, which pulls dDB towards 0.
+- **Weaker channel:** it sets the dDB precision.
+- **No discrimination:** band can't tell FPV from other wideband signals. A Mavic at +10 dB reads as FPV 83 % of the time.
+- **Co-channel Mavic:** one as strong as the FPV skews the FPV's dDB, and one 10 dB stronger flips it. The `--mavic` CP detector can flag that case.
+
+## To-do
+
+- [ ] **Noise-floor baseline for `--band`** (do first). `band_scan.py` already does this with its sweep floor
+  (BAND_SCAN.md); head_app `--band` still uses the 7.5–9.5 MHz reference.
+  - Capture once with no signal (antennas off or band empty), per gain, and store the in-band / noise-reference ratio per channel.
+  - Divide it out of every reading.
+  - Without it, a non-flat floor pulls dDB towards 0: on the HackRF floor, +1.1 instead of +6 at −10 dB. The Pluto's floor shape is unknown.
+- [ ] **Mean instead of median for the band noise reference** (or correct the median's bias). The median of 58
+  averaged spectra is ~0.6 % low, which biases dDB by −0.4 to −1 dB at low SNR. The weaker channel suffers most.
+- [ ] **Average dDB over several captures for weak signals.** The error at −10…−16 dB is statistical, so N captures
+  should give about 1/√N of the spread.

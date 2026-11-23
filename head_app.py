@@ -6,6 +6,12 @@ Pan + = left, as the C3 counts it (FT6335M servo, checked 14 Nov); the OLED/OSD 
 
     python3 head_app.py cal --src-dist 10 --src-dh 0      pan 0 = base forward (e0, centre by hand, e1, z), source there
     python3 head_app.py run --cal cal/head_curve_X.json   search, then lock; Ctrl-C stops (motors stay as they are)
+    python3 head_app.py fixed --cal cal/head_curve_X.json --mavic --fc 5819.5   fixed helmet on a Mavic 3 (O3) video link
+    python3 head_app.py fixed --cal cal/head_curve_20261122_1355_switch.json --switch-rx1 17 --mavic --fc 5819.5
+                                                                    same, both antennas on RX1 through the RF switch
+    python3 head_app.py scan --cal cal/head_curve_X.json --panel /dev/serial0   fixed helmet, frequency unknown: sweep,
+                                                                    B1 = next source, B2 in = lock (scan_lock())
+    python3 head_app.py scan --cal cal/head_curve_X.json --panel keys --sim "fpv:5806:5:+3,mav:5780:0:-2"   laptop
 
 cal: steps tilt (-10..50 every 10) x pan (src_az-60..src_az+60 every 2), measures each point; writes cal/head_grid_<time>.json
      (all points) and cal/head_curve_<time>.json (dDB vs source angle at the tilt nearest the source elevation, in the
@@ -18,6 +24,7 @@ run: search: at each tilt level, pan sweeps -180..+180 (alternating direction) w
 Logs every update to logs/head_<mode>_<time>.jsonl.
 """
 import argparse
+import collections
 import datetime
 import json
 import math
@@ -31,7 +38,7 @@ from pathlib import Path
 import numpy as np
 
 import df_live
-from c3 import C3Spi
+import c3 as c3link
 
 
 # Field, 8 Nov 2026: with the C3's pan sign the arrows pointed the wrong way (+ pan turns the head left seen from
@@ -48,6 +55,8 @@ TILT_SIGN = +1      # bench 8 Nov (IMU fixed): T +20 tilts the antennas up, as t
 TILT_DOWN = 20
 SERVO_PER_PLATFORM = 0.85   # bench 8 Nov: t +10 -> pitch +12, T +20 -> servo +17 (the 1.7x from the field was a bad IMU)
 
+
+REBOOT_DROP_MS = 2000   # C3 uptime going back by this much = a reboot; less = a stale (resent / reordered) frame
 
 NO_IMU = False   # --no-imu: tilt by servo angle (t, hold 0), pan corrected by the DF only (j), no h commands
 
@@ -92,11 +101,12 @@ class C3Reset(Exception):
 
 
 class C3:
-    """SPI transfers in a thread (one per C3 state frame, 100 Hz, also while the Pluto captures); commands as text."""
+    """C3 link in a thread (Wi-Fi by default since 18 Nov, or SPI: one state frame per 10 ms, also while the Pluto
+    captures); commands as text."""
     STALE_S = 2.0           # no state frame for this long = link lost (the C3 pauses ~0.5 s measuring the gyro)
 
-    def __init__(self):
-        self.link = C3Spi()
+    def __init__(self, link='udp', host=None):
+        self.link = c3link.open_link(link, host)
         self.link.sync()
         self.st = None          # (seq, t_ms, pitch, yaw, pan, tilt, flags)
         self.t_st = 0
@@ -104,6 +114,7 @@ class C3:
         # showing a bearing from pan 0 and search waited forever for the pan. The uptime (t_ms) going back = a reboot.
         self.reboots = self._seen = 0
         self.on_text = None     # called with each text line the C3 sends (replies, "IMU lost", "H: h 2 first"...)
+        self.hist = collections.deque(maxlen=500)   # (Pi time, pitch, yaw) of each state frame, 5 s at 100 Hz
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -111,9 +122,15 @@ class C3:
         txt = ''
         for f, text in self.link.stream():
             if f is not None:
-                if self.st and f[1] < self.st[1]:
+                # 22 Nov: a cal stopped on "C3 rebooted" with the uptime running on without a break: a UDP frame a
+                # little older than the last one (resent or reordered) counted as a reboot. A real reboot drops the
+                # uptime by seconds; a frame older by less is stale and skipped.
+                stale = self.st and 0 < self.st[1] - f[1] < REBOOT_DROP_MS
+                if self.st and self.st[1] - f[1] >= REBOOT_DROP_MS:
                     self.reboots += 1
-                self.st, self.t_st = f, self.link.t_st
+                if not stale:
+                    self.st, self.t_st = f, self.link.t_st
+                    self.hist.append((self.t_st, f[2], f[3]))
             txt += text
             while '\n' in txt:
                 line, _, txt = txt.partition('\n')
@@ -143,6 +160,16 @@ class C3:
     def cmd(self, c, wait=0.05):
         self.link.send(c)
         time.sleep(wait)
+
+    def shake(self, t0, t1):
+        """IMU shake over [t0, t1]: RMS of yaw and of pitch around a straight line (a steady sweep is not shake), deg.
+        18 Nov (user): the antennas shook during calibration; this puts a number on it."""
+        h = np.array([x for x in list(self.hist) if t0 <= x[0] <= t1])
+        if len(h) < 5:
+            return None, None
+        t = h[:, 0] - h[0, 0]
+        rms = lambda y: float(np.sqrt(np.mean((y - np.polyval(np.polyfit(t, y, 1), t)) ** 2)))
+        return round(rms(h[:, 2]), 3), round(rms(h[:, 1]), 3)
 
     @property
     def pan(self):
@@ -371,6 +398,120 @@ class Osd:
             time.sleep(min(timeout, max(self.TEXT_S, self.CROSS_S) + 0.1))
 
 
+class Panel(Osd):
+    """User, 21 Nov: a submodule (button box, ESP32-C3 planned) sits between the Pi UART and the OSD module: the Pi
+    sends it the text and the crosshair, it drives the OSD (MSP) and sends the buttons back. Same calls as Osd (the
+    crosshair walk stays here), plus buttons(). Lines at 115200:
+        Pi -> module   S <col> <row> <text>   on a change (at most every TEXT_S) and at least every BEAT_S
+        module -> Pi   B <n1> <b2>            on a change and every 0.5 s; n1 = B1 presses, 0..255 wrapping (a lost
+                                              line loses no press), b2 = the latching B2: 1 = lock, 0 = search
+    The module shows NO PI after 3 s without an S line. dev 'keys' = laptop stand-in: key 1 = B1 press,
+    key 2 = B2 in/out, the OSD line is printed instead of sent."""
+    BEAT_S, LOST_S = 1.0, 1.5
+
+    def __init__(self, dev):
+        self.keys = dev == 'keys'
+        self.port = None
+        if self.keys:
+            import sys
+            self.port = sys.stdin
+            if sys.stdin.isatty():      # single keys without Enter; restored at exit
+                import atexit, termios, tty
+                old = termios.tcgetattr(sys.stdin)
+                tty.setcbreak(sys.stdin)
+                atexit.register(termios.tcsetattr, sys.stdin, termios.TCSADRAIN, old)
+        else:
+            import serial
+            self.port = serial.Serial(dev, 115200, timeout=0)     # no panel = no buttons: fail, not run without
+        self.text, self.col, self.row = 'START', self.MID, self.ROW
+        self.snap, self.tilt, self.errors = False, lambda: None, 0
+        self.n1, self.b2, self.seen, self._warned, self._buf = 0, 0, 0.0, False, b''
+        self._n1_used = 0 if self.keys else None   # serial: the first B line's count is the start, not presses
+        self._cv = threading.Condition()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def buttons(self):
+        """(B1 presses since the last call, B2 state, link ok). Link lost: the last B2 state is kept."""
+        with self._cv:
+            n1, b2, seen = self.n1, self.b2, self.seen
+        new = 0 if self._n1_used is None else (n1 - self._n1_used) % 256
+        if self._n1_used is not None:
+            self._n1_used = n1
+        ok = self.keys or time.monotonic() - seen < self.LOST_S
+        if ok == self._warned:
+            print('panel: link ' + ('back' if ok else 'lost (keeping the last B2)'), flush=True)
+            self._warned = not ok
+        return new, b2, ok
+
+    def _got(self, line):
+        p = line.split()
+        if len(p) == 3 and p[0] == 'B' and p[1].isdigit() and p[2] in ('0', '1'):
+            with self._cv:
+                self.n1, self.b2, self.seen = int(p[1]) % 256, int(p[2]), time.monotonic()
+                if self._n1_used is None:
+                    self._n1_used = self.n1
+        elif line.strip():
+            print('panel:', line.strip()[:60], flush=True)
+
+    def _read(self):
+        if self.keys:
+            import select
+            while select.select([self.port], [], [], 0)[0]:
+                k = os.read(self.port.fileno(), 1).decode('ascii', 'replace')   # unbuffered: select sees it
+                if not k:                   # stdin closed (piped test input): no more keys
+                    self.port = None
+                    return
+                with self._cv:
+                    if k == '1':
+                        self.n1 = (self.n1 + 1) % 256
+                    elif k == '2':
+                        self.b2 ^= 1
+                if k in '12':
+                    print(f'[keys] B1 {self.n1}  B2 {self.b2}', flush=True)
+            return
+        self._buf += self.port.read(256)
+        *lines, self._buf = self._buf.split(b'\n')
+        self._buf = self._buf[-200:]        # garbage without a newline must not grow forever
+        for b in lines:
+            self._got(b.decode('ascii', 'replace'))
+
+    def _loop(self):
+        sent, cross, t_s, t_c = None, None, 0, 0
+        while True:
+            with self._cv:
+                self._cv.wait(0.05)
+                text, want = self.text, (self.col, self.row)
+            now = time.monotonic()
+            try:
+                if cross != want and now - t_c >= self.CROSS_S:
+                    step = lambda want, now: now + (want > now) - (want < now)    # one column / row per step
+                    cross = want if cross is None or self.snap else (step(want[0], cross[0]), step(want[1], cross[1]))
+                    t_c = now
+                msg = (cross, text)
+                if (msg != sent and now - t_s >= self.TEXT_S) or (not self.keys and now - t_s >= self.BEAT_S):
+                    line = f'S {cross[0]} {cross[1]} {text}'
+                    if self.keys:
+                        print(f'[osd] {text:<16} | {cross[0]:2d} {cross[1]:2d}', flush=True)
+                    else:
+                        self.port.write((line + '\n').encode('ascii'))
+                    sent, t_s = msg, now
+                if self.port:
+                    self._read()
+            except Exception as e:
+                print('panel:', e, flush=True)
+                time.sleep(1)
+
+    def _set(self, text, col=None, row=None):
+        text = ''.join(c if c in self.OK else ' ' for c in text.upper())[:16].rstrip() or ' '
+        with self._cv:
+            self.text, self.col = text, self.MID if col is None else col
+            self.row = self.ROW if row is None else row
+            self._cv.notify()
+
+    def flush(self, timeout=1.0):
+        time.sleep(min(timeout, max(self.TEXT_S, self.CROSS_S) + 0.1))
+
+
 class Screens:
     """The OLED and the OSD get the same calls."""
 
@@ -388,41 +529,53 @@ class DF:
         self.n = int(a.ms * 1e-3 * self.fs)
         df_live.configure(a)
         self.get_pan, self.pan_at = None, None   # get_pan: callable; pan_at = pan right after the last capture
+        self.t_at = None                          # Pi time right after the last capture
+        self.extra = {}                           # mode extras of the last measure() (--mavic: contrast, cfo_hz)
+        self.cap = None                           # --fast-cap: df_live.FastCapture, opened on the first grab()
 
 
-    # --band (analog FPV video: continuous FM ~+-4 MHz, no gaps, so neither the tone nor the wideband on/off mode fits).
-    # Power density over BAND (|f - fc|, MHz; the centre is left out: Pluto DC + a HackRF replay's LO leak), noise
-    # density from NOISE near the edges of the 20 MS/s capture, same capture and channel (pluto_band.py idea).
-    BAND, NOISE, NF = (0.3, 5.0), (7.5, 9.5), 4096
-
+    # --band (analog FPV video) and --mavic (DJI O3, cyclic prefix): df_live.measure_band / measure_cp.
     def measure_band(self, x1, x2):
-        f = np.abs(np.fft.fftfreq(self.NF, 1 / self.fs)) / 1e6
-        band = (f >= self.BAND[0]) & (f <= self.BAND[1])
-        noise = (f >= self.NOISE[0]) & (f <= self.NOISE[1])
-        win = np.hanning(self.NF).astype(np.float32)
-        out = []
-        for x in (x1, x2):
-            k = len(x) // self.NF
-            psd = (np.abs(np.fft.fft(x[:k * self.NF].reshape(k, self.NF) * win, axis=1)) ** 2).mean(axis=0)
-            out.append((psd[band].mean(), np.median(psd[noise])))
-        (p1, n1), (p2, n2) = out
-        db = df_live.db
-        s1, s2 = db(p1 / n1), db(p2 / n2)
-        # signal power without the noise; if a channel is at the noise floor, fall back to the raw ratio
-        d = db(p1 - n1) - db(p2 - n2) if p1 > n1 and p2 > n2 else db(p1) - db(p2)
-        return s1, s2, d
+        r = df_live.measure_band(x1, x2, self.fs)
+        return r['snr1'], r['snr2'], r['ddb']
 
-    def measure(self):
-        """(snr1, snr2, dDB) in dB, or None if the Pluto didn't answer."""
+    def measure_cp(self, x1, x2):
+        r = df_live.measure_cp(x1, x2, self.fs)
+        self.extra = dict(contrast=round(r['contrast'], 2), cfo_hz=round(r['cfo_hz']), p1=round(r['p1'], 2))
+        return r['snr1'], r['snr2'], r['ddb']
+
+    def grab(self):
+        """(x1, x2) of one capture, or None if the Pluto didn't answer. --fast-cap: from the open buffer, samples taken
+        after the call (the stale blocks are thrown away)."""
         try:
-            x1, x2 = df_live.capture(self.a, self.n)
+            if self.a.fast_cap:
+                if self.cap is None:
+                    self.cap = df_live.FastCapture(self.a.uri, self.n, self.a.kbufs)
+                x = self.cap.read()
+            else:
+                x = df_live.capture(self.a, self.n)
         except Exception:
+            self.cap = None                       # reopen next time
             return None
         # 15 Nov review: iio_readdev takes the samples at the end of its run (process start-up first), so the pan
         # right after it returns is the pan of the samples, not the pan before measure() or after the ~0.3 s of maths.
         self.pan_at = self.get_pan() if self.get_pan else None
+        self.t_at = time.time()
+        return x
+
+    def measure(self, x=None):
+        """(snr1, snr2, dDB) in dB, or None if the Pluto didn't answer. Mode extras (--mavic: contrast) in self.extra.
+        x: samples from grab() (default: capture now)."""
+        self.extra = {}
+        if x is None:
+            x = self.grab()
+        if x is None:
+            return None
+        x1, x2 = x
         if self.a.band:
             return self.measure_band(x1, x2)
+        if self.a.mavic:
+            return self.measure_cp(x1, x2)
         r = df_live.measure_tone(x1, x2, self.fs, self.a.tone * 1e6, self.a.search * 1e6)
         db = df_live.db
         s1 = db(r['p1']) - db(r['n1']) if r['n1'] > 0 else float('nan')
@@ -516,44 +669,177 @@ def recover(c3, oled, log, why):
     start_head(c3, oled, 'RESTART')
 
 
+# Pan speed / acceleration on the C3 (v, a): firmware defaults, and the gentle ones for moves between cal rows
+C3_V, C3_A = 180, 1000
+MOVE_V, MOVE_A = 30, 60
+SHAKE_WIN = 0.4     # s of IMU frames before each capture for the shake number
+
+
+STILL_WIN = 0.2     # s of IMU frames before a capture that must be still (2 periods of the 7-10 Hz servo ring)
+
+
+def measure_still(a, c3, df, sw, levels, tl, t_arr):
+    """18 Nov: a 2 deg pan step overshoots ~60 % and rings at 7-10 Hz; still (< 0.01 deg) 0.7-0.95 s after the command.
+    The Pluto measurement takes ~0.45 s, mostly iio_readdev start-up, the 12 ms capture at its end. So start it --lead s
+    after arriving, while the head still settles, check the IMU at the capture and measure again if it shook, until
+    --cal-settle s after arriving. Returns (readings, tries)."""
+    time.sleep(a.lead)
+    tries = 0
+    while True:
+        tries += 1
+        res = cal_measure(a, c3, df, sw, levels, tl, win=STILL_WIN)
+        # yaw only: pitch is the C3's complementary filter (accelerometer blended over ~0.5 s), a pan step's sideways
+        # jolt shifts it and it creeps back: 0.008 deg ~1 s after a step, 0.002 after 3 s, yaw 0.001-0.002 meanwhile
+        ok = res and all(pt['shake_yaw'] is not None and pt['shake_yaw'] < a.still for _, pt in res)
+        if ok or time.time() - t_arr > a.cal_settle:
+            return res, tries
+
+
+def cal_measure(a, c3, df, sw, levels, tl, win=None):
+    """One reading per switch level at the current pan: [(level, point)] with the pan at capture and the IMU shake."""
+    out = []
+    for lv in levels:
+        if sw:
+            sw.set(lv)
+        m = df.measure()
+        if not m:
+            continue
+        s1, s2, d = m
+        shy, shp = c3.shake(df.t_at - (win or SHAKE_WIN), df.t_at)
+        pitch = TILT_SIGN * c3.st[2] if c3.st else None
+        out.append((lv, dict(tilt=float(tl), pan=float(df.pan_at), pitch=pitch, snr1=s1, snr2=s2, ddb=d,
+                             shake_yaw=shy, shake_pitch=shp, **df.extra)))
+    return out
+
+
+def bin_row(raw, pans, step):
+    """Sweep readings of one row averaged into pan bins of width step around each grid pan (empty bins left out)."""
+    out = []
+    for c in pans:
+        b = [r for r in raw if abs(r['pan'] - c) <= step / 2]
+        if not b:
+            continue
+        mean = lambda k: float(np.mean([r[k] for r in b if r[k] is not None])) if any(r[k] is not None for r in b) else None
+        out.append(dict(tilt=b[0]['tilt'], pan=float(c), pitch=mean('pitch'), snr1=mean('snr1'), snr2=mean('snr2'),
+                        ddb=mean('ddb'), n=len(b), shake_yaw=mean('shake_yaw'), shake_pitch=mean('shake_pitch')))
+    return out
+
+
 def do_cal(a, c3, df, oled):
+    """18 Nov (user): the antennas shook in the step-and-stop calibration. Default now: each tilt row is swept at a slow
+    constant --sweep-speed out and back (servo lag and backlash cancel), measuring on the move at the pan of each
+    capture; readings are averaged into --pan-step bins, so the grid and curve files keep their format.
+    Default (--sweep-speed 0): steps, each followed by a wait until the IMU says still (--still, at most --cal-settle), then
+    the measurement: on the bench it shook 75x less than the sweep. Every reading logs the IMU shake (deg RMS)."""
     log = logger('cal', c3)
     start_head(c3, oled, 'CALIBRATE')
     tilts = np.arange(max(a.tilt_lo, -TILT_DOWN), a.tilt_hi + 0.1, a.tilt_step)
     pans = a.src_az + np.arange(-a.pan_span, a.pan_span + 0.1, a.pan_step)
-    pts = []
+    # --switch-gpio: RF switch in front of RX2; every point is measured at CTRL 0 and at CTRL 1 (one grid each)
+    sw = df_live.RfSwitch(a.switch_gpio, '0') if a.switch_gpio is not None else None
+    levels = (0, 1) if sw else (None,)
+    pts = {lv: [] for lv in levels}
+    shakes = []
     t0 = time.time()
-    for i, tl in enumerate(tilts):
-        set_tilt(c3, tl, wait=0.8)
-        row = pans if i % 2 == 0 else pans[::-1]        # serpentine
-        for p in row:
-            c3.cmd(f'g {p:g}')
-            c3.wait_pan(p)
-            time.sleep(a.cal_settle)
-            ms = [m for m in (df.measure() for _ in range(a.avg)) if m]
-            if not ms:
-                continue
-            s1, s2, d = (float(np.mean([m[k] for m in ms])) for k in range(3))
-            pitch = TILT_SIGN * c3.st[2] if c3.st else None
-            pts.append(dict(tilt=float(tl), pan=float(p), pitch=pitch, snr1=s1, snr2=s2, ddb=d))
-            log(**pts[-1])
-            print(f'tilt {tl:+5.0f} pan {p:+6.1f}  snr {s1:5.1f} {s2:5.1f}  dDB {d:+6.2f}', flush=True)
-            oled.show('CALIBRATE', f'tilt {tl:+.0f} pan {p:+.0f}', f'SNR {s1:.0f} {s2:.0f}', f'dDB {d:+.1f}',
-                      f'{len(pts)}/{len(tilts) * len(pans)} {time.time() - t0:.0f}s')
-    c3.cmd('g 0')
-    set_tilt(c3, 0)
+
+    def show(lv, pt, done):
+        print(('' if lv is None else f'sw {lv}  ') +
+              f'tilt {pt["tilt"]:+5.0f} pan {pt["pan"]:+6.1f}  snr {pt["snr1"]:5.1f} {pt["snr2"]:5.1f}  '
+              f'dDB {pt["ddb"]:+6.2f}  shake yaw {pt["shake_yaw"]} pitch {pt["shake_pitch"]}', flush=True)
+        oled.show('CALIBRATE' + ('' if lv is None else f' sw{lv}'), f'tilt {pt["tilt"]:+.0f} pan {pt["pan"]:+.0f}',
+                  f'SNR {pt["snr1"]:.0f} {pt["snr2"]:.0f}', f'dDB {pt["ddb"]:+.1f}', f'{done} {time.time() - t0:.0f}s')
+
+    try:
+        for i, tl in enumerate(tilts):
+            set_tilt(c3, tl, wait=0.8)
+            row = pans if i % 2 == 0 else pans[::-1]        # serpentine
+            if a.sweep_speed > 0:
+                c3.cmd(f'v {MOVE_V}')
+                c3.cmd(f'a {MOVE_A}')
+                c3.cmd(f'g {row[0]:g}')
+                c3.wait_pan(row[0], timeout=2 * 360 / MOVE_V)
+                time.sleep(1.0)                             # ring out, tilt hold settles
+                c3.cmd(f'v {a.sweep_speed:g}')
+                c3.cmd(f'a {a.sweep_acc:g}')
+                raw = {lv: [] for lv in levels}
+                for leg, end in enumerate((row[-1], row[0])):   # out and back
+                    c3.cmd(f'g {end:g}')
+                    t_end = time.time() + abs(row[-1] - row[0]) / a.sweep_speed * 1.5 + 5
+                    time.sleep(0.2)
+                    while abs(c3.pan - end) > 0.3 and time.time() < t_end:
+                        c3.check()
+                        for lv, pt in cal_measure(a, c3, df, sw, levels, tl):
+                            raw[lv].append(dict(pt, leg=leg))
+                            shakes.append((tl, pt['shake_yaw'], pt['shake_pitch']))
+                            log(**pt, leg=leg, raw=True, **({'sw': lv} if sw else {}))
+                            show(lv, pt, f'row {i + 1}/{len(tilts)} leg {leg + 1}')
+                for lv in levels:
+                    b = bin_row(raw[lv], pans, a.pan_step)
+                    pts[lv] += b
+                    for pt in b:
+                        log(**pt, **({'sw': lv} if sw else {}))
+                c3.cmd(f'v {MOVE_V}')
+                c3.cmd(f'a {MOVE_A}')
+            else:
+                c3.cmd(f'v {a.step_v:g}')
+                c3.cmd(f'a {a.step_a:g}')
+                for p in row:
+                    c3.cmd(f'g {p:g}')
+                    c3.wait_pan(p)
+                    t_arr = time.time()
+                    if a.still > 0:
+                        res, tries = measure_still(a, c3, df, sw, levels, tl, t_arr)
+                    else:
+                        time.sleep(a.cal_settle)
+                        res, tries = cal_measure(a, c3, df, sw, levels, tl), 1
+                    for lv, pt in res:
+                        pt['pan'] = float(p)
+                        pt['wait'] = round(time.time() - t_arr, 2)
+                        pt['tries'] = tries
+                        pts[lv].append(pt)
+                        shakes.append((tl, pt['shake_yaw'], pt['shake_pitch']))
+                        log(**pt, **({'sw': lv} if sw else {}))
+                        show(lv, pt, f'{len(pts[lv])}/{len(tilts) * len(pans)}')
+    finally:
+        if sw:
+            sw.close()
+        c3.cmd('g 0')
+        set_tilt(c3, 0)
+        c3.wait_pan(0, timeout=2 * 360 / MOVE_V)
+        c3.cmd(f'v {C3_V}')
+        c3.cmd(f'a {C3_A}')
+    print('\nIMU shake per tilt row, deg RMS (median / 90 %):', flush=True)
+    for tl in tilts:
+        sy = [x[1] for x in shakes if x[0] == tl and x[1] is not None]
+        sp = [x[2] for x in shakes if x[0] == tl and x[2] is not None]
+        if sy:
+            print(f'  tilt {tl:+4.0f}  yaw {np.median(sy):.3f} / {np.percentile(sy, 90):.3f}   '
+                  f'pitch {np.median(sp):.3f} / {np.percentile(sp, 90):.3f}   ({len(sy)} readings)', flush=True)
     ts = stamp()
+    for lv in levels:
+        save_cal(a, tilts, pts[lv], ts if lv is None else f'{ts}_sw{lv}', t0, oled)
+
+
+def save_cal(a, tilts, pts, ts, t0, oled):
+    """Write cal/head_grid_<ts>.json (all points) and cal/head_curve_<ts>.json (row nearest the source elevation)."""
     elev = math.degrees(math.atan2(a.src_dh, a.src_dist))
     Path('cal').mkdir(exist_ok=True)
     Path(f'cal/head_grid_{ts}.json').write_text(json.dumps(dict(
         src_az=a.src_az, src_dist=a.src_dist, src_dh=a.src_dh, src_elev=elev, fc=a.fc, tone=a.tone, gain=a.gain, points=pts)))
     # curve at the tilt nearest the source elevation; source angle from boresight = src_az - pan
     tl = min(tilts, key=lambda x: abs(x - elev))
+    if not any(p['tilt'] == tl for p in pts):   # 18 Nov: the Pluto dropped off USB, no readings -> crash here
+        print(f'\nno readings at tilt {tl:+.0f}: grid saved, no curve', flush=True)
+        return
     ang, dd, snr = grid_row(pts, tl, a.src_az)
     curve = f'cal/head_curve_{ts}.json'
     Path(curve).write_text(json.dumps(dict(angle_deg=ang, delta_db=dd.tolist(), tilt=float(tl), src_elev=elev,
                                            peak_snr=max(snr), grid=f'cal/head_grid_{ts}.json')))
-    c = df_live.load_cal(curve)
+    try:
+        c = df_live.load_cal(curve)
+    except SystemExit as e:  # no monotonic stretch (e.g. a dead switch port): the grid is still worth keeping
+        print(f'\nsaved {curve}: {e}', flush=True)
+        return
     print(f'\nsaved {curve}: tilt {tl:+.0f} (source elevation {elev:+.1f}), monotonic {c[0][0]:+.0f}..{c[0][-1]:+.0f} deg, '
           f'dDB {c[1][0]:+.1f}..{c[1][-1]:+.1f}, peak SNR {max(snr):.1f} dB, {time.time() - t0:.0f} s')
     oled.show('CAL DONE', f'{c[0][0]:+.0f}..{c[0][-1]:+.0f} deg', f'peak SNR {max(snr):.0f}')
@@ -784,50 +1070,282 @@ def lock(a, c3, df, oled, log, curves, pan, tl):
     print('lost', flush=True)
 
 
-def fixed(a, c3, df, oled, log, curves):
-    """User, 15 Nov: tracking was too slow for a flying drone, so try the head held still: pan fixed to the helmet
-    (--fix-pan, default the helmet front), tilt held level-referenced (--fix-tilt), bearing from the curve alone.
+def measure_switch(df, sw, mavic):
+    """22 Nov (RX2 input dead): both antennas on RX1 through the HMC849A, CTRL on a Pi GPIO. One update = a capture at
+    CTRL 0, then one at CTRL 1; dDB = RX1 level at 0 minus at 1, as in cal/head_curve_*_switch.json. Level: tone /
+    band SNR over the noise (same path, same noise both times), --mavic the CP correlation level p1 (its snr reads
+    low non-linearly). Returns (snr at 0, snr at 1, dDB) like DF.measure(), or None; df.extra gets both captures'
+    extras, contrast = the higher one (seen in either is seen)."""
+    # 23 Nov: both captures first, then the maths, so the two antennas are sampled as close in time as the capture
+    # allows (head turns and source power changes between them go straight into dDB). --fast-cap: ~40 ms apart.
+    xs = []
+    for lv in (0, 1):
+        sw.set(lv)
+        x = df.grab()
+        if x is None:
+            return None
+        xs.append(x)
+    out = []
+    for x in xs:
+        m = df.measure(x)
+        if not m:
+            return None
+        out.append((m[0], dict(df.extra)))
+    (s0, e0), (s1, e1) = out
+    d = e0['p1'] - e1['p1'] if mavic else s0 - s1
+    df.extra = {**{f'{k}_0': v for k, v in e0.items()}, **{f'{k}_1': v for k, v in e1.items()}}
+    if mavic:
+        df.extra['contrast'] = max(e0['contrast'], e1['contrast'])
+    return s0, s1, d
+
+
+def fixed(a, df, oled, log, curves):
+    """User, 18 Nov: fixed antennas on the helmet, no motors and no C3 (turning the head is faster than the pan motor).
+    The antennas sit at the mount elevation --fix-tilt; the bearing from the helmet front is the curve angle alone.
     Inside the curve (about +-28 deg) a number; beyond it only the side, shown at the curve edge as > or <."""
-    pan = a.pan_base if a.fix_pan is None else a.fix_pan
-    tl = set_tilt(c3, a.fix_tilt)
-    c3.cmd(f'g {pan:g}')
-    c3.wait_pan(pan, tol=1)
+    tl = a.fix_tilt
     cal = curve_at(curves, tl)
     edge = max(abs(cal[0][0]), abs(cal[0][-1])) + 5
     brgs = []
-    print(f'FIXED  pan {pan:+.1f}  tilt {tl:+.0f}  curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}', flush=True)
+    sw = df_live.RfSwitch(a.switch_rx1, '0') if a.switch_rx1 is not None else None
+    print(f'FIXED  tilt {tl:+.0f}  curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}'
+          + (f'  switch on RX1, CTRL GPIO{a.switch_rx1}' if sw else ''), flush=True)
     while True:
-        c3.check()
-        m = df.measure()
+        m = measure_switch(df, sw, a.mavic) if sw else df.measure()
         if not m:
             continue
         s1, s2, d = m
-        p = df.pan_at
         snr = max(s1, s2)
-        if snr < a.thr - a.hyst:
+        # --mavic: the CP SNR reads low, so "seen" is the bump contrast instead (noise: 99 % below 4.6)
+        weak = df.extra['contrast'] < a.cp_thr if a.mavic else snr < a.thr - a.hyst
+        q = f"c {df.extra['contrast']:.0f}" if a.mavic else f'snr {snr:.0f}'
+        if weak:
             brgs = []
-            log(mode='fixed', pan=p, tilt=tl, snr1=s1, snr2=s2, ddb=d, weak=True)
-            oled.big('WEAK', f'snr {snr:.0f}')
+            log(mode='fixed', tilt=tl, snr1=s1, snr2=s2, ddb=d, weak=True, **df.extra)
+            oled.big('WEAK', q)
             continue
         ang, side = df_live.angle_from(cal, d)
         if ang is None:                         # past the curve: only the side is known
             ang = edge if side == 'R' else -edge
-        brg = (p + ang - a.pan_base + 180) % 360 - 180      # from the helmet front, C3 sign (+ = left)
+        brg = ang                               # from the helmet front, C3 sign (+ = left), as the logs always had it
         brgs = (brgs + [brg])[-a.brg_avg:]
         show = float(np.median(brgs))
-        log(mode='fixed', pan=p, tilt=tl, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg, shown=show, side=side)
-        print(f'FIXED  bearing {show:+6.1f} ({brg:+6.1f})  {"edge " + side if side else ""}  SNR {s1:4.1f} {s2:4.1f}',
-              flush=True)
+        log(mode='fixed', tilt=tl, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg, shown=show, side=side, **df.extra)
+        print(f'FIXED  bearing {show:+6.1f} ({brg:+6.1f})  {"edge " + side if side else ""}  SNR {s1:4.1f} {s2:4.1f}'
+              + (f"  contrast {df.extra['contrast']:.1f}" if a.mavic else ''), flush=True)
         el = elevation(tl)
-        oled.lock(show, f'FIXED {"edge " + side if side else ""} snr {snr:.0f} {el}', el=el, elev=tl)
+        oled.lock(show, f'FIXED {"edge " + side if side else ""} {q} {el}', el=el, elev=tl)
+
+
+class Line:
+    """The one OSD line (and the OLED) for scan mode: posts only changes; a flash (LOCK.., GONE.., ONLY 1) stays up for
+    its time and the normal lines wait behind it."""
+
+    def __init__(self, oled):
+        self.oled, self.last, self.until = oled, None, 0.0
+
+    def _out(self, what):
+        if what != self.last:
+            self.last = what
+            if what[0] == 'show':
+                self.oled.show(what[1])
+            else:
+                self.oled.lock(what[1], what[2], el=what[3])
+
+    def flash(self, text, s=1.0):
+        self.until = time.monotonic() + s
+        self._out(('show', text))
+
+    def show(self, text):
+        if time.monotonic() >= self.until:
+            self._out(('show', text))
+
+    def lock(self, brg, small, el):
+        if time.monotonic() >= self.until:
+            self._out(('lock', round(brg), small, el))
+
+
+def scan_lock(a, oled, panel, log, curves):
+    """User, 21 Nov: fixed helmet, frequency unknown. Two buttons on the panel (--panel): B1 = next source, B2 =
+    latching switch, in = lock, out = search. Search: the Pluto sweeps the band (band_scan) over and over, one step per
+    loop so a button never waits for a sweep; the list holds FPV and Mavic sources in frequency order (no "wide"), a
+    source drops out after 2 sweeps without it, the selection stays on its frequency and starts on the strongest.
+    Lock: the Pluto stays on the selected source (FPV: band SNR, Mavic: CP) and shows the bearing like fixed mode.
+    No hop logic: a Mavic that changed frequency is just WEAK; B2 out drops it from the list (if it was weak), the
+    next sweep finds it again, B2 in locks it."""
+    import argparse as _ap
+    import band_scan as bs
+    cal = curve_at(curves, a.fix_tilt)
+    edge = max(abs(cal[0][0]), abs(cal[0][-1])) + 5
+    sa = _ap.Namespace(uri=a.uri, gain=a.gain, fs=a.fs, rfbw=a.rfbw, n=int(round(a.ms * 1e-3 * bs.FS)),
+                       settle=a.scan_settle, start=a.scan_start, step=a.scan_step, thr=a.scan_thr, peaky=a.peaky,
+                       cp_thr=a.cp_thr, max_src=a.max_src, fc=None)
+    steps = a.scan_start + a.scan_step / 2 + a.scan_step * np.arange(int(np.ceil((a.scan_stop - a.scan_start) / a.scan_step)))
+    bins = bs.Bins(a.scan_step / 2)
+    rx = bs.Sim(a.sim, sa.n) if a.sim else bs.Pluto(sa)
+    TOL = {'fpv': 2, 'mav': 10}             # MHz: the same source in the next sweep
+    LETTER = {'fpv': 'F', 'mav': 'M'}
+    line = Line(oled)
+    srcs, sel = [], None                    # sel: the selected source (a dict in srcs)
+    P, sweeps = [], 0
+    tgt, brgs, was_weak = None, [], False
+    print(f'SCAN  {len(steps)} steps {steps[0]:.0f}..{steps[-1]:.0f} MHz, tilt {a.fix_tilt:+.0f}, '
+          f'curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}' + ('  (simulated)' if a.sim else ''), flush=True)
+
+    def weak(kind, band_snr=None, contrast=None):
+        """The lock's "no good reading" test; the list shows only sources that pass it (user, 21 Nov: list only what
+        can be locked). FPV: band SNR (stronger channel) below --thr - --hyst; Mavic: CP contrast below --cp-thr
+        (the scan's Mavic test, so every listed Mavic passes it)."""
+        return band_snr < a.thr - a.hyst if kind == 'fpv' else contrast < a.cp_thr
+
+    def angle(ddb):
+        """Curve angle (C3 sign, + = left, as fixed mode logs it), past the curve the edge; None without a dDB."""
+        if ddb is None or not np.isfinite(ddb):
+            return None
+        ang, side = df_live.angle_from(cal, ddb)
+        return ang if ang is not None else (edge if side == 'R' else -edge)
+
+    def item(s):
+        ang = angle(s.get('ddb'))
+        side = ' ' if ang is None else '^' if abs(ang) <= 10 else '>' if SHOW_SIGN * ang > 0 else '<'
+        lvl = int(max(0, min(99, round(s['level']))))
+        return f"{srcs.index(s) + 1}:{len(srcs)} {LETTER[s['kind']]} {s['mhz']:.0f} {lvl} {side}"
+
+    def after(s):
+        """The next source up in frequency from s (wrapping)."""
+        up = [q for q in srcs if q['mhz'] > s['mhz']]
+        return up[0] if up else srcs[0]
+
+    def merge(found):
+        nonlocal sel
+        for s in srcs:
+            s['miss'] += 1
+        for r in found:
+            if r['kind'] not in TOL or weak(r['kind'], r.get('band_snr'), r.get('contrast')):
+                continue                                # "wide", or seen but not lockable: a miss
+            same = [s for s in srcs if s['kind'] == r['kind'] and abs(s['mhz'] - r['mhz']) <= TOL[r['kind']]]
+            new = dict(kind=r['kind'], mhz=r['mhz'], level=r['level'], ddb=r.get('ddb'), miss=0)
+            if same:
+                same[0].update(new)
+            else:
+                srcs.append(new)
+        gone = sel is not None and sel['miss'] >= 2
+        srcs[:] = sorted((s for s in srcs if s['miss'] < 2), key=lambda s: s['mhz'])
+        if gone:
+            line.flash(f"GONE {LETTER[sel['kind']]} {sel['mhz']:.0f}")
+        if (sel is None or gone) and srcs:
+            sel = max(srcs, key=lambda s: s['level'])
+        elif not srcs:
+            sel = None
+
+    def start_lock(s):
+        nonlocal tgt, brgs, was_weak, P
+        tgt, brgs, was_weak, P = s, [], False, []
+        line.flash(f"LOCK {LETTER[s['kind']]} {s['mhz']:.0f}")
+        log(mode='scan_lock_on', kind=s['kind'], mhz=s['mhz'], level=s['level'])
+        print(f"LOCK  {s['kind']} {s['mhz']:.1f} MHz", flush=True)
+
+    b2_was = 0
+    while True:
+        n1, b2, ok = panel.buttons()
+        if tgt is None:                                         # ---- search
+            if b2 and srcs:
+                start_lock(sel)
+                continue
+            if b2 and not b2_was and sweeps:
+                line.flash('NOTHING TO LOCK')                   # stays armed: locks when a sweep finds something
+            if n1 and srcs:
+                if len(srcs) == 1:
+                    line.flash('ONLY 1', 0.5)
+                for _ in range(n1):
+                    sel = after(sel)
+            b2_was = b2
+            try:
+                if not P:
+                    rx.check()
+                P.append([bins.spec(x) for x in rx.get(float(steps[len(P)]))])
+                if a.sim and a.scan_settle:
+                    time.sleep(a.scan_settle)                   # the sim is much faster than the Pluto
+                if len(P) == len(steps):
+                    t0 = time.time()
+                    f, s, floor, e1, e, _ = bs.analyse(np.array(P), steps, bins)
+                    found, resid = bs.find(rx, sa, f, s, e1, e, floor, bins)
+                    P, sweeps = [], sweeps + 1
+                    merge(found)
+                    log(mode='scan_sweep', sweep=sweeps, residual_pct=round(100 * resid, 2), sources=found,
+                        listed=[dict(kind=q['kind'], mhz=q['mhz'], level=q['level']) for q in srcs],
+                        find_s=round(time.time() - t0, 2))
+                    print(f'sweep {sweeps}: ' + (', '.join(f"{q['kind']} {q['mhz']:.1f} ({q['level']:.0f} dB)"
+                                                           for q in srcs) or 'nothing'), flush=True)
+            except Exception as ex:                             # Pluto gone: say so, keep trying
+                print('scan:', ex, flush=True)
+                line.show('NO PLUTO')
+                P = []
+                time.sleep(1)
+                continue
+            prog = f'SCAN {len(P) + 1}:{len(steps)}'
+            line.show(item(sel) if sel else prog if sweeps == 0 else 'NONE  ' + prog)
+            continue
+        # ---- lock
+        if not b2:
+            if was_weak:                                            # probably moved (Mavic hop): let the sweep re-find it
+                if tgt in srcs:
+                    srcs.remove(tgt)
+                if sel not in srcs:
+                    sel = max(srcs, key=lambda s: s['level']) if srcs else None
+            log(mode='scan_lock_off', kind=tgt['kind'], mhz=tgt['mhz'], weak=was_weak)
+            print('SEARCH', flush=True)
+            tgt, P, b2_was = None, [], 0
+            continue
+        if n1 and len(srcs) < 2:
+            line.flash('ONLY 1', 0.5)
+        elif n1 and tgt in srcs:
+            nxt = tgt
+            for _ in range(n1):
+                nxt = after(nxt)
+            sel = nxt
+            start_lock(nxt)
+        try:
+            x1, x2 = rx.get(float(tgt['mhz']))
+        except Exception as ex:
+            print('lock:', ex, flush=True)
+            line.show('NO PLUTO')
+            time.sleep(1)
+            continue
+        L = LETTER[tgt['kind']]
+        if tgt['kind'] == 'fpv':
+            r = df_live.measure_band(x1, x2, bs.FS)
+            snr = max(r['snr1'], r['snr2'])
+            bad, q, extra = weak('fpv', band_snr=snr), f'snr {snr:.0f}', {}
+        else:
+            r = df_live.measure_cp(x1, x2, bs.FS)
+            bad, q = weak('mav', contrast=r['contrast']), f"c {r['contrast']:.0f}"
+            extra = dict(contrast=round(r['contrast'], 2), cfo_hz=round(r['cfo_hz']))
+        s1, s2, d = r['snr1'], r['snr2'], r['ddb']
+        was_weak = bad
+        if bad:
+            brgs = []
+            log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], snr1=s1, snr2=s2, ddb=d, weak=True, **extra)
+            line.show(f"WEAK {L} {tgt['mhz']:.0f}")
+            continue
+        ang = angle(d)
+        brgs = (brgs + [ang])[-a.brg_avg:]
+        show = float(np.median(brgs))
+        log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], snr1=s1, snr2=s2, ddb=d, angle=ang, shown=show, **extra)
+        line.lock(show, f"{L} {tgt['mhz']:.0f} {q}", L)
 
 
 def main():
     ap = df_live.make_parser()
     ap.description = __doc__
-    ap.add_argument('mode', choices=['cal', 'run', 'fixed'])
-    ap.add_argument('--fix-tilt', type=float, default=10, help='fixed: tilt hold, deg (+ = up)')
-    ap.add_argument('--fix-pan', type=float, default=None, help='fixed: C3 pan, deg (default --pan-base = helmet front)')
+    ap.add_argument('mode', choices=['cal', 'run', 'fixed', 'scan'])
+    ap.add_argument('--fix-tilt', type=float, default=0, help='fixed: elevation of the antenna mount, deg (+ = up)')
+    ap.add_argument('--switch-rx1', type=int, help='fixed: both antennas on RX1 through the RF switch, its CTRL on this '
+                    'BCM GPIO; dDB = RX1 at CTRL 0 minus at CTRL 1 (RX2 unused), --cal a *_switch.json curve')
+    ap.add_argument('--fast-cap', action='store_true',
+                    help='fixed: keep one libiio buffer open (python3-libiio) instead of an iio_readdev per capture')
+    ap.add_argument('--kbufs', type=int, default=2,
+                    help='--fast-cap: kernel buffers; this many stale ones are thrown away before each capture')
     ap.add_argument('--src-dist', type=float, default=10, help='cal: distance to the source, m')
     ap.add_argument('--src-az', type=float, default=0, help='cal: source direction from the base forward (pan 0), deg, + = right')
     ap.add_argument('--src-dh', type=float, default=0, help='cal: source height above the head, m')
@@ -836,7 +1354,19 @@ def main():
     ap.add_argument('--tilt-lo', type=float, default=-10)
     ap.add_argument('--tilt-hi', type=float, default=50)
     ap.add_argument('--tilt-step', type=float, default=10)
-    ap.add_argument('--cal-settle', type=float, default=0.15, help='cal: s after each move before measuring')
+    ap.add_argument('--cal-settle', type=float, default=3,
+                    help='cal, --sweep-speed 0: s after each step before measuring (with --still: the longest wait)')
+    # bench 18 Nov, one row +-60: old steps + 0.15 s shook 0.71 deg RMS (yaw), 3 deg/s sweep 0.15 (the servo shakes at
+    # constant speed too), steps + wait until still 0.002 (still head: 0.001); the wait is ~1 s, 95 s per row
+    ap.add_argument('--still', type=float, default=0.01,
+                    help='cal, --sweep-speed 0: after each step wait until the IMU shake is below this, deg RMS (0 = fixed wait)')
+    ap.add_argument('--lead', type=float, default=0.5,
+                    help='cal, --still: s after arriving before starting the Pluto measurement (it settles meanwhile)')
+    ap.add_argument('--step-v', type=float, default=C3_V, help='cal, --sweep-speed 0: pan speed of the steps, deg/s')
+    ap.add_argument('--step-a', type=float, default=C3_A, help='cal, --sweep-speed 0: pan acceleration of the steps, deg/s^2')
+    ap.add_argument('--sweep-speed', type=float, default=0,
+                    help='cal: pan sweep speed, deg/s, measuring on the move (0 = steps, wait until still, measure)')
+    ap.add_argument('--sweep-acc', type=float, default=20, help='cal: pan acceleration of the sweep, deg/s^2')
     ap.add_argument('--thr', type=float, default=12, help='run: SNR (stronger channel) for "source seen", dB')
     ap.add_argument('--pan-base', type=float, default=PAN_BASE, help='C3 pan of the base centre (horn offset), deg')
     ap.add_argument('--margin', type=float, default=4, help='run: search peak must beat the best far reading by this, dB')
@@ -857,20 +1387,45 @@ def main():
     ap.add_argument('--jump', type=float, default=16, help='lock: re-centre on a single reading this far off, deg')
     ap.add_argument('--settle-max', type=float, default=0.7, help='lock: s at most to ignore readings after a re-centre')
     ap.set_defaults(uri='usb:1.2.5', fc=5800, tone=0.25, ms=12, gain=50, search=0.2)
+    ap.add_argument('--c3-link', choices=['udp', 'spi'], default='udp', help='C3 link: Wi-Fi (default) or the SPI wires')
+    ap.add_argument('--c3-host', default=None, help='C3 address on Wi-Fi (default: found from its hello broadcast)')
     ap.add_argument('--no-imu', action='store_true', help='IMU unreliable: tilt by servo angle, pan by DF only')
     ap.add_argument('--osd', default='/dev/serial0', help='serial port of the FPV OSD module (MSP); "" = no OSD')
+    ap.add_argument('--panel', default='',
+                    help='button submodule between the Pi and the OSD module (serial port, replaces --osd); '
+                         '"keys" = keyboard stand-in (1 = B1, 2 = B2 in/out)')
     ap.add_argument('--band', action='store_true',
                     help='analog FPV video instead of a CW tone: band power 0.3-5 MHz from fc vs noise at 7.5-9.5 MHz '
                          '(set --fc to the channel, e.g. 5725 for A8; needs --fs 20)')
+    ap.add_argument('--mavic', action='store_true',
+                    help='DJI O3 video link (Mavic 3) instead of a CW tone: cyclic-prefix correlation of its OFDM '
+                         '(set --fc to its channel, e.g. 5819.5; needs --fs 20; fixed and cal modes)')
+    ap.add_argument('--scan-start', type=float, default=5640, help='scan: band low edge, MHz')
+    ap.add_argument('--scan-stop', type=float, default=5960, help='scan: band high edge, MHz')
+    ap.add_argument('--scan-step', type=float, default=16, help='scan: MHz per sweep step (band_scan --step)')
+    ap.add_argument('--scan-thr', type=float, default=0.03, help='scan: smoothed excess for a source (band_scan --thr)')
+    ap.add_argument('--peaky', type=float, default=2.5, help='scan: FPV hump peakiness (band_scan --peaky)')
+    ap.add_argument('--max-src', type=int, default=8, help='scan: sources per sweep at most')
+    ap.add_argument('--scan-settle', type=float, default=0, help='scan: s after each retune (with --sim: per sweep step)')
+    ap.add_argument('--sim', help='scan: no Pluto, band_scan --sim sources kind:MHz:SNR:dDB,... (fpv / mav)')
+    ap.add_argument('--cp-thr', type=float, default=5,
+                    help='--mavic: "seen" when the CP bump contrast reaches this (pure noise: 99 %% below 4.6)')
     a = df_live.parse_args(ap)
     global NO_IMU
     NO_IMU = a.no_imu
-    if a.mode in ('run', 'fixed') and not a.cal:
+    if a.mode in ('run', 'fixed', 'scan') and not a.cal:
         ap.error(f'{a.mode} needs --cal')
+    if a.fast_cap and a.mode != 'fixed':   # scan / cal retune or use iio_readdev elsewhere: not with an open buffer
+        ap.error('--fast-cap: fixed mode only (not tested on the Pi yet)')
+    if a.mode == 'scan' and (not a.panel or a.fs != 20 or a.band or a.mavic):
+        ap.error('scan needs --panel (a port, or keys on the laptop) and --fs 20; the kind comes from the scan, '
+                 'so no --band / --mavic')
     if a.band and a.fs < 20:
         ap.error('--band needs --fs 20 (the noise reference is at 7.5-9.5 MHz)')
+    if a.mavic and (a.band or a.fs != 20 or a.mode == 'run'):
+        ap.error('--mavic: needs --fs 20 (CP lag 1333 samples), not with --band, fixed or cal mode only')
 
-    osd = Osd(a.osd)
+    osd = Panel(a.panel) if a.panel else Osd(a.osd)
     oled = Screens(Oled(), osd)
     # 15 Nov review: started with `nohup ... &` from ssh (or head_web started that way) Python ignores SIGINT, and a
     # SIGTERM / kill ended it with the last LOCK screen frozen in the goggles. Both now stop like Ctrl-C.
@@ -880,7 +1435,12 @@ def main():
     signal.signal(signal.SIGTERM, _stop)
     c3 = None
     try:
-        c3 = C3()
+        if a.mode == 'scan':            # fixed helmet, unknown frequency, two buttons on the panel
+            scan_lock(a, oled, osd, logger('scan'), load_curves(a.cal))
+        if a.mode == 'fixed':           # no C3 on the helmet: Pluto, OLED and OSD only
+            cal = load_curves(a.cal)
+            fixed(a, DF(a), oled, logger('fixed'), cal)
+        c3 = C3(a.c3_link, a.c3_host)
         osd.tilt = lambda: (lambda s: (s['pitch'], s['tilt_cmd']) if s.get('pitch') is not None else None)(c3.state())
         time.sleep(0.3)
         if not c3.st:
@@ -894,15 +1454,6 @@ def main():
                 print(f'calibration stopped: {e}', flush=True)
                 oled.show('CAL STOPPED', str(e))
                 oled.flush()
-        elif a.mode == 'fixed':
-            cal = load_curves(a.cal)
-            log = logger('fixed', c3)
-            start_head(c3, oled, 'START')
-            while True:
-                try:
-                    fixed(a, c3, df, oled, log, cal)
-                except C3Reset as e:
-                    recover(c3, oled, log, str(e))
         else:
             cal = load_curves(a.cal)
             log = logger('run', c3)

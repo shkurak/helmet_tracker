@@ -1,0 +1,12 @@
+17:58:28 hackrf stopped
+17:58:28 ad9361 sleep
+17:58:31 t=0min ad9361_mC zynq_raw: 29825 2652
+18:00:31 t=2min ad9361_mC zynq_raw: 29825 2646
+18:02:31 t=4min ad9361_mC zynq_raw: 29825 2642
+18:04:31 t=6min ad9361_mC zynq_raw: 29825 2646
+18:06:31 t=8min ad9361_mC zynq_raw: 30702 2638
+18:08:32 t=10min ad9361_mC zynq_raw: 29825 2634
+18:08:32 rebooting pluto
+18:08:47 pluto up: 9.37 35965 
+18:08:52 hackrf cw g47 amp on
+18:36:53 done

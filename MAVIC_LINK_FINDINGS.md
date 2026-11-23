@@ -86,3 +86,81 @@ Re-take it with the LNA on before the next session.
 - `scans/20261013_*`: sweeps (raw `.npz`), waterfalls, and the summary figure.
 - `scan_log.jsonl`: all `rf_scan.py` results.
 - `recordings/*.json`: IQ recording metadata. The `.cs8` itself stays local.
+
+## Signal structure for SNR without decoding (20 Nov 2026)
+
+Blind analysis of `recordings/mavic_5819M5_20Msps_20261013_134317.cs8` (first 0.2–1 s), scripts were ad hoc in the
+session scratchpad.
+
+- **LTE numerology OFDM.**
+  - The lag-correlation peak is at **1333 samples = 66.7 µs**, so the subcarriers are 15 kHz apart.
+  - The CP-correlation peaks come every **1424–1431 samples (71.4 µs, LTE symbol)**, which gives a CP of about 94 samples (4.7 µs).
+  - Sliding the CP correlation over 60/94/120 samples gives a 99.9th-percentile ρ of 0.89/0.84/0.75.
+  - At the symbol peaks the median ρ is 0.81.
+- **Repeating symbols: they don't make a fixed template.**
+  - Over 0.25 s, some 1333-sample windows match the same spot one frame later at 0.8–0.9 (8 spots per frame).
+  - Tracked over the whole 5 s, the content changes in epochs. Up to frame 54 the period is a steady 199997.31
+    samples (+15.5 ppm against the HackRF), and the symbols match frame 0 at 0.65–0.89.
+  - At frame 55 the frame timing jumps by −196 samples, and at frame 181 by −236. After that the old symbol matches
+    only at about 0.3, and even neighbouring frames often stop matching.
+  - Different symbols in one frame also get different phases from frame to frame, so averaging whole frames cancels them.
+  - **Conclusion:** a template learned once goes stale within about 0.5 s. A matched filter would need learning on the fly, so it's dropped for now.
+- **The cyclic prefix is the stable feature: CP correlation folded over the 0.5 ms slot.**
+  - Per channel: c[n] = x[n]·x*[n+1333], folded modulo the slot (10000 samples), then summed over a 94-sample window.
+  - Pick the 7 symbol bumps on the sum of both channels. Their phase depends only on the frequency offset, the same
+    in both channels and all symbols, so they add coherently.
+  - Subtract the flat background, the mean away from the bumps.
+  - **Per channel:** signal = |Σ bumps|, and dDB = the ratio of these between the channels.
+  - **Detection:** contrast = |Σ bumps| / (√7 · rms of the background).
+  - **Cost:** one complex multiply per sample plus a bincount: cheaper than the band FFTs.
+- **Test, 20 Nov** (`experiments/mavic_snr_2026-11-20/test_snr.py`, output `test_snr.out`):
+  - 12 ms pieces of the recording on two simulated channels, RX2 = RX1 − 6 dB, independent noise added.
+  - 40 pieces per point; detection threshold = 99th percentile on pure noise.
+  - SNR = in-burst signal over noise on RX1 (the recording itself is 11.7 dB).
+
+  | in-burst SNR | band (head_app --band) | burst (measure_wideband) | CP contrast |
+  |---|---|---|---|
+  | +10 dB | reads +0.3 dB, dDB +4.6 | 100 %, dDB +6.0 | 100 %, dDB +6.0 |
+  | 0 dB | reads +0.2 dB, dDB ±2.8 | 60 % | 100 %, dDB +6.0 sd 0.3 |
+  | −5 dB | useless | 0 % | **100 %, dDB +5.7 sd 0.9** |
+  | −8 dB | useless | 0 % | 50 %, dDB biased to +3.5 |
+  | −10 dB | useless | 0 % | 0 % |
+
+  - **SNR scale:** CP SNR reads low, by ~7 dB at +10 and ~4.5 dB at −5. Use it as a relative number, or add the offset.
+  - **FPV alone** (E3 500 mW recording, 0 to +30 dB over noise): band triggers 100 %, plain CP (ρ) 75–95 %.
+    **CP contrast: 0 % at all levels.** Analog PAL video correlates at ~1 line (64 µs ≈ 1280 samples), but flat along
+    the slot, not in 7 bumps.
+  - **Co-channel FPV from the other side** (FPV dDB −6, Mavic +6):
+    - band and plain CP measure the FPV.
+    - CP contrast reports "no Mavic" when the FPV is ≥ 10 dB over noise.
+    - At Mavic +5 dB with the FPV at 0 dB, it detects 75 % but only 48 % of readings are within 2 dB.
+    - So a co-channel FPV of similar or higher power masks the Mavic, but doesn't give a wrong Mavic bearing.
+      Analog channels that overlap 5810–5828: F5 5820, R5 5806, A4 5805.
+- **In `head_app.py` (20 Nov):** `--mavic` (`DF.measure_cp`) for the fixed and cal modes.
+  - **Gate:** "seen" = contrast ≥ `--cp-thr` (default 5).
+  - **Logged:** `contrast` and `cfo_hz` (the frequency offset, modulo 15 kHz).
+  - **OLED/OSD:** shows `c <contrast>`.
+  - **Offline check on the recording:**
+
+    | Case | Seen | dDB |
+    |---|---|---|
+    | Mavic +10 / 0 / −5 / −8 dB | 100 / 100 / 100 / 37 % | +6.0 / +6.2 / +5.5 / +4.0 (true +6) |
+    | Noise only | 0 % | |
+    | FPV alone | 0 % | |
+
+  - **Speed:** 6 ms per 12 ms capture on the laptop.
+  - **Recording's frequency offset:** read as about 3.27 kHz (HackRF vs drone).
+  - **Not run on the Pi or the Pluto yet.**
+- **Next:**
+  - Use the Pluto's own clock for the slot (10000 nominal; a ±25 ppm error smears the bump by ~6 samples over 12 ms: fine).
+  - Check with a second recording (in flight, other drone, 10 MHz mode).
+
+## To-do
+
+- [ ] **Sum the CP bumps over several captures to get below −5 dB** (user, 20 Nov 2026).
+  - Today each 12 ms capture stands alone: 100 % detection at −5 dB in-burst SNR, 50 % at −8, 0 % at −10.
+  - Idea: the bump phase depends only on the drone–Pluto frequency offset, which is stable. So the 7-bump sums can
+    be added as phasors over N captures, after re-picking the bumps in each one (the slot timing differs per capture).
+    Ideal gain is 10·log10(N), so N = 4 gives about +6 dB.
+  - If the phase drifts between captures, add the magnitudes instead (less gain), or take longer captures (24 ms).
+  - Test offline first with `experiments/mavic_snr_2026-11-20/test_snr.py` (consecutive pieces, −8…−15 dB).

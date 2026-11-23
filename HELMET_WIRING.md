@@ -7,6 +7,57 @@ FT6335M servo 14 Nov 2026; Pi ↔ C3 link moved from UART to SPI and a MinimOSD 
 
 ![Wiring diagram](wiring/helmet_wiring.svg)
 
+## Fixed helmet (from 18 Nov 2026), helmet IMU on the Pi (20 Nov 2026)
+
+Since 18 Nov the helmet has **no motors and no C3**: fixed antennas, Pluto, Pi, OLED, OSD module. The C3 with both
+servos and its own BMI160 is now the calibration table (Wi-Fi to the Pi), wired as in the motor-head sections
+below minus the SPI cable. On 20 Nov a **second BMI160 goes on the Pi**, so the Pi knows the helmet's heading
+(relative, from the gyro), pitch and roll. Use: when the drone is lost the user scans by turning their head, and
+the Pi tells them how far to turn to the next sector.
+Diagram from `wiring/helmet_fixed_wiring.py` (run `python3 wiring/helmet_fixed_wiring.py`):
+
+![Fixed helmet wiring](wiring/helmet_fixed_wiring.svg)
+
+| Pi pin | Signal | To |
+|---|---|---|
+| 1 | 3V3 | OLED VCC |
+| 3 | GPIO2 SDA | OLED SDA **and BMI160 SDA** (joined) |
+| 5 | GPIO3 SCL | OLED SCL **and BMI160 SCL** (joined) |
+| 9 | GND | OLED GND |
+| 17 | 3V3 | **BMI160 3V3** (new) |
+| 20 | GND | **BMI160 GND** (new) |
+| 2 | 5 V in | Pluto JP5 pin 1 (VCC5V) |
+| 6 | GND | Pluto JP5 pin 2 (GND) |
+| 8 | GPIO14 TXD | OSD module RX (MSP, 115200) |
+| 10 | GPIO15 RXD | OSD module TX (the STM32F722 OSD is 3.3 V, unlike the 5 V MinimOSD planned below) |
+| 14 | GND | OSD module GND |
+| micro-USB "USB" | OTG | Pluto USB (OTG port, data only) |
+
+The Pluto takes its power from the power bank on DEBUG USB-C, as before.
+
+**BMI160 module:**
+- **Jumpers:** CS → 3V3 (I2C mode), SAO → GND (address 0x68). A floating SAO dropped the C3's IMU off the bus on 8 Nov, so solder it.
+- **Power:** feed the 3V3 pin, not VIN.
+- **Pull-ups:** none needed. The Pi has 1.8 kΩ on board, and the wires are short.
+- **Mounting:** fix it rigidly and flat to the antenna bracket so it turns with the antennas. Then the IMU heading and
+  the DF bearing share the same zero.
+- **Mount option:** if the module can't lie with chip X forward and Z up, give the real axes with `imu_pi.py --mount`
+  (forward, left, up, e.g. `-y+x+z`).
+
+**Check after wiring** (on the Pi):
+1. `i2cdetect -y 1` shows both **3c** (OLED) and **68** (BMI160).
+2. `python3 imu_pi.py --raw` prints chip id 0xD1. With the helmet level, |a| ≈ 1.00 and the accel is ≈ (0, 0, +1).
+3. `python3 imu_pi.py`: keep still for the gyro calibration. Then check the signs: turn right → heading +,
+   nose up → pitch +, right side down → roll +.
+4. **Drift and scale tests** (the paper budget is ≤ 10° per ~1 min scan):
+   - **Still:** `python3 imu_pi.py --log logs/imu_drift_still.jsonl --secs 300`, helmet on the table, 5 min.
+   - **Walking:** the same command with `logs/imu_drift_walk.jsonl`, helmet worn, walking, returning to the start
+     direction at the end.
+   - **Scale:** 3 full turns to a mark. Heading should read ±1080. If it's off, `--gscale` = 1080 / reading.
+   - **Lost samples:** watch `ovf` in the printout. If it rises (FIFO overflow while the OLED and DF run), set
+     `dtparam=i2c_arm_baudrate=400000` in `config.txt`. The bus is at 100 kHz now: a 1 KB OLED frame takes ~90 ms,
+     while the FIFO holds 425 ms of IMU frames.
+
 ## Who does what
 
 - **ESP32-C3: fast loop (200–500 Hz).** It reads the BMI160 and holds the platform steady while the head moves: the
@@ -475,7 +526,7 @@ still speak UART until they are ported.)
   "Pan servo FT6335M" below. First bench test runs it on 5 V (datasheet input 4–8.4 V).
 - [ ] **Later: 2× XL4015 5 A buck** (one for Pi/Pluto/C3, one for both servos at 5–6 V, current trimmer at max), fed
   from the PD trigger at 12 V (some listings say ≥ 8 V in). In stock 9 Nov: Radiostore 65 ₴
-  (radiostore.ua, "XL4015 5A з регулюванням напруги і струму"), Radiovin 70 ₴, Rozetka 310842683 110 ₴.
+  (radiostore.ua, "XL4015 5A with adjustable voltage and current"), Radiovin 70 ₴, Rozetka 310842683 110 ₴.
   Plus a 1000–2200 µF capacitor for the pan servo.
 - [ ] **Later: PD trigger start with the load connected.** The turntable trigger failed to start when wired to the
   TMC2209. Test first with a buck as the load; if it still fails, a toggle switch after the trigger (the helmet needs

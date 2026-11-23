@@ -1,0 +1,106 @@
+  thresholds: {'band': 0.112, 'burst': -99.0, 'cp': 0.024, 'cpc': 4.615} (band/burst: max SNR dB, cp: rho)
+  SNR +10 dB
+    band  detect    90 %  SNR1 med    0.3  dDB med   +4.6 sd  1.0  |err|<2 dB   88 %
+    burst detect   100 %  SNR1 med    9.8  dDB med   +6.0 sd  0.0  |err|<2 dB  100 %
+    cp    detect   100 %  SNR1 med    3.1  dDB med   +6.0 sd  0.1  |err|<2 dB  100 %
+    cpc   detect   100 %  SNR1 med    3.1  dDB med   +6.0 sd  0.1  |err|<2 dB  100 %
+  SNR +5 dB
+    band  detect    88 %  SNR1 med    0.3  dDB med   +3.6 sd  1.6  |err|<2 dB   30 %
+    burst detect   100 %  SNR1 med    5.2  dDB med   +6.0 sd  0.0  |err|<2 dB  100 %
+    cp    detect   100 %  SNR1 med   -0.3  dDB med   +6.0 sd  0.1  |err|<2 dB  100 %
+    cpc   detect   100 %  SNR1 med   -0.3  dDB med   +6.0 sd  0.1  |err|<2 dB  100 %
+  SNR +0 dB
+    band  detect    80 %  SNR1 med    0.2  dDB med   +3.6 sd  2.8  |err|<2 dB   42 %
+    burst detect    60 %  SNR1 med    1.5  dDB med   +5.7 sd  0.3  |err|<2 dB   60 %
+    cp    detect   100 %  SNR1 med   -4.8  dDB med   +6.0 sd  0.3  |err|<2 dB  100 %
+    cpc   detect   100 %  SNR1 med   -4.8  dDB med   +6.0 sd  0.3  |err|<2 dB  100 %
+  SNR -5 dB
+    band  detect    55 %  SNR1 med    0.1  dDB med   +2.7 sd  4.8  |err|<2 dB   30 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect   100 %  SNR1 med   -9.5  dDB med   +5.7 sd  0.9  |err|<2 dB  100 %
+    cpc   detect   100 %  SNR1 med   -9.5  dDB med   +5.7 sd  0.9  |err|<2 dB  100 %
+  SNR -8 dB
+    band  detect    25 %  SNR1 med    0.1  dDB med   +2.1 sd  5.0  |err|<2 dB   25 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    60 %  SNR1 med  -14.0  dDB med   +3.5 sd  1.9  |err|<2 dB   42 %
+    cpc   detect    50 %  SNR1 med  -14.0  dDB med   +3.5 sd  1.9  |err|<2 dB   42 %
+  SNR -10 dB
+    band  detect     8 %  SNR1 med    0.1  dDB med   +0.4 sd  4.3  |err|<2 dB   18 %
+    burst detect     2 %  SNR1 med    3.1  dDB med   +5.7 sd  0.0  |err|<2 dB    2 %
+    cp    detect     0 %  SNR1 med  -18.6  dDB med   +1.0 sd  4.1  |err|<2 dB   12 %
+    cpc   detect     0 %  SNR1 med  -18.6  dDB med   +1.0 sd  4.1  |err|<2 dB   12 %
+  SNR -12 dB
+    band  detect     8 %  SNR1 med    0.0  dDB med   +0.1 sd  5.9  |err|<2 dB    8 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect     2 %  SNR1 med  -17.5  dDB med   +0.3 sd  4.2  |err|<2 dB    2 %
+    cpc   detect     0 %  SNR1 med  -17.5  dDB med   +0.3 sd  4.2  |err|<2 dB    2 %
+  SNR -15 dB
+    band  detect     2 %  SNR1 med    0.0  dDB med   +0.1 sd  5.1  |err|<2 dB   15 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect     0 %  SNR1 med  -18.9  dDB med   +0.0 sd  3.3  |err|<2 dB   12 %
+    cpc   detect     0 %  SNR1 med  -18.9  dDB med   +0.0 sd  3.3  |err|<2 dB   12 %
+  FPV +0 dB
+    band  detect   100 %  SNR1 med    4.2  dDB med   -6.0 sd  0.0
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    75 %  SNR1 med  -15.1  dDB med   -6.0 sd  1.2
+    cpc   detect     0 %  SNR1 med  -15.1  dDB med   -6.0 sd  1.2
+  FPV +10 dB
+    band  detect   100 %  SNR1 med   12.2  dDB med   -6.0 sd  0.0
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    95 %  SNR1 med  -11.5  dDB med   -6.0 sd  0.2
+    cpc   detect     0 %  SNR1 med  -11.5  dDB med   -6.0 sd  0.2
+  FPV +20 dB
+    band  detect   100 %  SNR1 med   21.0  dDB med   -6.0 sd  0.0
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    95 %  SNR1 med  -11.2  dDB med   -6.0 sd  0.1
+    cpc   detect     0 %  SNR1 med  -11.2  dDB med   -6.0 sd  0.1
+  FPV +30 dB
+    band  detect   100 %  SNR1 med   26.7  dDB med   -6.0 sd  0.0
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    92 %  SNR1 med  -11.2  dDB med   -6.0 sd  0.0
+    cpc   detect     0 %  SNR1 med  -11.2  dDB med   -6.0 sd  0.0
+  Mavic SNR +5, FPV INR +0
+    band  detect   100 %  SNR1 med    2.5  dDB med   -5.6 sd  0.2  |err|<2 dB    0 %
+    burst detect    48 %  SNR1 med    3.7  dDB med   +4.9 sd  0.4  |err|<2 dB   48 %
+    cp    detect   100 %  SNR1 med   -4.2  dDB med   +4.3 sd  2.8  |err|<2 dB   48 %
+    cpc   detect    75 %  SNR1 med   -4.2  dDB med   +4.3 sd  2.8  |err|<2 dB   48 %
+  Mavic SNR +5, FPV INR +10
+    band  detect   100 %  SNR1 med    9.0  dDB med   -6.0 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    90 %  SNR1 med  -12.2  dDB med   -5.9 sd  0.6  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -12.2  dDB med   -5.9 sd  0.6  |err|<2 dB    0 %
+  Mavic SNR +5, FPV INR +20
+    band  detect   100 %  SNR1 med   17.9  dDB med   -6.0 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    92 %  SNR1 med  -10.2  dDB med   -6.0 sd  0.1  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -10.2  dDB med   -6.0 sd  0.1  |err|<2 dB    0 %
+  Mavic SNR -5, FPV INR +0
+    band  detect   100 %  SNR1 med    3.9  dDB med   -5.9 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    80 %  SNR1 med  -15.5  dDB med   -5.9 sd  1.7  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -15.5  dDB med   -5.9 sd  1.7  |err|<2 dB    0 %
+  Mavic SNR -5, FPV INR +10
+    band  detect   100 %  SNR1 med   11.8  dDB med   -6.0 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    82 %  SNR1 med  -12.0  dDB med   -6.0 sd  0.5  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -12.0  dDB med   -6.0 sd  0.5  |err|<2 dB    0 %
+  Mavic SNR -5, FPV INR +20
+    band  detect   100 %  SNR1 med   20.4  dDB med   -6.0 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    88 %  SNR1 med  -11.4  dDB med   -6.0 sd  0.1  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -11.4  dDB med   -6.0 sd  0.1  |err|<2 dB    0 %
+  Mavic SNR -10, FPV INR +0
+    band  detect   100 %  SNR1 med    4.1  dDB med   -6.0 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    92 %  SNR1 med  -15.0  dDB med   -5.9 sd  2.1  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -15.0  dDB med   -5.9 sd  2.1  |err|<2 dB    0 %
+  Mavic SNR -10, FPV INR +10
+    band  detect   100 %  SNR1 med   12.2  dDB med   -6.0 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    85 %  SNR1 med  -12.2  dDB med   -5.9 sd  0.6  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -12.2  dDB med   -5.9 sd  0.6  |err|<2 dB    0 %
+  Mavic SNR -10, FPV INR +20
+    band  detect   100 %  SNR1 med   20.8  dDB med   -6.0 sd  0.0  |err|<2 dB    0 %
+    burst detect     0 %  SNR1 med    nan  dDB med   +nan sd  nan
+    cp    detect    92 %  SNR1 med  -12.1  dDB med   -6.0 sd  0.1  |err|<2 dB    0 %
+    cpc   detect     0 %  SNR1 med  -12.1  dDB med   -6.0 sd  0.1  |err|<2 dB    0 %

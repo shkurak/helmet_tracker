@@ -29,8 +29,12 @@ def demod(path, start_s, dur_s):
     return demod_iq(x[0::2] + 1j * x[1::2])
 
 
-def demod_iq(iq):
-    """FM demod of complex samples at FS -> instantaneous frequency in rad/sample, 6 MHz low-passed."""
+def demod_iq(iq, chan=6e6):
+    """FM demod of complex samples at FS -> instantaneous frequency in rad/sample, 6 MHz low-passed.
+    chan: channel filter (+-Hz) before the demod, so a strong neighbour channel at the capture edge does not
+    capture the FM demod (2026-11-12: drone 20 MHz away at 0.5 m broke sync without it; clean signal unaffected)."""
+    if chan:
+        iq = signal.filtfilt(signal.firwin(127, chan, fs=FS), 1, iq)
     f = np.angle(iq[1:] * np.conj(iq[:-1]))
     b = signal.firwin(63, 6e6, fs=FS)
     return signal.filtfilt(b, 1, f).astype(np.float32)

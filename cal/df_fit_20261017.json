@@ -1,0 +1,14 @@
+{
+ "angle_deg": [
+  -40.0,
+  40.0
+ ],
+ "delta_db": [
+  4.442774604731289,
+  -8.782122913202347
+ ],
+ "meta": {
+  "note": "straight-line fit dDB = -0.165*angle -2.17 to cal/df_pattern_20261017_1243.json, |angle| <= 40; residual rms 4.1 dB; rough, field 1, 10 m",
+  "source": "cal/df_pattern_20261017_1243.json"
+ }
+}

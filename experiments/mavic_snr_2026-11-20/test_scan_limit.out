@@ -1,0 +1,9 @@
+fpv: hump centre +0.75 MHz from the carrier/centre, half-max width 3.8 MHz (smoothed)
+mav: hump centre +0.62 MHz from the carrier/centre, half-max width 18.0 MHz (smoothed)
+
+===== real noise: noise-only max smoothed excess p99 2.40 %, threshold 2.89 %
+  limit: false candidates 1 in 15 sweeps
+    false (type, offset from nearest source MHz, height %): [('mav', np.float64(-5.8), 26.2)]
+    mav -5 dB    found 15/15  type ok  93 %  freq err med 0.38 max 7.4 MHz  dDB err med 0.4 max 1.0
+    fpv -18 dB   found 14/15  type ok 100 %  freq err med 0.25 max 0.6 MHz  channel ok 100 %  dDB err med 2.7 max 5.8  with sweep floor: med 1.7 max 12.5
+    fpv -22 dB   found  3/15  type ok 100 %  freq err med 0.25 max 0.4 MHz  channel ok 100 %  dDB err med 4.7 max 5.6  with sweep floor: med 3.1 max 6.0

@@ -699,6 +699,79 @@ python3 chain_compare.py --source hackrf --txgain 5 --gain 62 --freqs 5500:6000:
 python3 part_solve.py insert --base "comp6 final M1b retight" --with "lnasweep ..." --path 1
 ```
 
+### Over-the-air: new Wi-Fi antenna vs trimmed strip (2026-10-16, 16:22)
+
+HackRF (TX gain 45, amp off) → 5.8 GHz patch aimed across the table at the Pluto. RX1 = new Wi-Fi antenna, RX2 = old
+trimmed strip, both straight on the Pluto ports, no cables/limiters. Pluto gain 50. `chain_compare.py --source hackrf`,
+label `OTA ant1: ...`, `logs/chain_compare_ota_ant1.log`. Tone SNR 15–35 dB, falling with frequency.
+
+| Band (power average) | RX1 new | RX2 trimmed | RX2−RX1 raw | minus ports (RX2 input −1.38 dB) |
+|---|---|---|---|---|
+| 5500–6000 | −40.5 dBFS | −45.9 | −5.5 dB | ≈ −4.1 dB |
+| 5725–5875 | −45.3 | −48.5 | −3.2 | ≈ −1.8 |
+| 5800–5840 | −50.8 | −53.6 | −2.9 | ≈ −1.5 |
+
+- Per frequency RX2−RX1 swings −11.5…+3.6 dB (table multipath; antennas a few cm apart): read band averages only.
+- Not yet an antenna gain: on 2026-10-14 the trimmed strip read no more than an open connector (pickup through the
+  board). A difference this small means either the new antenna is also close to the pickup floor, or the floor is lower
+  without filters/limiters. Next: unscrew test (each port open in turn), then swap the antennas between ports.
+
+Unscrew test (16:35, label `OTA ant2: ...`, `logs/chain_compare_ota_ant2_rx2open.log`): trimmed strip removed, RX2
+open, nothing else touched. RX1 moved by itself between the runs (5725–5875: −45.3 → −50.7 dBFS; 5800–5840: −50.8 → −48.7;
+HackRF level per open plus the changed surroundings), so compare RX2−RX1, not RX2 alone. 5970/5980 had no tone, dropped.
+
+| Band | RX2−RX1, trimmed on | RX2−RX1, RX2 open | Trimmed strip over open port |
+|---|---|---|---|
+| 5500–6000 | −5.5 dB | −8.8 | +3.3 dB |
+| 5725–5875 | −3.2 | −7.0 | +3.8 |
+| 5800–5840 | −2.9 | −8.8 | +5.9 |
+
+- The trimmed strip is only 3–6 dB above an open port: confirms 2026-10-14, it barely works at 5.8 GHz.
+- The open RX2 port reads only ~7–9 dB below the new Wi-Fi antenna on RX1. Either the open SMA jack itself acts as a
+  stub antenna, or the signal gets in through the board. The difference matters for direction finding (a pickup 7 dB
+  down would ruin the phase); a 50 Ω load on RX2 tells them apart.
+
+Repeat of the unscrew test (16:50, label `OTA ant3: ...`, `logs/chain_compare_ota_ant3_rx2open_repeat.log`), same
+wiring, RX2 still open. 5930–5990 had no tone (HackRF retunes failed), dropped from all three runs for the averages.
+
+| Band | trimmed on (ant1) | open, run 1 (ant2) | open, run 2 (ant3) |
+|---|---|---|---|
+| 5500–5920 | −5.5 dB | −8.8 | −15.7 |
+| 5725–5875 | −3.2 | −7.0 | −14.3 |
+| 5800–5840 | −2.9 | −8.8 | −12.1 |
+
+(RX2−RX1, power averages.) **Correction:** the runs were not identical. Between ant2 and ant3 the user turned the new
+Wi-Fi antenna on RX1 by 90° about its own axis. RX2 (open, untouched) serves as the reference, because the HackRF level
+changes each time it opens: RX1 relative to RX2 rose +7.3 dB at 5725–5875, +3.3 at 5800–5840, +6.9 over 5500–5920,
+and the per-frequency pattern changed. So the new antenna is not round about its axis (a flat element inside, or its
+coupling to the board/table), and the rotation, not poor repeatability, explains the 7 dB. Repeatability itself is still unmeasured.
+- In the orientation used for ant1/ant2 the new antenna was ~2 dB above the trimmed strip (port-corrected) and 7–9 dB
+  above an open port; the trimmed strip was +3.8 dB above an open port (5725–5875).
+- In the rotated orientation the new antenna is ~14 dB above an open port (5725–5875), ~12 at 5800–5840.
+
+Trimmed strip back on RX2, new antenna still rotated, two sweeps back to back (17:05, labels `OTA ant4-1/ant4-2`,
+`logs/chain_compare_ota_ant4_{1,2}.log`). 5930–6000 dropped (no tone in some run).
+
+| Band | ant3: open RX2 | ant4-1 | ant4-2 |
+|---|---|---|---|
+| 5725–5875 RX1 / RX2 / RX2−RX1 | −44.7 / −59.0 / −14.3 | −52.2 / −49.8 / +2.4 | −52.6 / −50.1 / +2.5 |
+| 5800–5840 | −45.1 / −57.2 / −12.1 | −53.7 / −53.0 / +0.7 | −53.9 / −53.6 / +0.2 |
+| 5500–5920 | −40.6 / −56.4 / −15.7 | −48.8 / −43.5 / +5.3 | −49.4 / −44.4 / +5.0 |
+
+- Repeatability, nothing touched: band averages within 0.5 dB (absolute, across a HackRF reopen too), RX2−RX1 per
+  frequency median −0.2 dB, 80 % within −1.0…+0.7, max 1.9 dB. One sweep is good enough when nothing moves.
+- **Mutual coupling:** screwing the trimmed strip onto RX2 dropped the untouched new antenna on RX1 by ~7.5 dB
+  (5725–5875). The antennas are a few cm apart, so each one changes the other's pattern. RX2−RX1 is therefore not
+  an antenna comparison here, and the ratio method above (trimmed "+3.8 dB over an open port") is **wrong**: it
+  assumed RX1 is unaffected by RX2's antenna.
+- Absolute RX2 levels instead (valid only if the HackRF level stays put, which ant4-1/4-2 support): trimmed vs open is
+  +9.2 dB (ant1 vs ant2) and +9.0 dB (ant4 vs ant3) at 5725–5875 — two independent pairs agree. The trimmed strip does
+  receive at 5.8 GHz, ~9 dB above an open port.
+- Best antenna-vs-antenna estimate (absolute, 5725–5875, RX2 +1.38 dB port correction): new antenna alone in the rotated
+  position −44.7 dBFS vs trimmed strip −48.5…−50.1 + 1.4 → the new antenna ~2.5–4 dB better, but each was measured with
+  the other antenna or an open port as neighbour, on different ports. Clean method: one antenna at a time on RX1, RX2
+  open, the same marked orientation, A-B-A.
+
 ## 4. Rules for calibration
 
 - **No external attenuators in the cable path, whatever the source.** With the Pluto's TX1 that is because of the board leak

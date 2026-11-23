@@ -43,17 +43,17 @@ magnetic angle sensor. No Prom.ua seller with an MT6701 also sells an ESP32-C5.
 
 | Part | Listing | Price |
 |---|---|---|
-| Driver | Модуль драйвера TMC2209 для 3D принтера (p2588847342; generic, 2 reviews, 2.5★) | 163.48 ₴ |
-| Angle sensor | MT6701QT I2C модуль (p2238376599) or MT6701-I2C (p2357828080, 132.90 ₴); no description, magnet not mentioned: ask in the chat | 135.08 ₴ |
-| 12 V | Тригер напруги 12 В Type-C PD (p2466016334) | 57.33 ₴ |
+| Driver | TMC2209 stepper driver module for 3D printer (p2588847342; generic, 2 reviews, 2.5★) | 163.48 ₴ |
+| Angle sensor | MT6701QT I2C module (p2238376599) or MT6701-I2C (p2357828080, 132.90 ₴); no description, magnet not mentioned: ask in the chat | 135.08 ₴ |
+| 12 V | 12 V Type-C PD voltage trigger (p2466016334) | 57.33 ₴ |
 | ESP32 with IPEX (if not the C5) | ESP32-WROOM-32U DevKit 38pin CH9102X (p2848944999), 2.4 GHz only | 304.57 ₴ |
-| IPEX antenna | Антена з кабелем 2.4G WiFi IPEX SMA (p1926343443) | 64.58 ₴ |
+| IPEX antenna | Antenna with 2.4G WiFi IPEX SMA cable (p1926343443) | 64.58 ₴ |
 
 No ESP32-C5, no diametric magnet, no GT2 and no large bearing there.
 
 ESP32-C5 with an external antenna connector, found:
-- arduino.ua: Waveshare ESP32-C5-Zero (prod8628): IPEX-1 + ceramic antenna with switch chip, **389 ₴, "очікується"**
-  (not in stock; "Сообщить" button). Same shop: 2.4 GHz IPEX1 antenna (prod6231), GT2 belts and 20T 5 mm pulleys,
+- arduino.ua: Waveshare ESP32-C5-Zero (prod8628): IPEX-1 + ceramic antenna with switch chip, **389 ₴, "expected"**
+  (not in stock; "Notify" button). Same shop: 2.4 GHz IPEX1 antenna (prod6231), GT2 belts and 20T 5 mm pulleys,
   WITRN 12 V PD cable, TMC2208 UART (would do: StallGuard not needed with the MT6701).
 - arduino.ua: WeAct ESP32-C5-A 599 ₴ in stock, but it is a WROOM-1 module (PCB antenna, no connector): rejected.
 - Prom.ua: Seeed XIAO ESP32-C5 (kabelok 895 ₴, under order); LILYGO T-Dongle-C5 (FluxFly 1150 ₴, few pins);
@@ -71,8 +71,8 @@ AliExpress (20 Oct, sale prices in UAH from the search page; item pages need a b
 - ESP32-C5-DevKitC-1U N8R8 item 1005010573292352, ~1044 ₴, 44 sold (official layout, large, pricey).
 Don't run its Wi-Fi with nothing on the U.FL (5 GHz without a load can damage the PA).
 
-Bearing: 150×150 mm swivel plate for a TV / furniture ("поворотний механізм 150х150", ХЗШП), 230–400 ₴ on Prom.ua
-(FurniBaza 232.65, АркаПласт 299), also in hardware stores: buy locally, no parcel.
+Bearing: 150×150 mm swivel plate for TV / furniture ("swivel turntable mechanism 150x150"), 230–400 ₴ on Prom.ua
+(FurniBaza 232.65, ArkaPlast 299), also in hardware stores: buy locally, no parcel.
 
 Order decided 19 Oct (ESP32 postponed): IT Electronics, one parcel: TMC2209 (p2588847342) + **MT6701QT** (p2238376599:
 QFN board with SSI/ABZ pads, photo shows a magnet beside it; the 132.90 ₴ MT6701-I2C is the SOP-8 MT6701CT with only
@@ -81,7 +81,7 @@ found for several parts on Prom.ua: only IT Electronics and ZNAKOMO had driver +
 (TMC2209 750 ₴). Bearing: local hardware store. GT2: none at IT Electronics; if needed later, Ardi (TMC2209 147 ₴,
 GT2 44 ₴) or arduino.ua.
 
-Magnet: none found as "diametric" in Ukraine; Prom AS5600 kits "з магнітом" exist (Прінтек, out of stock).
+Magnet: none found as "diametric" in Ukraine; Prom AS5600 kits "with magnet" exist (Printek, out of stock).
 Ring magnets (arduino.ua D6-d2-H2) are usually axially magnetised: don't work.
 
 ## Bench, 31 October: first spin

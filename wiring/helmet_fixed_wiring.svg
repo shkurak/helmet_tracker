@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="880" viewBox="0 0 1180 880" font-family="DejaVu Sans, Arial, sans-serif">
+<rect width="1180" height="880" fill="#ffffff"/>
+<rect x="10" y="10" width="1160" height="860" rx="10" fill="#f4f8ef" stroke="#999" stroke-dasharray="6 4"/>
+<text x="24" y="34" font-size="16" text-anchor="start" font-weight="bold" fill="#333">FIXED HELMET  (no motors; antennas, Pluto, Pi and IMU all fixed to the helmet)</text>
+<rect x="30" y="60" width="140" height="60" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="100.0" y="86" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">Maple A</text>
+<text x="100.0" y="104" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">left panel</text>
+<rect x="30" y="140" width="140" height="60" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="100.0" y="166" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">Maple B</text>
+<text x="100.0" y="184" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">right panel</text>
+<circle cx="170" cy="90" r="4" fill="#222"/>
+<text x="162" y="94" font-size="12" text-anchor="end" font-weight="normal" fill="#111">SMA</text>
+<circle cx="170" cy="170" r="4" fill="#222"/>
+<text x="162" y="174" font-size="12" text-anchor="end" font-weight="normal" fill="#111">SMA</text>
+<rect x="210" y="55" width="270" height="175" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="345.0" y="81" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">PlutoSky R2</text>
+<text x="345.0" y="99" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">AD9363, 2 RX</text>
+<circle cx="210" cy="90" r="4" fill="#222"/>
+<text x="218" y="94" font-size="12" text-anchor="start" font-weight="normal" fill="#111">RX1</text>
+<circle cx="210" cy="170" r="4" fill="#222"/>
+<text x="218" y="174" font-size="12" text-anchor="start" font-weight="normal" fill="#111">RX2</text>
+<polyline points="170,90 210,90" fill="none" stroke="#a0522d" stroke-width="4" stroke-linejoin="round"/>
+<polyline points="170,170 210,170" fill="none" stroke="#a0522d" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="300" cy="230" r="4" fill="#222"/>
+<text x="304" y="222" font-size="11" text-anchor="start" font-weight="normal" fill="#111" transform="rotate(-90 304 222)">USB (OTG)</text>
+<circle cx="480" cy="110" r="4" fill="#222"/>
+<text x="472" y="114" font-size="12" text-anchor="end" font-weight="normal" fill="#111">DEBUG USB-C</text>
+<circle cx="400" cy="230" r="4" fill="#222"/>
+<text x="404" y="222" font-size="11" text-anchor="start" font-weight="normal" fill="#111" transform="rotate(-90 404 222)">JP5 1 VCC5V</text>
+<circle cx="440" cy="230" r="4" fill="#222"/>
+<text x="444" y="222" font-size="11" text-anchor="start" font-weight="normal" fill="#111" transform="rotate(-90 444 222)">JP5 2 GND</text>
+<rect x="560" y="70" width="190" height="80" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="655.0" y="96" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">Power bank</text>
+<text x="655.0" y="114" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">5 V USB, back of helmet</text>
+<polyline points="480,110 560,110" fill="none" stroke="#7f7f7f" stroke-width="6" stroke-linejoin="round"/>
+<text x="520" y="102" font-size="10" text-anchor="middle" font-weight="normal" fill="#555">USB-C</text>
+<text x="560" y="168" font-size="11" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">Pluto powered on DEBUG: never through</text>
+<text x="560" y="182" font-size="11" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">the Pi (it browns out). The Pi takes 5 V</text>
+<text x="560" y="196" font-size="11" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">from the Pluto's JP5 (≤ 5.5 V, no fuse)</text>
+<rect x="800" y="50" width="350" height="140" rx="6" fill="#fff" stroke="#bbb"/>
+<text x="812" y="72" font-size="14" text-anchor="start" font-weight="bold" fill="#111">Wire colours</text>
+<polyline points="814,96 850,96" fill="none" stroke="#d62728" stroke-width="3" stroke-linejoin="round"/>
+<text x="858" y="100" font-size="12" text-anchor="start" font-weight="normal" fill="#111">5 V</text>
+<polyline points="984,96 1020,96" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<text x="1028" y="100" font-size="12" text-anchor="start" font-weight="normal" fill="#111">GND</text>
+<polyline points="814,118 850,118" fill="none" stroke="#9467bd" stroke-width="3" stroke-linejoin="round"/>
+<text x="858" y="122" font-size="12" text-anchor="start" font-weight="normal" fill="#111">3.3 V</text>
+<polyline points="984,118 1020,118" fill="none" stroke="#1f77b4" stroke-width="3" stroke-linejoin="round"/>
+<text x="1028" y="122" font-size="12" text-anchor="start" font-weight="normal" fill="#111">I2C SDA</text>
+<polyline points="814,140 850,140" fill="none" stroke="#17becf" stroke-width="3" stroke-linejoin="round"/>
+<text x="858" y="144" font-size="12" text-anchor="start" font-weight="normal" fill="#111">I2C SCL</text>
+<polyline points="984,140 1020,140" fill="none" stroke="#2ca02c" stroke-width="3" stroke-linejoin="round"/>
+<text x="1028" y="144" font-size="12" text-anchor="start" font-weight="normal" fill="#111">UART</text>
+<polyline points="814,162 850,162" fill="none" stroke="#7f7f7f" stroke-width="4" stroke-linejoin="round"/>
+<text x="858" y="166" font-size="12" text-anchor="start" font-weight="normal" fill="#111">USB cable</text>
+<polyline points="984,162 1020,162" fill="none" stroke="#a0522d" stroke-width="4" stroke-linejoin="round"/>
+<text x="1028" y="166" font-size="12" text-anchor="start" font-weight="normal" fill="#111">SMA coax</text>
+<text x="812" y="182" font-size="10" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">A dot = joined; crossing without a dot = not joined.</text>
+<rect x="170" y="290" width="300" height="400" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="230" y="316" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">Pi Zero 2 W</text>
+<text x="462" y="312" font-size="10" text-anchor="end" font-weight="normal" fill="#444" font-style="italic">pin 1 = square pad (SD end)</text>
+<text x="462" y="325" font-size="10" text-anchor="end" font-weight="normal" fill="#444" font-style="italic">pins 27–40 unused</text>
+<rect x="320" y="346" width="50" height="340" rx="3" fill="#e8e8e8" stroke="#666"/>
+<circle cx="330" cy="360" r="5" fill="#222"/>
+<text x="316" y="355" font-size="11" text-anchor="end" font-weight="normal" fill="#111">3V3  1</text>
+<circle cx="360" cy="360" r="5" fill="#222"/>
+<text x="374" y="355" font-size="11" text-anchor="start" font-weight="normal" fill="#111">2  5V in</text>
+<circle cx="330" cy="386" r="5" fill="#222"/>
+<text x="316" y="381" font-size="11" text-anchor="end" font-weight="normal" fill="#111">GPIO2 SDA  3</text>
+<circle cx="360" cy="386" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="374" y="381" font-size="11" text-anchor="start" font-weight="normal" fill="#999">4  5V</text>
+<circle cx="330" cy="412" r="5" fill="#222"/>
+<text x="316" y="407" font-size="11" text-anchor="end" font-weight="normal" fill="#111">GPIO3 SCL  5</text>
+<circle cx="360" cy="412" r="5" fill="#222"/>
+<text x="374" y="407" font-size="11" text-anchor="start" font-weight="normal" fill="#111">6  GND</text>
+<circle cx="330" cy="438" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="433" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GPIO4  7</text>
+<circle cx="360" cy="438" r="5" fill="#222"/>
+<text x="374" y="433" font-size="11" text-anchor="start" font-weight="normal" fill="#111">8  GPIO14 TXD</text>
+<circle cx="330" cy="464" r="5" fill="#222"/>
+<text x="316" y="459" font-size="11" text-anchor="end" font-weight="normal" fill="#111">GND  9</text>
+<circle cx="360" cy="464" r="5" fill="#222"/>
+<text x="374" y="459" font-size="11" text-anchor="start" font-weight="normal" fill="#111">10  GPIO15 RXD</text>
+<circle cx="330" cy="490" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="485" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GPIO17  11</text>
+<circle cx="360" cy="490" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="374" y="485" font-size="11" text-anchor="start" font-weight="normal" fill="#999">12  GPIO18</text>
+<circle cx="330" cy="516" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="511" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GPIO27  13</text>
+<circle cx="360" cy="516" r="5" fill="#222"/>
+<text x="374" y="511" font-size="11" text-anchor="start" font-weight="normal" fill="#111">14  GND</text>
+<circle cx="330" cy="542" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="537" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GPIO22  15</text>
+<circle cx="360" cy="542" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="374" y="537" font-size="11" text-anchor="start" font-weight="normal" fill="#999">16  GPIO23</text>
+<circle cx="330" cy="568" r="5" fill="#222"/>
+<text x="316" y="563" font-size="11" text-anchor="end" font-weight="normal" fill="#111">3V3  17</text>
+<circle cx="360" cy="568" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="374" y="563" font-size="11" text-anchor="start" font-weight="normal" fill="#999">18  GPIO24</text>
+<circle cx="330" cy="594" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="589" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GPIO10  19</text>
+<circle cx="360" cy="594" r="5" fill="#222"/>
+<text x="374" y="589" font-size="11" text-anchor="start" font-weight="normal" fill="#111">20  GND</text>
+<circle cx="330" cy="620" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="615" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GPIO9  21</text>
+<circle cx="360" cy="620" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="374" y="615" font-size="11" text-anchor="start" font-weight="normal" fill="#999">22  GPIO25</text>
+<circle cx="330" cy="646" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="641" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GPIO11  23</text>
+<circle cx="360" cy="646" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="374" y="641" font-size="11" text-anchor="start" font-weight="normal" fill="#999">24  GPIO8</text>
+<circle cx="330" cy="672" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="316" y="667" font-size="11" text-anchor="end" font-weight="normal" fill="#999">GND  25</text>
+<circle cx="360" cy="672" r="5" fill="#fff" stroke="#999" stroke-width="1.5"/>
+<text x="374" y="667" font-size="11" text-anchor="start" font-weight="normal" fill="#999">26  GPIO7</text>
+<circle cx="300" cy="290" r="4" fill="#222"/>
+<text x="304" y="298" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 304 298)">USB</text>
+<polyline points="300,230 300,290" fill="none" stroke="#7f7f7f" stroke-width="6" stroke-linejoin="round"/>
+<polyline points="400,230 400,262 520,262 520,360 360,360" fill="none" stroke="#d62728" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="440,230 440,250 540,250 540,412 360,412" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round"/>
+<rect x="20" y="770" width="210" height="90" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="135" y="822" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">OLED</text>
+<text x="135" y="840" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">SSD1306 0x3C, read the labels</text>
+<circle cx="50" cy="770" r="4" fill="#222"/>
+<text x="54" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 54 778)">VCC</text>
+<circle cx="90" cy="770" r="4" fill="#222"/>
+<text x="94" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 94 778)">SDA</text>
+<circle cx="130" cy="770" r="4" fill="#222"/>
+<text x="134" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 134 778)">SCL</text>
+<circle cx="170" cy="770" r="4" fill="#222"/>
+<text x="174" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 174 778)">GND</text>
+<polyline points="330,360 50,360 50,770" fill="none" stroke="#9467bd" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="330,386 90,386 90,770" fill="none" stroke="#1f77b4" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="330,412 130,412 130,770" fill="none" stroke="#17becf" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="330,464 150,464 150,700 170,700 170,770" fill="none" stroke="#222222" stroke-width="2.4" stroke-linejoin="round"/>
+<rect x="560" y="770" width="420" height="90" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="800" y="800" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">BMI160 (helmet IMU)</text>
+<text x="800" y="818" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">GY-BMI160, I2C 0x68: CS → 3V3, SAO → GND on the module</text>
+<text x="800" y="833" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">fix it flat to the antenna bracket (turns with the antennas)</text>
+<circle cx="580" cy="770" r="4" fill="#222"/>
+<text x="584" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 584 778)">3V3</text>
+<circle cx="600" cy="770" r="4" fill="#222"/>
+<text x="604" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 604 778)">GND</text>
+<circle cx="620" cy="770" r="4" fill="#222"/>
+<text x="624" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 624 778)">SDA</text>
+<circle cx="640" cy="770" r="4" fill="#222"/>
+<text x="644" y="778" font-size="11" text-anchor="end" font-weight="normal" fill="#111" transform="rotate(-90 644 778)">SCL</text>
+<polyline points="90,720 620,720 620,770" fill="none" stroke="#1f77b4" stroke-width="2.4" stroke-linejoin="round"/>
+<circle cx="90" cy="720" r="5" fill="#1f77b4"/>
+<polyline points="130,740 640,740 640,770" fill="none" stroke="#17becf" stroke-width="2.4" stroke-linejoin="round"/>
+<circle cx="130" cy="740" r="5" fill="#17becf"/>
+<polyline points="330,568 240,568 240,705 580,705 580,770" fill="none" stroke="#9467bd" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="360,594 600,594 600,770" fill="none" stroke="#222222" stroke-width="2.4" stroke-linejoin="round"/>
+<text x="670" y="715" font-size="11" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">Pi pins 17 3V3, 20 GND, 3 SDA, 5 SCL;</text>
+<text x="670" y="729" font-size="11" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">the Pi has 1.8 kΩ pull-ups: no resistors</text>
+<rect x="760" y="240" width="390" height="110" rx="6" fill="#fff" stroke="#222" stroke-width="1.6"/>
+<text x="980" y="262" font-size="15" text-anchor="middle" font-weight="bold" fill="#111">FPV OSD module</text>
+<text x="980" y="280" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">STM32F722, MSP 115200, /dev/serial0</text>
+<text x="980" y="295" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">3.3 V UART: its TX may go to the Pi RX</text>
+<text x="980" y="310" font-size="11" text-anchor="middle" font-weight="normal" fill="#444">power: as before (link dead since 16 Nov: check)</text>
+<circle cx="760" cy="300" r="4" fill="#222"/>
+<text x="768" y="304" font-size="12" text-anchor="start" font-weight="normal" fill="#111">RX</text>
+<circle cx="760" cy="325" r="4" fill="#222"/>
+<text x="768" y="329" font-size="12" text-anchor="start" font-weight="normal" fill="#111">TX</text>
+<circle cx="860" cy="350" r="4" fill="#222"/>
+<text x="864" y="342" font-size="11" text-anchor="start" font-weight="normal" fill="#111" transform="rotate(-90 864 342)">GND</text>
+<polyline points="360,438 700,438 700,300 760,300" fill="none" stroke="#2ca02c" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="360,464 720,464 720,325 760,325" fill="none" stroke="#2ca02c" stroke-width="2.4" stroke-linejoin="round"/>
+<polyline points="360,516 860,516 860,350" fill="none" stroke="#222222" stroke-width="2.4" stroke-linejoin="round"/>
+<text x="700" y="560" font-size="11" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">Pi TXD (pin 8) → OSD RX, OSD TX → Pi RXD (pin 10),</text>
+<text x="700" y="574" font-size="11" text-anchor="start" font-weight="normal" fill="#444" font-style="italic">Pi pin 14 GND → OSD GND</text>
+</svg>

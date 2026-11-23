@@ -1,0 +1,114 @@
+OLED off: I2C device not found on address: 0x3C
+no cal grid (None): one curve for all tilts
+FIXED  tilt +0  curve -4..+16  switch on RX1, CTRL GPIO17
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 22.2 26.7
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 21.5 26.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.7 26.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 21.0 25.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 23.1 26.7
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.8 26.5
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.3 26.5
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 19.1 26.6
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 21.5 26.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.8 25.9
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.7 26.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.9 26.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 21.6 26.6
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.4 26.5
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.3 26.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.7 26.9
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.4 26.7
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.9 26.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.6 27.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.1 26.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.0 26.1
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.0 27.0
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.5 26.9
+FIXED  bearing  -21.0 (  -3.9)    SNR 25.4 26.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.2 27.0
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.1 27.1
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 23.4 26.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.2 26.9
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.6 28.1
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.1 27.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.5 27.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.8 28.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.9 28.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.9 27.9
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.7 28.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.8 27.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.8 28.3
+FIXED  bearing  -21.0 (  -2.7)    SNR 25.8 27.1
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.8 28.0
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.0 27.3
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 25.6 28.3
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 26.2 27.6
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 21.9 24.9
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.3 24.1
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 19.9 24.1
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 19.7 24.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 19.8 24.7
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.1 24.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.1 24.7
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 19.5 24.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 19.5 24.5
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.0 24.5
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.3 24.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.0 24.5
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.2 25.0
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 20.7 24.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.1 26.0
+FIXED  bearing  -21.0 (  +7.3)    SNR 26.8 22.1
+FIXED  bearing  -21.0 (  +8.6)    SNR 25.8 19.3
+FIXED  bearing   +7.3 (  +8.0)    SNR 25.4 19.8
+FIXED  bearing   +8.0 (  +8.3)    SNR 25.7 19.8
+FIXED  bearing   +8.3 (  +8.3)    SNR 26.2 20.2
+FIXED  bearing   +8.3 (  +8.4)    SNR 25.8 19.7
+FIXED  bearing   +8.3 (  +8.7)    SNR 26.7 20.1
+FIXED  bearing   +8.4 (  +8.5)    SNR 25.8 19.5
+FIXED  bearing   +8.4 (  +8.2)    SNR 26.4 20.5
+FIXED  bearing   +8.4 (  +7.9)    SNR 25.6 20.1
+FIXED  bearing   +8.3 (  +8.3)    SNR 26.7 20.7
+FIXED  bearing   +8.3 (  +8.5)    SNR 26.4 20.2
+FIXED  bearing   +8.3 (  +8.3)    SNR 26.3 20.4
+FIXED  bearing   +8.3 ( +13.0)    SNR 23.5 10.9
+FIXED  bearing   +8.5 ( +13.5)    SNR 24.6 11.3
+FIXED  bearing  +13.0 ( +13.6)    SNR 24.8 11.4
+FIXED  bearing  +13.5 ( +13.5)    SNR 25.2 12.0
+FIXED  bearing  +13.5 ( +12.3)    SNR 24.2 12.7
+FIXED  bearing  +13.5 ( +12.8)    SNR 25.9 13.7
+FIXED  bearing  +12.8 ( +12.2)    SNR 24.9 13.5
+FIXED  bearing  +12.8 ( +13.4)    SNR 25.6 12.6
+FIXED  bearing  +12.8 ( +13.3)    SNR 25.6 12.6
+FIXED  bearing  +12.9 ( +12.9)    SNR 25.2 12.9
+FIXED  bearing  +13.2 ( +13.2)    SNR 25.9 13.2
+FIXED  bearing  +13.3 ( +13.5)    SNR 25.9 12.7
+FIXED  bearing  +13.2 ( +13.1)    SNR 25.9 13.2
+FIXED  bearing  +13.1 ( +10.3)    SNR 24.9 16.0
+FIXED  bearing  +13.1 ( +12.4)    SNR 23.6 12.0
+FIXED  bearing  +13.1 ( +21.0)  edge R  SNR 26.3 -9.0
+FIXED  bearing  +13.1 ( +21.0)  edge R  SNR 26.9 -14.7
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 26.7 -12.5
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 27.3 -4.6
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 26.5 -2.5
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 26.1  1.8
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 27.2  3.2
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 27.1  4.8
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 26.5  5.1
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 26.3 -4.8
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 26.4 -2.2
+FIXED  bearing  +21.0 ( +21.0)  edge R  SNR 26.8 -8.6
+FIXED  bearing  +21.0 ( +13.3)    SNR 26.0 13.1
+FIXED  bearing  +21.0 (  +4.4)    SNR 24.9 23.4
+FIXED  bearing  +13.3 (  -2.5)    SNR 24.8 26.0
+FIXED  bearing   +4.4 ( -21.0)  edge L  SNR 23.9 26.0
+FIXED  bearing   -2.5 ( -21.0)  edge L  SNR 23.4 27.6
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.7 26.2
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.8 26.3
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 23.7 27.6
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.5 27.0
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.1 25.9
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 24.4 26.6
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 23.4 26.8
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 23.7 26.4
+FIXED  bearing  -21.0 ( -21.0)  edge L  SNR 23.5 26.9

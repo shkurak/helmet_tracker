@@ -1,0 +1,13 @@
+{
+ "angle_deg": [
+  -40.0,
+  40.0
+ ],
+ "delta_db": [
+  9.392567099707666,
+  -3.807432900292336
+ ],
+ "meta": {
+  "note": "slope -0.165 dB/deg from cal/df_fit_20261017.json, zero re-set to +2.79 dB from the 13:17 0 deg live run (source antenna turned 90 deg since the sweep); rough, field 1, 10 m"
+ }
+}

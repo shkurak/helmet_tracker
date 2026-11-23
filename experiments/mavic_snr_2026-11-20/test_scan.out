@@ -1,0 +1,32 @@
+fpv: hump centre +0.75 MHz from the carrier/centre, half-max width 3.8 MHz (smoothed)
+mav: hump centre +0.62 MHz from the carrier/centre, half-max width 18.0 MHz (smoothed)
+
+===== real noise: noise-only max smoothed excess p99 2.40 %, threshold 2.89 %
+  none: false candidates 0 in 15 sweeps
+  strong: false candidates 0 in 15 sweeps
+    mav +5 dB    found 15/15  type ok 100 %  freq err med 0.50 max 1.0 MHz  dDB err med 0.1 max 0.2
+    fpv +10 dB   found 15/15  type ok 100 %  freq err med 0.25 max 0.4 MHz  channel ok 100 %  dDB err med 0.0 max 0.1  with sweep floor: med 0.0 max 0.0
+    fpv +0 dB    found 15/15  type ok 100 %  freq err med 0.25 max 0.6 MHz  channel ok 100 %  dDB err med 0.4 max 1.0  with sweep floor: med 0.0 max 0.2
+  weak: false candidates 0 in 15 sweeps
+    mav +0 dB    found 15/15  type ok 100 %  freq err med 0.25 max 6.9 MHz  dDB err med 0.1 max 0.5
+    fpv -8 dB    found 15/15  type ok 100 %  freq err med 0.25 max 0.4 MHz  channel ok 100 %  dDB err med 1.5 max 2.7  with sweep floor: med 0.3 max 1.3
+    fpv -14 dB   found 15/15  type ok 100 %  freq err med 0.25 max 0.6 MHz  channel ok 100 %  dDB err med 3.5 max 5.2  with sweep floor: med 1.0 max 4.0
+  overlap: false candidates 0 in 15 sweeps
+    mav +5 dB    found 15/15  type ok  93 %  freq err med 4.00 max 7.4 MHz  dDB err med 0.1 max 0.1
+    fpv +0 dB    found 15/15  type ok 100 %  freq err med 0.27 max 1.5 MHz  channel ok   0 %  dDB err med 0.9 max 3.7  with sweep floor: med 1.0 max 4.1
+    fpv +0 dB    found 15/15  type ok 100 %  freq err med 0.25 max 0.6 MHz  channel ok 100 %  dDB err med 0.8 max 1.1  with sweep floor: med 0.0 max 0.2
+
+===== white noise: noise-only max smoothed excess p99 2.93 %, threshold 3.52 %
+  none: false candidates 0 in 15 sweeps
+  strong: false candidates 0 in 15 sweeps
+    mav +5 dB    found 15/15  type ok 100 %  freq err med 0.38 max 1.2 MHz  dDB err med 0.1 max 0.1
+    fpv +10 dB   found 15/15  type ok 100 %  freq err med 0.25 max 0.4 MHz  channel ok 100 %  dDB err med 0.0 max 0.0  with sweep floor: med 0.0 max 0.0
+    fpv +0 dB    found 15/15  type ok 100 %  freq err med 0.25 max 0.6 MHz  channel ok 100 %  dDB err med 0.1 max 0.1  with sweep floor: med 0.0 max 0.1
+  weak: false candidates 0 in 15 sweeps
+    mav +0 dB    found 15/15  type ok 100 %  freq err med 0.38 max 0.9 MHz  dDB err med 0.1 max 0.4
+    fpv -8 dB    found 15/15  type ok 100 %  freq err med 0.12 max 0.2 MHz  channel ok 100 %  dDB err med 0.2 max 0.3  with sweep floor: med 0.1 max 0.3
+    fpv -14 dB   found 15/15  type ok 100 %  freq err med 0.25 max 0.4 MHz  channel ok 100 %  dDB err med 0.6 max 1.6  with sweep floor: med 0.3 max 1.0
+  overlap: false candidates 0 in 15 sweeps
+    mav +5 dB    found 15/15  type ok 100 %  freq err med 3.50 max 6.4 MHz  dDB err med 0.1 max 0.2
+    fpv +0 dB    found 15/15  type ok 100 %  freq err med 0.40 max 2.5 MHz  channel ok   0 %  dDB err med 1.0 max 2.2  with sweep floor: med 0.4 max 3.5
+    fpv +0 dB    found 15/15  type ok 100 %  freq err med 0.25 max 0.2 MHz  channel ok 100 %  dDB err med 0.0 max 0.1  with sweep floor: med 0.0 max 0.1

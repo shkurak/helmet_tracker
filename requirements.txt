@@ -1,0 +1,2 @@
+numpy>=1.24
+matplotlib  # only for rf_scan.py --png

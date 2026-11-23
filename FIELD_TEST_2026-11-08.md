@@ -55,16 +55,26 @@ Bearing on the OLED = pan angle (step count) + residual angle. Lost: SNR below t
 - [ ] **Locked on the wrong direction (−150°) once** while walking at ~10 dB SNR with `--thr 12`: back lobe or a
   reflection passed the threshold. Fix: in search, take the strongest direction of the whole pass (not the first one
   over the threshold), or reject a find much weaker than the best seen.
-- [ ] **Swing past ±180° (wrap) not tested yet**, nor the arrow direction after the sign flip (both changed in the
-  field just before the IMU failed).
+- [ ] **Swing past ±180° (wrap): works towards +180, not towards −180** (indoor, 8 Nov evening). The swing needs the
+  DF angle > 20° past the limit (`--wrap-margin`), but past ~±20° the curve flattens (reflections; monotonic only to
+  ±28°), so at −180 the angle stuck at 10–19° and it never swung. Fix: swing when the pan has sat at the limit ~1 s
+  with the source still further out, whatever the angle. Arrow direction still not confirmed by the user.
 - [ ] **Search takes the strongest single channel**, ~30° off the source (each panel is squinted), so lock needs 2
   updates to centre. Use the cal curve at the moment of detection to land in one.
 - [ ] **Page and app don't start at boot.** A systemd unit for `head_web.py` (needs the user's OK: it was blocked as
   persistence). After every Pi reboot in the field the page had to be started over ssh.
-- [ ] **Copy the rest of the field logs from the Pi** (the Pi went offline before they were all copied): `logs/head_run_*`
+- [x] **Copy the rest of the field logs from the Pi** (the Pi went offline before they were all copied): `logs/head_run_*`
   from 14:06–16:20 and `logs/head_cal_*`.
 - [ ] **IMU contact is intermittent** (field): after the antennas hit the board the BMI160 answers on 0x69 (SAO not
   grounded) and drops to all-zero readings minutes after a reboot. Resolder VCC/GND/SAO; until then `--no-imu`.
+- [ ] **IMU wire fault at the −180° pan end** (bench, 8 Nov evening). The IMU drops out (chip resets, reads zeros, C3
+  says `IMU lost`) when the pan starts moving fast at or just after −180°, where the cables are wound tightest: 3 times
+  tonight (twice in the indoor run, once in a 180°/s sweep). A slow sweep to ±180° and the +180° end never lost it.
+  One of the 4 IMU wires (likely VCC/GND) loses contact when the bundle is pulled. User: change the cable, or redesign
+  the head (see the cable to-do below). Until then expect drop-outs near −180°.
+- [ ] **Firmware: retry the IMU while the pan moves too.** `imuRetry()` waits for the pan to be still (init blocks
+  ~0.2 s), so during the fast sweeps the IMU stayed lost for 8 s although it was fine again; it came back only when the
+  pan stopped. Make the init non-blocking, or allow the retry in hold 0 when no move is running at speed.
   **Done (home, 8 Nov):** SAO was never wired (floating, so the address changed with the knock and drifted at run
   time). Soldered to GND: answers on 0x68 after a C3 power cycle, |a| 1.002 g.
 - [x] **Firmware: find the IMU again when it stops answering.** The C3 picks 0x68/0x69 only at boot, and `i`/`I` retry
@@ -74,14 +84,40 @@ Bearing on the OLED = pan angle (step count) + residual angle. Lost: SNR below t
   0.2 s of bad readings the hold drops (`IMU lost: hold N -> 0`, servo and pan stay), and `imuInit()` is retried once a
   second while the pan is still (`IMU back at 0x68`; hold stays off until `h`). Tested by pulling the IMU's VCC under
   `h 1` at +10°: lost in < 0.2 s with the servo unmoved, back 1 s after reconnecting.
+- [ ] **head_app: follow the C3's IMU flag** (state frame bit 3). Today it doesn't notice the C3 dropping the hold:
+  after an IMU loss it keeps sending `H` to a hold that is off (bearing still right, but no gyro hold). On loss: show
+  "IMU LOST" in the yellow strip and carry on as `--no-imu` (tilt by `t`, pan by `j`); when the flag is back: send
+  `h` again and return to `H`. Also log pitch and the IMU flag in the run logs (the board hit could only be inferred).
+  **Written, not tested (8 Nov evening):** logging done and used (C3 text lines, `hold`/`imu`/`age` on every record).
+  In lock: `turn()` uses `j` when the C3 isn't in hold 2; `h 2` re-sent when the IMU flag is back (≤ every 2 s, logged
+  `rehold`); "NO IMU" in the yellow strip. Test later: lock, pull the IMU's VCC ~5 s, reconnect.
 
 - [ ] **One power bank instead of two** (user, home, 8 Nov): two banks (12 V PD for the motor, 5 V for the Pi) are a
   pain to carry and charge. Find a way to run everything from one.
 - [ ] **Pan stepper too weak:** the platform is easy to push by hand and then skips steps; the pan angle is wrong after.
+  The stepper was inherited from the turntable (picked for an 80–170 rpm spinning-antenna test), never chosen for the
+  helmet. Candidate found (user, 8 Nov): **Feetech FT6335M**, positional 0–360° servo (holds the angle), 35 kg·cm,
+  4.8–8.4 V, 0.18 A idle / 4 A stall, PWM. Would also fix the absolute pan, drop the TMC2209 + 12 V and ~200 g. Needs
+  its own 5–6 V buck (not the Pi's rail), a bearing under the platform, a safe first pulse at power-on. Bench-test one
+  first (speed, current, accuracy/backlash, ends of range, heading hold through it). Other motor types still to compare.
 - [ ] **No way to know the absolute pan / maximum turn:** add something that tells where the platform really is (end
   stop / home sensor / encoder), so a skipped step or a power cycle doesn't lose the zero and the turn limit holds.
 - [ ] **Too many cables turning with the platform:** 2 USB to the Pluto, 4 wires to the IMU, 3 to the servo; they wind
-  up and pull as the head pans.
+  up and pull as the head pans. Now a real fault: the IMU wire drops out at the −180° end (above).
+- [ ] **Pi and C3 restarted together once** (home, 8 Nov ~21:55, nothing touched as far as known): they share power;
+  a loose connector or a bank dip. Watch for it.
+- [ ] **Pluto not found on USB after a power restart** (twice on 8 Nov evening): the Pi logs `device descriptor
+  read/64, error -71` and "attempt power cycle" for minutes and never recovers; re-plugging the Pluto's data USB fixes
+  it. In the field this means a dead DF after any power blip. Check the OTG adapter / cable, the Pluto's own power,
+  and whether a USB reset from the Pi brings it back without hands. **Not** unbind/bind of `dwc_otg`
+  (3f980000.usb): tried, the bind crashed the kernel (oops) and USB stayed dead until a restart. A full restart of
+  everything brought the Pluto back; re-plugging alone on the running Pi did not (the port had given up).
+- [ ] **Elevation finding by tilt** (user, 15 Nov). Today only the bearing is measured: the two panels compare left vs
+  right, and `tilt_scan` only picks the strongest of `--search-tilts` (0 / +20) to keep the SNR up, so elevation is
+  known to ~20° and is shown nowhere. Idea: step the tilt finely (or dither it ±5–10° around the current level) during
+  lock, fit the SNR peak and report it as elevation in the log, OLED and OSD (crosshair row). Expect ±5–10° at best
+  (beam ~40° tall); the bearing pauses while it scans. Better later: a vertically squinted panel compared like the
+  bearing pair (needs a third RX channel or switching).
 
 ## Field procedure
 
@@ -179,4 +215,35 @@ correctly. Fix: SAO soldered; firmware should drop the hold when the IMU is lost
 dDB zero at the centre for tilts −10…+20, drifting to +9…+12° at +30…+50 (the curve is only valid near the right
 tilt); 0.56 dB/° near the centre.
 
+**IMU pitch vs the platform:** at IMU pitch +9.9° (servo +6.3°) a phone level on the platform read +7°: the IMU reads
+~3° high there, partly linkage play (`t 0` gave pitch +1.3° going up, +3.2° coming back). No correction: calibration
+and lock use the same IMU pitch, so a constant offset cancels; it matters only if the OLED ever shows true elevation.
+Check at T −20 / 0 / +20 with the level if it does.
+
 Files: all field runs and cals now copied from the Pi (`logs/head_{run,cal}_20261108_*`, `cal/head_*_20261108_*`).
+
+## Indoor check of the evening fixes (8 Nov, 21:40–22:05, HackRF CW 4 m away, 22° right, a bit higher)
+
+**Calibration** (pan ±40° every 4°, tilt −10…+20°). First run zeroed without centring on the source (my mistake): all
+tilt rows put dDB = 0 at pan −21.5° — the HackRF's real direction (user confirmed). Re-run with `--src-az -21.5`
+(`cal/head_curve_20261108_2142.json`): dDB +0.2 at the centre, monotonic −28…+28°, ~0.8 dB/°, peak SNR 37.7 dB.
+**Tilt sign confirmed:** strongest row +10° (38.4 dB), +20° 37.4, 0° 36.4, −10° 30.6, as expected for a source a bit
+above the head with + = up.
+
+**Search and lock** (`--thr 30` for the room): found on the first pass, tilt scan picked +20, locked at bearing −23.5°
+(err ±0.1°). Lock held while the base was turned.
+
+**Freeze explained.** Run 1 (`head_run_20261108_2143`): after the second swing the pan sat at −147.6° for ~12 s with
+10–20° of DF error. head_app then dropped the C3's text replies, so the cause was invisible. head_app now logs every C3
+text line (`mode: "c3"`) and adds `hold`, `imu` and the state-frame `age` to every record. Run 2
+(`head_run_20261108_2150`) showed it: `IMU lost: hold 2 -> 0` at pan −179°, then every correction answered with
+`H: h 2 first`; the IMU was back 1 s later but head_app never re-sent `h 2`. A later `h 1` measured pitch 180.0 (chip
+reading zeros) and lost it again. Firmware safety worked (no dive, recovery by itself); head_app has to follow the IMU
+flag (to-do).
+
+**IMU wire fault located to the −180° end:** slow sweep 0 → −180 → 0 → +180 → 0 at 20°/s with tilt hold: no loss.
+Three fast sweeps at 180°/s: lost 0.2 s after leaving −180° on the second one, stayed lost while the pan kept moving
+(retry only when still), back at once when it stopped (0x68, 1.005 g). See the to-dos.
+
+**Swing past ±180°:** run 1 swung both ways (−180 → +157, +180 → −155); run 2 swung twice towards +180 (→ −159, → −147,
+relocked in ~3 s), but not towards −180 (angle stuck below the 20° margin, then weak → search). See the to-do.

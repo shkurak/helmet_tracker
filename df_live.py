@@ -27,6 +27,12 @@ frequency the phone has already left, or not seen within one sweep cycle, is dro
 --rx1-right: the right antenna is on RX1 (the stand on 23 Oct; since 24 Oct it is wired RX1 = left again). Only the
 bar and the side guess change; the angle from --cal is right either way if the curve was recorded with the same wiring.
 
+--switch-gpio PIN (on the Pi, third antenna): an SPDT RF switch (HMC849A) in front of RX2, its CTRL on this BCM GPIO
+(e.g. 17 = header pin 11), EN grounded. --switch 0 / 1 holds CTRL low / high; --switch alt (default) flips it before
+every update, so the lines alternate between the two panels. Each line shows the CTRL level (sw), it is logged, and
+the --avg history is kept per level. One --cal is applied to both levels for now (a curve per pair comes later).
+Each capture is a new iio_readdev buffer, so no samples from before the flip get into it.
+
   python3 df_live.py --tone 0.25 --label "table test"
   python3 df_live.py --fc 5819.5 --cal cal/df_pattern.json
   python3 df_live.py --fc 5819.0 --freqs 5750:5870:40 --tone 0.4 --ms 10 --gain 50 --cal cal/df_pattern_20261023_2115_mirrored.json
@@ -63,6 +69,32 @@ def capture(args, n):
                          check=True, capture_output=True, timeout=10).stdout
     d = np.frombuffer(raw, np.int16).reshape(-1, 4).astype(np.float32) / 2048
     return d[:, 0] + 1j * d[:, 1], d[:, 2] + 1j * d[:, 3]
+
+
+class FastCapture:
+    """23 Nov, NOT TESTED ON THE PI YET: one libiio buffer kept open (python3-libiio, libiio 0.2x API) instead of an
+    iio_readdev process per capture (~0.2 s of start-up + USB set-up each; 0.67 s per switch update on 22 Nov for 2 x
+    12 ms of samples). The kernel keeps filling `kbufs` blocks in the background, so the first refills after a change
+    (switch flip, retune, head moved) hold samples from before it: read(fresh=True) throws `kbufs` refills away first,
+    so a fresh capture costs about (kbufs + 1) x the capture length. Same (x1, x2) as capture()."""
+
+    def __init__(self, uri, n, kbufs=2):
+        import iio                              # only here: the iio_readdev path needs no bindings
+        self.ctx = iio.Context(uri)
+        self.dev = self.ctx.find_device("cf-ad9361-lpc")
+        for c in self.dev.channels:
+            if not c.output and c.id in ("voltage0", "voltage1", "voltage2", "voltage3"):
+                c.enabled = True
+        self.dev.set_kernel_buffers_count(kbufs)
+        self.kbufs, self.n = kbufs, n
+        self.buf = iio.Buffer(self.dev, n, False)
+
+    def read(self, fresh=True):
+        for _ in range(self.kbufs if fresh else 0):
+            self.buf.refill()
+        self.buf.refill()
+        d = np.frombuffer(self.buf.read(), np.int16).reshape(-1, 4).astype(np.float32) / 2048
+        return d[:, 0] + 1j * d[:, 1], d[:, 2] + 1j * d[:, 3]
 
 
 def db(p):
@@ -117,6 +149,82 @@ def measure_tone(x1, x2, fs, offset, search, nfft=4096):
     c = C[sig].sum()
     return dict(ok=True, p1=t1 - n1, p2=t2 - n2, n1=n1, n2=n2, f_tone=float(f[k]), phase=float(np.degrees(np.angle(c))),
                 coh=float(abs(c) / np.sqrt(S1[sig].sum() * S2[sig].sum())))
+
+
+# Analog FPV video (continuous FM ~+-4 MHz, no gaps): power density over BAND (|f - fc|, MHz; the centre is left out:
+# Pluto DC + a HackRF replay's LO leak) against the density in NOISE near the edges of a 20 MS/s capture, same capture
+# and channel (pluto_band.py idea). Offline (captures/fpv_2026-11-12/README.md): dDB good to ~-10 dB FPV power over
+# the 20 MHz noise if the floor is flat; a non-flat floor pulls dDB towards 0 (band_scan.py uses its sweep floor instead).
+BAND, BAND_NOISE, BAND_NF = (0.3, 5.0), (7.5, 9.5), 4096
+
+
+def psd(x, nf=BAND_NF):
+    """Averaged Hann power spectrum (FFT order, unnormalised)."""
+    k = len(x) // nf
+    w = np.hanning(nf).astype(np.float32)
+    return (np.abs(np.fft.fft(x[:k * nf].reshape(k, nf) * w, axis=1)) ** 2).mean(axis=0)
+
+
+def measure_band(x1, x2, fs):
+    """FPV band power. snr = in-band / noise density per channel (0 dB = nothing); ddb noise-subtracted when both
+    channels are above their noise, else the raw ratio."""
+    f = np.abs(np.fft.fftfreq(BAND_NF, 1 / fs)) / 1e6
+    band = (f >= BAND[0]) & (f <= BAND[1])
+    noise = (f >= BAND_NOISE[0]) & (f <= BAND_NOISE[1])
+    (p1, n1), (p2, n2) = [(p[band].mean(), np.median(p[noise])) for p in (psd(x1), psd(x2))]
+    d = db(p1 - n1) - db(p2 - n2) if p1 > n1 and p2 > n2 else db(p1) - db(p2)
+    return dict(snr1=db(p1 / n1), snr2=db(p2 / n2), ddb=d)
+
+
+# DJI O3 video link (LTE-numerology OFDM, 15 kHz subcarriers, CP 4.7 us, 7 symbols per 0.5 ms slot, at 20 MS/s;
+# MAVIC_LINK_FINDINGS.md, 20 Nov 2026). Power can't separate it from the noise (it fills the whole 20 MHz), so use the
+# cyclic prefix: x[n] x*[n + 1333] folded over the slot gives 7 bumps of 94 samples. Their phase is the same in both
+# channels and all symbols (it depends only on the frequency offset), so they add up. The flat part of the fold
+# (noise, and analog FPV video, which correlates at about one PAL line too) is subtracted. Detection = contrast of
+# the bumps against that background (pure noise: 99 % below 4.6). Offline on the recording, 12 ms: 100 % at -5 dB
+# in-burst SNR, dDB sd 0.9; 0 % false on FPV alone.
+CP_N, CP_W, CP_SLOT, CP_SYM, CP_SEP = 1333, 94, 10000, 7, 1000
+_cp_idx = {}
+
+
+def measure_cp(x1, x2, fs):
+    """Mavic CP contrast (> 5 = Mavic there), dDB, frequency offset; snr1/2 from the CP correlation, which reads low
+    (by ~7 dB at +10, ~4.5 dB at -5 dB in-burst SNR): a relative number. Needs fs = 20 MS/s."""
+    n = len(x1) - CP_N
+    if n not in _cp_idx:
+        _cp_idx[n] = np.arange(n) % CP_SLOT
+    idx, k = _cp_idx[n], np.ones(CP_W)
+
+    def fold(x):
+        x = x - x.mean()                        # Pluto DC
+        c = x[:-CP_N] * np.conj(x[CP_N:])
+        e = 0.5 * (np.abs(x[:-CP_N]) ** 2 + np.abs(x[CP_N:]) ** 2)
+        F = np.bincount(idx, c.real, CP_SLOT) + 1j * np.bincount(idx, c.imag, CP_SLOT)
+        E = np.bincount(idx, e, CP_SLOT)
+        w = CP_W - 1                            # circular sliding sum over the CP length
+        return np.convolve(np.r_[F, F[:w]], k, 'valid'), np.convolve(np.r_[E, E[:w]], k, 'valid')
+
+    G1, H1 = fold(x1)
+    G2, H2 = fold(x2)
+    M = np.abs(G1 + G2 - (G1 + G2).mean())
+    far = np.ones(CP_SLOT, bool)
+    picks = []
+    for _ in range(CP_SYM):                     # the 7 symbol starts, at least CP_SEP apart
+        p = int(np.argmax(M))
+        picks.append(p)
+        M[np.arange(p - CP_SEP, p + CP_SEP + 1) % CP_SLOT] = 0
+        far[np.arange(p - 300, p + 301) % CP_SLOT] = False
+    B1, B2 = G1[far].mean(), G2[far].mean()
+    S1, S2 = (G1[picks] - B1).sum(), (G2[picks] - B2).sum()
+    E1, E2 = H1[picks].sum(), H2[picks].sum()
+    bg = (G1 + G2 - B1 - B2)[far]
+    contrast = abs(S1 + S2) / (np.sqrt(CP_SYM) * np.sqrt(np.mean(np.abs(bg) ** 2)))
+    r1, r2 = min(abs(S1) / E1, 0.999), min(abs(S2) / E2, 0.999)
+    # p1 / p2: CP correlation level per channel, dB (proportional to the signal power; ddb = p1 - p2). 22 Nov: the
+    # switch in front of RX1 compares p1 between two captures, the snr reads low non-linearly and would bend the curve.
+    p1, p2 = db(abs(S1)), db(abs(S2))
+    return dict(contrast=float(contrast), cfo_hz=float(-np.angle(S1 + S2) / (2 * np.pi * CP_N) * fs),
+                snr1=db(r1 / (1 - r1)), snr2=db(r2 / (1 - r2)), ddb=p1 - p2, p1=p1, p2=p2)
 
 
 def parse_freqs(s):
@@ -218,6 +326,32 @@ def add_freq_args(ap):
     ap.add_argument("--dwell", type=float, default=0.5, help="--phone-sweep: the app's dwell per frequency, s")
 
 
+class RfSwitch:
+    """CTRL of the RF switch on a Pi GPIO (libgpiod v2, as c3.py). mode '0' / '1' = fixed level, 'alt' = flip per call."""
+
+    def __init__(self, pin, mode, chip="/dev/gpiochip0"):
+        import gpiod  # only on the Pi
+        from gpiod.line import Direction, Value
+        self.pin, self.mode, self.Value = pin, mode, Value
+        self.level = 1 if mode == "alt" else int(mode)  # 'alt' starts at 0 on the first next()
+        self.req = gpiod.request_lines(chip, consumer="df_live switch", config={
+            pin: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE)})
+
+    def next(self):
+        """Set CTRL for the coming capture, return its level (0/1)."""
+        if self.mode == "alt":
+            self.level ^= 1
+        return self.set(self.level)
+
+    def set(self, level):
+        self.level = level
+        self.req.set_value(self.pin, self.Value.ACTIVE if level else self.Value.INACTIVE)
+        return level
+
+    def close(self):
+        self.req.release()
+
+
 def load_cal(path):
     """Monotonic stretch of the curve around 0 deg -> (angles, deltas) with deltas increasing, for np.interp."""
     c = json.loads(Path(path).read_text())
@@ -280,6 +414,9 @@ def make_parser():
     ap.add_argument("--log", default="logs/df_live.jsonl")
     ap.add_argument("--count", type=int, help="stop after this many updates")
     ap.add_argument("--rx1-right", action="store_true", help="the right antenna is on RX1: mirror the bar and side")
+    ap.add_argument("--switch-gpio", type=int, help="BCM GPIO driving the RF switch CTRL in front of RX2 (Pi only)")
+    ap.add_argument("--switch", choices=("0", "1", "alt"), default="alt",
+                    help="--switch-gpio: hold CTRL low / high, or flip it before every update (default)")
     add_freq_args(ap)
     return ap
 
@@ -305,19 +442,25 @@ def run(args, on_update=None):
         print(f"cal {args.cal}: angle from {cal[0].min():+.0f} to {cal[0].max():+.0f} deg, "
               f"dDB {cal[1][0]:+.1f}...{cal[1][-1]:+.1f}")
 
+    sw = RfSwitch(args.switch_gpio, args.switch) if args.switch_gpio is not None else None
     configure(args)
     mode = f"tone {args.tone:+.3f} MHz" if args.tone is not None else "wideband, burst-gated"
     if args.freq_list:
         mode += f", {len(args.freq_list)} freqs {args.freq_list[0]:g}-{args.freq_list[-1]:g} MHz per update"
     print(f"{args.fc:.1f} MHz, {args.fs:g} MS/s, gain {args.gain} dB, {args.ms:g} ms per capture, {mode}. "
           f"{left} = left, {right} = right. Ctrl-C to stop.")
-    print(("time      SNR1  SNR2    dDB  " if args.avg == 1 else f"time      SNR1  SNR2  dDB{args.avg:<2d} ") + "L" + " " * 39 + "R" + "   angle    phase  coh  " +
+    if sw:
+        print(f"RF switch CTRL on GPIO{args.switch_gpio}: " + ("flipped every update" if args.switch == "alt"
+                                                              else f"held {args.switch}") + ", sw = level")
+    print(("sw " if sw else "") + ("time      SNR1  SNR2    dDB  " if args.avg == 1 else f"time      SNR1  SNR2  dDB{args.avg:<2d} ") + "L" + " " * 39 + "R" + "   angle    phase  coh  " +
           ("f_tone" if args.tone is not None else "duty"))
     log = open(args.log, "a")
     done = 0
-    hist = []
+    hists = {}  # --avg history per switch level (None without a switch)
     try:
         while args.count is None or done < args.count:
+            level = sw.next() if sw else None
+            hist = hists.setdefault(level, [])
             try:
                 if args.freq_list:
                     check_gain(args)
@@ -339,7 +482,7 @@ def run(args, on_update=None):
             delta = db(r["p1"]) - db(r["p2"])
             weak = not r["ok"] or not min(snr1, snr2) >= args.min_snr
             if not weak:
-                hist = (hist + [delta])[-args.avg:]
+                hist[:] = (hist + [delta])[-args.avg:]
             dm = float(np.median(hist)) if hist and not weak else delta  # what the angle and the bar use
             ang, side = (angle_from(cal, dm) if cal and not weak else (None, None))
             if weak and r["ok"] and max(snr1, snr2) >= args.min_snr:
@@ -355,13 +498,13 @@ def run(args, on_update=None):
                 a_txt = "    --"
             t = datetime.datetime.now()
             extra = f"{r['f_tone'] / 1e3:+7.1f}k" if args.tone is not None else f"{r['duty'] * 100:3.0f}%"
-            print(f"{t:%H:%M:%S}  {snr1:5.1f} {snr2:5.1f} {dm:+6.2f}  {bar(-dm if args.rx1_right else dm, args.span)}  {a_txt}  "
+            print((f"{level}  " if sw else "") + f"{t:%H:%M:%S}  {snr1:5.1f} {snr2:5.1f} {dm:+6.2f}  {bar(-dm if args.rx1_right else dm, args.span)}  {a_txt}  "
                   f"{r['phase']:+7.1f}  {r['coh']:.2f}  {extra}", flush=True)
             rec = dict(time=t.isoformat(timespec="milliseconds"), label=args.label, fc=args.fc, fs=args.fs,
                        rfbw=args.rfbw, gain=args.gain, ms=args.ms, tone=args.tone,
                        p1_dbfs=db(r["p1"]), p2_dbfs=db(r["p2"]), n1_dbfs=db(r["n1"]), n2_dbfs=db(r["n2"]),
                        snr1=snr1, snr2=snr2, delta_db=delta, delta_med=dm, avg=args.avg, angle=ang, side=side, weak=weak,
-                       rx1_right=args.rx1_right, **{k: r[k] for k in ("ok", "phase", "coh", "duty", "f_tone", "per")
+                       rx1_right=args.rx1_right, **({"sw": level} if sw else {}), **{k: r[k] for k in ("ok", "phase", "coh", "duty", "f_tone", "per")
                                                     if k in r})
             log.write(json.dumps(rec) + "\n")
             log.flush()
@@ -372,6 +515,8 @@ def run(args, on_update=None):
         print()
     finally:
         log.close()
+        if sw:
+            sw.close()
         if args.freq_list:
             restore_freq(args)
 

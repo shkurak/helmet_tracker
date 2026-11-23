@@ -1,0 +1,6 @@
+{"mode": "scan_sweep", "sweep": 1, "residual_pct": 1.5, "sources": [], "listed": [], "find_s": 0.01, "t": 1795271388.901}
+{"mode": "scan_sweep", "sweep": 2, "residual_pct": 1.28, "sources": [], "listed": [], "find_s": 0.0, "t": 1795271390.15}
+{"mode": "scan_sweep", "sweep": 3, "residual_pct": 1.92, "sources": [], "listed": [], "find_s": 0.0, "t": 1795271391.403}
+{"mode": "scan_sweep", "sweep": 4, "residual_pct": 1.49, "sources": [], "listed": [], "find_s": 0.0, "t": 1795271392.644}
+{"mode": "scan_sweep", "sweep": 5, "residual_pct": 1.4, "sources": [], "listed": [], "find_s": 0.0, "t": 1795271393.889}
+{"mode": "scan_sweep", "sweep": 6, "residual_pct": 1.31, "sources": [], "listed": [], "find_s": 0.0, "t": 1795271395.149}

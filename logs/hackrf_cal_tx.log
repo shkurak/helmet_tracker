@@ -1,0 +1,19 @@
+call hackrf_set_sample_rate(20000000 Hz/20.000 MHz)
+call hackrf_set_hw_sync_mode(0)
+call hackrf_set_freq(5665000000 Hz/5665.000 MHz)
+call hackrf_set_amp_enable(0)
+Stop with Ctrl-C
+39.8 MiB / 1.000 sec = 39.8 MiB/second, amplitude -inf dBfs
+40.1 MiB / 1.000 sec = 40.1 MiB/second, amplitude -inf dBfs
+39.8 MiB / 1.000 sec = 39.8 MiB/second, amplitude -inf dBfs
+40.1 MiB / 1.000 sec = 40.1 MiB/second, amplitude -inf dBfs
+Caught signal 2
+18.4 MiB / 0.458 sec = 40.1 MiB/second, amplitude -inf dBfs
+
+Exiting...
+Total time: 4.45830 s
+hackrf_stop_tx() done
+hackrf_close() done
+hackrf_exit() done
+fclose() done
+exit
