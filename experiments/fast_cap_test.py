@@ -55,10 +55,30 @@ for _ in range(10):
     tone_db(grab())
 print(f"refill + tone maths: {(time.time()-t0)/10*1e3:.0f} ms")
 
-# 3. freshness: flip the switch, print the tone level of the next refills
+# 3. freshness (25 Nov: 3 antennas, SW1 GPIO17 0 = elevation antenna / 1 = SW2, SW2 GPIO24 0 = az0 / 1 = az1):
+# settled level of each antenna, then flip between the two that differ most and print the level of each next refill
+SW1, SW2 = 17, 24
+ANT = {'el': (0, 0), 'az0': (1, 0), 'az1': (1, 1)}
 req = gpiod.request_lines('/dev/gpiochip0', consumer='fast_cap_test',
-                          config={PIN: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE)})
-for lv in (1, 0, 1, 0):
-    req.set_value(PIN, Value.ACTIVE if lv else Value.INACTIVE)
-    print(f"CTRL={lv}:", ' '.join(f"{tone_db(grab()):6.1f}" for _ in range(KB + 3)))
+                          config={(SW1, SW2): gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE)})
+
+
+def sel(name):
+    a, b = ANT[name]
+    req.set_values({SW1: Value.ACTIVE if a else Value.INACTIVE, SW2: Value.ACTIVE if b else Value.INACTIVE})
+
+
+lvl = {}
+for name in ANT:
+    sel(name)
+    for _ in range(KB + 4):
+        x = grab()
+    lvl[name] = np.median([tone_db(grab()) for _ in range(3)])
+print('settled: ' + '  '.join(f'{k} {v:6.1f}' for k, v in lvl.items()))
+pairs = [(a, b) for a in ANT for b in ANT if a < b]
+a, b = max(pairs, key=lambda p: abs(lvl[p[0]] - lvl[p[1]]))
+print(f'flip {a} <-> {b} ({lvl[a] - lvl[b]:+.1f} dB); refills after each flip:')
+for name in (a, b, a, b, a, b):
+    sel(name)
+    print(f'  -> {name:3s} (settled {lvl[name]:6.1f}):', ' '.join(f"{tone_db(grab()):6.1f}" for _ in range(KB + 3)))
 req.release()

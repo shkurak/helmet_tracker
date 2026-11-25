@@ -162,3 +162,40 @@ Logs `logs/table_track_20261125.out`, `logs/table_track_20261125_163456.jsonl` (
 - Updates every 0.94 s (1.7 s with a move). Moves 3.6° median, 10° max (half of the 20° beyond-curve step).
 - Elevation during the hold: dEl −5.1 at table pitch −7.7.
 - Ground truth of the HackRF positions was not measured, so this shows tracking and steadiness, not absolute accuracy.
+
+## 5. Worn helmet: left / right checked, 25 Nov 17:36
+
+The helmet could not stand upright on the table (centre of mass too high), so the user wore it and turned their
+head with the HackRF (tone 5820) in front. Fixed mode with the upside-down cal mirrored (`--fix-tilt 0` → row +5,
+key +4.2), `--fast-cap --brg-avg 3`, started from the web page (`head_web.py`, "Fixed: left/right").
+Log `logs/head_fixed_20261125_1736.jsonl` (104 s, 261 updates, 0.40 s each, no WEAK).
+
+- **User: "left was left and right was right."** The mirror (`--upside-down` grid → worn helmet) has the right sign.
+- Steady plateaus while the head was held: 25 RIGHT or more (dDB +16), 25 LEFT or more (dDB −20), 9 RIGHT
+  (+6), AHEAD (dDB ≈ −2). The extremes reach the cal's dDB range (−20…+14), so no stale samples from the other
+  antenna dilute the fast captures.
+- Elevation not usable yet: el_deg jumps between −4 and +9 (both ends of its curve).
+- User: still slow (~5 s before fast capture and the 3-reading median; still slow after). Budget then: ~0.5 s
+  from a head turn to the next printed reading, +0.4 s median of 3, +0–1 s page poll.
+
+## 6. Fast and unsmoothed, worn, 25 Nov 20:05: the left side folds back
+
+Pi dropped off Wi-Fi ~17:42 (cause unknown, the journal was volatile; persistent now via
+`/etc/systemd/journald.conf.d/90-persistent.conf`). Back at 20:02. Page now runs `--fast-cap --brg-avg 1 --el-every 2`:
+0.40 s with the elevation antenna, 0.27 s without, 0.33 s mean. Log `logs/head_fixed_20261125_2005.jsonl`
+(86 s, 257 updates, no WEAK). User: "worked good and fast", but a source more than ~10° left sometimes showed RIGHT.
+
+Not only the room: the cal row itself (row +5, helmet frame, + = left) folds back on the left. az0 (the antenna
+that is stronger for a source on the right) has a deep null at +14° (SNR 27 → 5) and recovers beyond (18–25):
+
+| source left | dDB (cal) | read as |
+|---|---|---|
+| +10 | −13.6 | 10 LEFT |
+| +14 | −20.1 | 14 LEFT or more |
+| +22 | −7.7 | ~7 LEFT |
+| +34…+38 | −2 | AHEAD |
+| +56…+60 | +9…+15 | RIGHT |
+
+The right side does not fold: −10…−45° all read dDB +11…+14 (right side, saturated). The elevation antenna level
+does not separate the two (21.6 at both +8 and +26). In the worn log LEFT never passed ~+10 (one +25 spike), RIGHT
+reached the edge often. Open: check the null worn (slow turn, watch az0), and what blocks az0 ~14° left of the front.

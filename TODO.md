@@ -2,18 +2,15 @@
 
 ## On the Raspberry Pi (needs Pi + Pluto + HackRF tone)
 
-- [ ] **Fast capture test** (written 23 Nov, not run). Switch update is 0.67 s now, of which 2 x 12 ms is samples.
-  1. Bindings: `python3 -c "import iio; print(iio.version)"`; if missing `sudo apt install python3-libiio`
-     (libiio 0.2x API; v1.0 bindings differ and `df_live.FastCapture` would need porting).
-  2. Copy `experiments/fast_cap_test.py`, `df_live.py`, `head_app.py` to the Pi (keep the 22 Nov `.bak` files).
-  3. HackRF tone on (`tone.py 45 600`, 5820 MHz), Pluto at fc 5819.5, then `python3 fast_cap_test.py 2` and `... 1`:
-     - ms per capture: iio_readdev vs open buffer (expect ~0.2 s vs ~12-15 ms) and with the tone maths.
-     - freshness: after each CTRL flip, how many refills still show the old antenna's level. Must be <= kbufs
-       (that many are thrown away in `FastCapture.read`); if more, raise the drop count.
-  4. Bench check: `head_app.py fixed --cal cal/head_curve_20261122_1424_switch.json --switch-rx1 17 --fc 5819.5
-     --tone 0.5 --gain 56 --fast-cap` (and `--mavic` with the drone). Compare update time and angles with the
-     22 Nov bench log (`logs/head_fixed_20261122_1411.jsonl`, 0.67 s/update).
-  5. If the maths (measure_cp on the Pi Zero) is now the slow part, time it separately before changing anything.
+- [x] **Fast capture** (written 23 Nov, tested and in use 25 Nov). `sudo apt install python3-libiio` (0.26) on the Pi.
+  Pi Zero 2 W, 12 ms at 20 MS/s: iio_readdev 160-180 ms per capture; open buffer 66 + 22 ms (4 channels),
+  34 + 16 ms RX1 only (USB-bound, ~28 MB/s); tone maths 131 ms for both channels, ~65 for RX1 only. Freshness by a
+  20 dB gain step: kbufs 1 = first refill already new (43 ms), kbufs 2 = first one stale. Now: `--fast-cap`,
+  `--kbufs 1` default, kbufs - 1 thrown away, RX1 only with `--switch-rx1`, tone maths RX1 only.
+  Fixed mode, 3 antennas, helmet still: **0.40 s per update instead of 0.95**, same readings (bearing -6.5 vs -6.0,
+  dDB +3.4 vs +2.8, sd 0.9 both). The web page's "Fixed: left/right" uses it.
+  - [ ] Still to check: a real switch flip (not a gain step) with a clear level difference, e.g. helmet turned 30 deg.
+  - [ ] `--mavic` with `--fast-cap` (CP maths on RX1 twice now, could be halved too).
 - [ ] Recalibrate the switch curve away from the metal whiteboard, or outdoors (~10 m).
 - [ ] **3 antennas, 2 switches** (written 25 Nov, mock-tested only). Wiring: switch 1 CTRL GPIO17 (pin 11), RFC → RX1,
   one port = elevation antenna (20° up), the other → switch 2 RFC; switch 2 CTRL GPIO24 (pin 18), its ports = the

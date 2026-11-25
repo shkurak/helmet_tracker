@@ -560,7 +560,8 @@ class DF:
         try:
             if self.a.fast_cap:
                 if self.cap is None:
-                    self.cap = df_live.FastCapture(self.a.uri, self.n, self.a.kbufs)
+                    self.cap = df_live.FastCapture(self.a.uri, self.n, self.a.kbufs,
+                                                   rx1_only=getattr(self.a, 'switch_rx1', None) is not None)
                 x = self.cap.read()
             else:
                 x = df_live.capture(self.a, self.n)
@@ -582,6 +583,8 @@ class DF:
         if x is None:
             return None
         x1, x2 = x
+        if x2 is None and (self.a.band or self.a.mavic):     # --fast-cap RX1 only: those maths want two channels
+            x2 = x1
         if self.a.band:
             return self.measure_band(x1, x2)
         if self.a.mavic:
@@ -1198,7 +1201,7 @@ class Antennas:
 SUFFIX = {'az0': '0', 'az1': '1', 'el': 'el'}   # log keys of each antenna's extras (snr_0, p1_el...)
 
 
-def measure_ants(df, ants, mavic):
+def measure_ants(df, ants, mavic, names=None):
     """22 Nov (RX2 input dead): the antennas on RX1 through the switches (Antennas). One update = one capture per
     antenna, az0 and az1 back to back; dDB = RX1 level at az0 minus at az1, as in cal/head_curve_*_switch.json. Level:
     tone / band SNR over the noise (same path, same noise each time), --mavic the CP correlation level p1 (its snr
@@ -1206,11 +1209,13 @@ def measure_ants(df, ants, mavic):
     (for beams of the same width the azimuth dependence cancels to first order; the cal checks it).
     Returns (snr az0, snr az1, dDB) like DF.measure(), or None. df.extra: every capture's extras with suffix _0 / _1 /
     _el, contrast = the highest one (seen in any is seen), with the elevation antenna also snr_el and d_el.
-    df.t_first = time of the first capture (df.t_at stays the last one)."""
+    df.t_first = time of the first capture (df.t_at stays the last one). names: these antennas only (default all;
+    fixed --el-every leaves the elevation antenna out of some updates: then no snr_el / d_el)."""
     # 23 Nov: all captures first, then the maths, so the antennas are sampled as close in time as the capture
     # allows (head turns and source power changes between them go straight into dDB). --fast-cap: ~40 ms apart.
+    names = names or ants.names
     xs = []
-    for name in ants.names:
+    for name in names:
         ants.select(name)
         x = df.grab()
         if x is None:
@@ -1219,7 +1224,7 @@ def measure_ants(df, ants, mavic):
             df.t_first = df.t_at
         xs.append(x)
     snr, lvl, ext = {}, {}, {}
-    for name, x in zip(ants.names, xs):
+    for name, x in zip(names, xs):
         m = df.measure(x)
         if not m:
             return None
@@ -1228,7 +1233,7 @@ def measure_ants(df, ants, mavic):
         ext.update({f'{k}_{SUFFIX[name]}': v for k, v in df.extra.items()})
     df.extra = ext
     if mavic:
-        df.extra['contrast'] = max(ext[f'contrast_{SUFFIX[n]}'] for n in ants.names)
+        df.extra['contrast'] = max(ext[f'contrast_{SUFFIX[n]}'] for n in names)
     if 'el' in lvl:
         df.extra['snr_el'] = round(snr['el'], 2)
         df.extra['d_el'] = round(lvl['el'] - (lvl['az0'] + lvl['az1']) / 2, 2)
@@ -1243,6 +1248,8 @@ def fixed(a, df, oled, log, curves):
     cal = curve_at(curves, tl)
     edge = max(abs(cal[0][0]), abs(cal[0][-1])) + 5
     brgs, els = [], []
+    last_el = None                              # --el-every: the last elevation, shown on the updates without it
+    n_upd = 0
     ants = Antennas(a) if a.switch_rx1 is not None else None
     el_cal = df_live.load_cal(a.el_cal) if a.el_cal else None
     print(f'FIXED  tilt {tl:+.0f}  curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}'
@@ -1251,7 +1258,10 @@ def fixed(a, df, oled, log, curves):
              + (f', elevation curve {el_cal[0][0]:+.0f}..{el_cal[0][-1]:+.0f}' if el_cal else ', no --el-cal: dEl in dB only')
              if ants and ants.sw2 else ''), flush=True)
     while True:
-        m = measure_ants(df, ants, a.mavic) if ants else df.measure()
+        # --el-every N (user, 25 Nov: 2): the elevation antenna on every Nth update only, az0 + az1 on the others
+        names = None if not ants or not ants.sw2 or n_upd % a.el_every == 0 else ('az0', 'az1')
+        n_upd += 1
+        m = measure_ants(df, ants, a.mavic, names) if ants else df.measure()
         if not m:
             continue
         s1, s2, d = m
@@ -1262,6 +1272,7 @@ def fixed(a, df, oled, log, curves):
         if weak:
             brgs, els = [], []
             log(mode='fixed', tilt=tl, snr1=s1, snr2=s2, ddb=d, weak=True, **df.extra)
+            print(f'FIXED           WEAK   {q}', flush=True)       # no OLED any more (25 Nov): the web page reads this
             oled.big('WEAK', q)
             continue
         ang, side = df_live.angle_from(cal, d)
@@ -1284,9 +1295,14 @@ def fixed(a, df, oled, log, curves):
                 el_txt = f'E{">" if eside == "R" else "<" if eside else ""}{elev:+.0f}'
             else:
                 el, el_txt = '', f'DE{df.extra["d_el"]:+.0f}'
+            last_el = el, elev, el_txt, el_deg
+        elif last_el and ants and ants.sw2:
+            el, elev, el_txt, el_deg = last_el
         log(mode='fixed', tilt=tl, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg, shown=show, side=side,
             el_deg=el_deg, **df.extra)
-        print(f'FIXED  bearing {show:+6.1f} ({brg:+6.1f})  {"edge " + side if side else ""}  SNR {s1:4.1f} {s2:4.1f}'
+        # 25 Nov: the side in words for the worn check; side set = past the curve, so "or more"
+        word = 'AHEAD' if abs(show) < 3 else f'{abs(show):.0f} {"LEFT" if show > 0 else "RIGHT"}' + (' or more' if side else '')
+        print(f'FIXED  {word:>13}   bearing {show:+6.1f} ({brg:+6.1f}, + = left)  SNR {s1:4.1f} {s2:4.1f}'
               + (f"  el {df.extra['snr_el']:4.1f}  dEl {df.extra['d_el']:+5.1f}" if 'd_el' in df.extra else '')
               + (f'  elevation {el_deg:+5.1f}' if el_deg is not None else '')
               + (f"  contrast {df.extra['contrast']:.1f}" if a.mavic else ''), flush=True)
@@ -1504,12 +1520,16 @@ def main():
     ap.add_argument('--el-ctrl', type=int, choices=(0, 1),
                     help='--switch-az: CTRL level of the first switch that selects the elevation antenna')
     ap.add_argument('--el-cal', help='fixed, --switch-az: elevation curve (cal/head_el_*.json from cal mode)')
+    ap.add_argument('--el-every', type=int, default=1,
+                    help='fixed, --switch-az: the elevation antenna on every Nth update only (2 captures instead of 3 '
+                         'on the others, 0.27 s instead of 0.40 with --fast-cap)')
     ap.add_argument('--el-az', type=float, default=10,
                     help='cal, --switch-az: elevation curve from the pans within this of the source, deg')
     ap.add_argument('--fast-cap', action='store_true',
-                    help='fixed: keep one libiio buffer open (python3-libiio) instead of an iio_readdev per capture')
-    ap.add_argument('--kbufs', type=int, default=2,
-                    help='--fast-cap: kernel buffers; this many stale ones are thrown away before each capture')
+                    help='fixed: keep one libiio buffer open (python3-libiio) instead of an iio_readdev per capture '
+                         '(25 Nov, Pi: 43 ms instead of ~170 per capture; RX1 only with --switch-rx1)')
+    ap.add_argument('--kbufs', type=int, default=1,
+                    help='--fast-cap: kernel buffers; kbufs - 1 stale ones are thrown away before each capture')
     ap.add_argument('--src-dist', type=float, default=10, help='cal: distance to the source, m')
     ap.add_argument('--src-az', type=float, default=0, help='cal: source direction from the base forward (pan 0), deg, + = right')
     ap.add_argument('--src-dh', type=float, default=0, help='cal: source height above the head, m')
@@ -1592,7 +1612,7 @@ def main():
     if a.el_cal and a.switch_az is None:
         ap.error('--el-cal needs --switch-az (the elevation antenna)')
     if a.fast_cap and a.mode != 'fixed':   # scan / cal retune or use iio_readdev elsewhere: not with an open buffer
-        ap.error('--fast-cap: fixed mode only (not tested on the Pi yet)')
+        ap.error('--fast-cap: fixed mode only')
     if a.mode == 'scan' and (not a.panel or a.fs != 20 or a.band or a.mavic):
         ap.error('scan needs --panel (a port, or keys on the laptop) and --fs 20; the kind comes from the scan, '
                  'so no --band / --mavic')

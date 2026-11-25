@@ -72,29 +72,32 @@ def capture(args, n):
 
 
 class FastCapture:
-    """23 Nov, NOT TESTED ON THE PI YET: one libiio buffer kept open (python3-libiio, libiio 0.2x API) instead of an
-    iio_readdev process per capture (~0.2 s of start-up + USB set-up each; 0.67 s per switch update on 22 Nov for 2 x
-    12 ms of samples). The kernel keeps filling `kbufs` blocks in the background, so the first refills after a change
-    (switch flip, retune, head moved) hold samples from before it: read(fresh=True) throws `kbufs` refills away first,
-    so a fresh capture costs about (kbufs + 1) x the capture length. Same (x1, x2) as capture()."""
+    """One libiio buffer kept open (python3-libiio, libiio 0.2x API) instead of an iio_readdev process per capture.
+    Pi Zero 2 W, 25 Nov (libiio 0.26), 12 ms at 20 MS/s: iio_readdev 160-180 ms per capture; open buffer, 4 channels
+    66 ms + 22 ms to convert, RX1 only (rx1_only, 2 channels, the switch modes) 34 + 16 ms: USB-bound (~28 MB/s).
+    Freshness (20 dB gain step, then refills): with kbufs=1 the first refill after the change already has the new level
+    (43 ms); with 2 the first is stale. So read(fresh=True) throws kbufs - 1 refills away first.
+    Returns (x1, x2) like capture(); x2 is None with rx1_only."""
 
-    def __init__(self, uri, n, kbufs=2):
+    def __init__(self, uri, n, kbufs=1, rx1_only=False):
         import iio                              # only here: the iio_readdev path needs no bindings
         self.ctx = iio.Context(uri)
         self.dev = self.ctx.find_device("cf-ad9361-lpc")
+        self.chans = ("voltage0", "voltage1") if rx1_only else ("voltage0", "voltage1", "voltage2", "voltage3")
         for c in self.dev.channels:
-            if not c.output and c.id in ("voltage0", "voltage1", "voltage2", "voltage3"):
-                c.enabled = True
+            if not c.output:
+                c.enabled = c.id in self.chans
         self.dev.set_kernel_buffers_count(kbufs)
         self.kbufs, self.n = kbufs, n
         self.buf = iio.Buffer(self.dev, n, False)
 
     def read(self, fresh=True):
-        for _ in range(self.kbufs if fresh else 0):
+        for _ in range(self.kbufs - 1 if fresh else 0):
             self.buf.refill()
         self.buf.refill()
-        d = np.frombuffer(self.buf.read(), np.int16).reshape(-1, 4).astype(np.float32) / 2048
-        return d[:, 0] + 1j * d[:, 1], d[:, 2] + 1j * d[:, 3]
+        d = np.frombuffer(self.buf.read(), np.int16).reshape(-1, len(self.chans)).astype(np.float32) / 2048
+        x1 = d[:, 0] + 1j * d[:, 1]
+        return x1, (d[:, 2] + 1j * d[:, 3] if len(self.chans) == 4 else None)
 
 
 def db(p):
@@ -131,13 +134,17 @@ def measure_wideband(x1, x2, fs):
 
 
 def measure_tone(x1, x2, fs, offset, search, nfft=4096):
-    """Tone power from averaged FFTs. Powers are linear, full scale = 1, noise scaled to the tone's bins."""
+    """Tone power from averaged FFTs (x2 None: RX1 only). Powers are linear, full scale = 1, noise scaled to the tone's bins."""
     m = len(x1) // nfft * nfft
     w = np.hanning(nfft)
     X1 = np.fft.fftshift(np.fft.fft(x1[:m].reshape(-1, nfft) * w, axis=1), axes=1)
-    X2 = np.fft.fftshift(np.fft.fft(x2[:m].reshape(-1, nfft) * w, axis=1), axes=1)
-    S1, S2 = (np.abs(X1) ** 2).mean(0), (np.abs(X2) ** 2).mean(0)
-    C = (X2 * np.conj(X1)).mean(0)
+    S1 = (np.abs(X1) ** 2).mean(0)
+    if x2 is None:              # RX1 only (FastCapture rx1_only, the switch modes): channel 2 = channel 1, half the maths
+        S2, C = S1, S1.astype(complex)
+    else:
+        X2 = np.fft.fftshift(np.fft.fft(x2[:m].reshape(-1, nfft) * w, axis=1), axes=1)
+        S2 = (np.abs(X2) ** 2).mean(0)
+        C = (X2 * np.conj(X1)).mean(0)
     f = (np.arange(nfft) - nfft // 2) * fs / nfft
     win = np.flatnonzero(np.abs(f - offset) <= search)
     k = win[np.argmax((S1 + S2)[win])]

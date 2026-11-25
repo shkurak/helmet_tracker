@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Control page for the helmet head: http://helmet.local:8080 (laptop or phone on the same Wi-Fi / hotspot).
 
-Buttons run head_app.py (cal / run) or c3.py (driver off, set zero) as child processes; only one at a time, since
-each drives the C3 SPI link. The page shows the child's output live. Stop = Ctrl-C to the child (head_app stops the pan).
+Buttons run head_app.py (cal / run / fixed) or c3.py (driver off, set zero) as child processes; only one at a time,
+since each drives the C3 SPI link or the Pluto. Fixed (25 Nov): the 3-antenna helmet, newest curve + elevation cal,
+the side shown large. The page shows the child's output live. Stop = Ctrl-C to the child (head_app stops the pan).
 Standard library only.
 
     python3 src/head_web.py [--port 8080]
@@ -22,6 +23,8 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)            # repo root: the children run there, so their logs/ and cal/ paths match
+if os.path.isdir(os.path.join(HERE, 'cal')):
+    ROOT = HERE                         # the Pi: files flat in ~/mavic_finder, cal/ and logs/ beside them
 lines = collections.deque(maxlen=300)
 proc = None
 proc_name = ''
@@ -37,6 +40,26 @@ def latest_cal():
         return os.path.relpath(fs[-1], ROOT), json.load(open(fs[-1])).get('peak_snr')
     except Exception:
         return os.path.relpath(fs[-1], ROOT), None
+
+
+def last_side():
+    """The big word of the fixed-mode page: the side from the newest FIXED line, WEAK, ... (no reading yet) or -."""
+    if proc is None or proc.poll() is not None:
+        return '-'
+    for l in reversed(list(lines)):
+        if l.startswith('FIXED '):
+            if 'bearing' in l:
+                return l[6:].split('bearing')[0].strip()
+            if 'WEAK' in l:
+                return 'WEAK'
+        if l.startswith('---'):         # the start line of this run: no reading yet
+            break
+    return '...'
+
+
+def newest(pattern):
+    fs = sorted(glob.glob(os.path.join(ROOT, 'cal', pattern)))
+    return os.path.relpath(fs[-1], ROOT) if fs else None
 
 
 def start(name, argv):
@@ -98,6 +121,9 @@ distance m <input id="dist" value="10"> height m <input id="dh" value="0"><br>
 <span id="cal">cal: -</span><br>threshold dB <input id="thr" value="">
 <label><input type="checkbox" id="noimu" style="width:auto"> no IMU</label>
 <button onclick="act('run','&thr='+v('thr')+(document.getElementById('noimu').checked?'&noimu=1':''))">Search</button></fieldset>
+<fieldset><legend>4. Fixed helmet: left / right (3 antennas, HackRF tone 5820)</legend>
+<button onclick="act('fixed')">Fixed: left/right</button>
+<div id="side" style="font-size:56px;font-weight:bold;text-align:center;margin:8px 0">-</div></fieldset>
 <pre id="log"></pre>
 <script>
 function v(id){return encodeURIComponent(document.getElementById(id).value)}
@@ -108,8 +134,13 @@ function poll(){fetch('/status').then(r=>r.json()).then(s=>{
  document.getElementById('cal').textContent='cal: '+(s.cal||'none yet')+(s.peak?'  (peak SNR '+s.peak.toFixed(1)+')':'');
  if(s.cal!==thrCal){document.getElementById('thr').value=s.thr||'';thrCal=s.cal}   // refill when a new cal appears
  const l=document.getElementById('log'),end=l.scrollTop+l.clientHeight>=l.scrollHeight-5;
- l.textContent=s.lines.join('\\n'); if(end)l.scrollTop=l.scrollHeight;})}
-setInterval(poll,1000);poll();
+ l.textContent=s.lines.join('\\n'); if(end)l.scrollTop=l.scrollHeight;
+ })}
+// 25 Nov: the side has its own small poll every 0.2 s (the 1 s poll of 120 log lines added up to 1 s of lag)
+let sideBusy=false;
+function pollSide(){if(sideBusy)return;sideBusy=true;fetch('/side').then(r=>r.json()).then(s=>{
+ document.getElementById('side').textContent=s.side;}).catch(()=>{}).finally(()=>{sideBusy=false})}
+setInterval(poll,1000);poll();setInterval(pollSide,200);
 </script></body></html>'''
 
 
@@ -137,6 +168,8 @@ class H(BaseHTTPRequestHandler):
             running = proc is not None and proc.poll() is None
             return self.send(json.dumps(dict(running=running, name=proc_name if running else '', cal=cal, peak=peak,
                                              thr=thr, lines=list(lines)[-120:])), 'application/json')
+        if u.path == '/side':
+            return self.send(json.dumps(dict(side=last_side())), 'application/json')
         if u.path == '/act':
             a = q.get('a')
             try:
@@ -149,6 +182,14 @@ class H(BaseHTTPRequestHandler):
                 if a == 'cal':
                     return self.send(start('calibrate', ['head_app.py', 'cal', '--src-dist', str(float(q['dist'])),
                                                          '--src-dh', str(float(q['dh']))]))
+                if a == 'fixed':
+                    cal, el = newest('head_curve_*.json'), newest('head_el_*.json')
+                    if not cal:
+                        return self.send('no calibration yet')
+                    # user, 25 Nov: no smoothing (--brg-avg 1; 5, then 3 lagged), elevation antenna every 2nd update
+                    argv = ['head_app.py', 'fixed', '--cal', cal, '--switch-rx1', '17', '--switch-az', '24', '--el-ctrl', '0',
+                            '--fc', '5819.5', '--tone', '0.5', '--gain', '56', '--osd', '', '--fast-cap', '--brg-avg', '1', '--el-every', '2'] + (['--el-cal', el] if el else [])
+                    return self.send(start('fixed', argv))
                 if a == 'run':
                     cal, peak = latest_cal()
                     if not cal:
