@@ -24,4 +24,4 @@ ELARGS=""
 EXTRA=$(cat helmet_scan.args 2>/dev/null)
 echo "Pluto $URI, curve $CAL, elevation $EL, extra: ${EXTRA:-none}"
 exec python3 -u src/head_app.py scan --uri "$URI" --cal "$CAL" $ELARGS --panel /dev/serial0 \
-    --switch-rx1 17 --switch-az 24 --el-ctrl 0 --gain 56 --brg-avg 3 $EXTRA
+    --switch-rx1 17 --switch-az 24 --el-ctrl 0 --gain 56 --brg-avg 3 --imu $EXTRA

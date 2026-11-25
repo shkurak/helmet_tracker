@@ -179,6 +179,27 @@ def band_pn(x, fs):
     return p[(f >= BAND[0]) & (f <= BAND[1])].mean(), np.median(p[(f >= BAND_NOISE[0]) & (f <= BAND_NOISE[1])])
 
 
+def band_detail(x, fs, nblk=12, nspec=32):
+    """band_pn of one capture plus detail for the log (user, 26 Nov), all from the same FFT segments as psd():
+    the band SNR (dB) of each of nblk equal time blocks (12 ms -> 1 ms: bursts, fading within the capture) and a coarse
+    spectrum, nspec bins from the low to the high edge of the capture, dB over the noise density.
+    -> ((p, n), blocks, spec)."""
+    nf = BAND_NF
+    k = len(x) // nf
+    w = np.hanning(nf).astype(np.float32)
+    S = np.abs(np.fft.fft(x[:k * nf].reshape(k, nf) * w, axis=1)) ** 2
+    f = np.abs(np.fft.fftfreq(nf, 1 / fs)) / 1e6
+    band, noise = (f >= BAND[0]) & (f <= BAND[1]), (f >= BAND_NOISE[0]) & (f <= BAND_NOISE[1])
+    P = S.mean(axis=0)
+    p, n = P[band].mean(), np.median(P[noise])
+    blocks = []
+    for g in np.array_split(np.arange(k), nblk):
+        Q = S[g].mean(axis=0)
+        blocks.append(db(Q[band].mean() / np.median(Q[noise])))
+    spec = 10 * np.log10(np.maximum(np.fft.fftshift(P).reshape(nspec, nf // nspec).mean(axis=1) / n, 1e-15))
+    return (p, n), blocks, spec
+
+
 def band_pair(pn1, pn2):
     """measure_band from the band_pn of each channel (scan's lock pairs captures taken one at a time)."""
     (p1, n1), (p2, n2) = pn1, pn2

@@ -1443,6 +1443,31 @@ class AutoGain:
         return r
 
 
+def start_imu(a):
+    """--imu (user, 26 Nov: log the helmet IMU in the lock): the BMI160 on the Pi (imu_pi.PiImu, mount --imu-mount),
+    started in a thread so the scan never waits for it. Its gyro calibration needs the helmet still for 2 s; it is
+    retried every 10 s until it gets that. -> a dict that holds 'imu' once it runs."""
+    held = {}
+
+    def run():
+        imu = None
+        while True:
+            try:
+                if imu is None:
+                    from imu_pi import PiImu
+                    imu = PiImu(mount=a.imu_mount)
+                print('IMU: keep the helmet still (gyro calibration)', flush=True)
+                held['imu'] = imu.start()
+                print('IMU running', flush=True)
+                return
+            except Exception as ex:
+                print('IMU:', ex, flush=True)
+                time.sleep(10)
+
+    threading.Thread(target=run, daemon=True).start()
+    return held
+
+
 def scan_lock(a, oled, panel, log, curves):
     """User, 21 Nov: fixed helmet, frequency unknown. Two buttons on the panel (--panel): B1 = next source, B2 =
     latching switch, in = lock, out = search. Search: the Pluto sweeps the band (band_scan) over and over, one step per
@@ -1470,6 +1495,11 @@ def scan_lock(a, oled, panel, log, curves):
         rx = agc = AutoGain(rx, base, a.gain, a.agc_min)
     # user, 25 Nov: elevation in the lock (the search shows none): the elevation antenna on every --el-every-th update
     el_cal = df_live.load_cal(a.el_cal) if a.el_cal else None
+    imu = start_imu(a) if a.imu else {}
+
+    def imu_now():
+        return imu['imu'].state() if 'imu' in imu else None
+
     TOL = {'fpv': 2, 'mav': 10}             # MHz: the same source in the next sweep
     LETTER = {'fpv': 'F', 'mav': 'M'}
     line = Line(oled)
@@ -1489,6 +1519,7 @@ def scan_lock(a, oled, panel, log, curves):
           + (f', lock elevation {el_cal[0][0]:+.0f}..{el_cal[0][-1]:+.0f} every {a.el_every}, median of {a.el_avg}'
              if el_cal else '')
           + (f'  gain {a.gain} auto down to {a.agc_min}' if agc else f'  gain {a.gain} fixed')
+          + (f'  IMU {a.imu_mount}' if a.imu else '')
           + ('  (simulated)' if a.sim else ''), flush=True)
 
     def gain_step():
@@ -1628,6 +1659,7 @@ def scan_lock(a, oled, panel, log, curves):
         # one capture gives both channels at once.
         fc = float(tgt['mhz'])
         name = cycle[n_upd % len(cycle)] if switched else None
+        h0, t_c0 = imu_now(), time.time()
         try:
             caps = [(name, rx.one(fc, name))] if switched else list(zip(('az0', 'az1'), rx.get(fc)))
         except Exception as ex:
@@ -1635,13 +1667,33 @@ def scan_lock(a, oled, panel, log, curves):
             line.show('NO PLUTO')
             time.sleep(1)
             continue
+        t_c1, h1 = time.time(), imu_now()
         n_upd += 1
         g = agc.gain if agc else a.gain                 # the gain these captures had
         # auto gain once per pair (az0, az1 and an elevation capture before them): the next ones at the new gain
         extra = gain_step() if not switched or name == 'az1' else dict(gain=g) if agc else {}
         fpv = tgt['kind'] == 'fpv'
+        # Every capture in detail (user, 26 Nov): band power and noise density (dB, uncalibrated, at this gain), its
+        # band SNR, peak (of full scale), band SNR per 1 ms block, a 32-bin spectrum over the 20 MHz (dB over the
+        # noise, low to high), the Mavic CP numbers; when it was taken and how long it took; the IMU (heading + =
+        # right, mean over the capture, and the turn during it; pitch + = nose up, roll + = right side down).
+        det = []
         for nm, x in caps:
-            last_cap[nm] = (g, df_live.band_pn(x, bs.FS) if fpv else df_live.measure_cp(x, x, bs.FS))
+            pn, blocks, spec = df_live.band_detail(x, bs.FS)
+            m = pn if fpv else df_live.measure_cp(x, x, bs.FS)
+            last_cap[nm] = (g, m)
+            d = dict(ant=nm, band_db=round(df_live.db(pn[0]), 2), noise_db=round(df_live.db(pn[1]), 2),
+                     snr=round(df_live.db(pn[0] / pn[1]), 2), peak=round(peak(x), 3),
+                     blocks=[round(v, 1) for v in blocks], spec=[int(round(v)) for v in spec])
+            if not fpv:
+                d.update(contrast=round(m['contrast'], 2), cp_p1=round(m['p1'], 2), cfo_hz=round(m['cfo_hz']))
+            det.append(d)
+        extra.update(cap=det[0] if switched else det, cap_t=round(t_c0, 3), cap_s=round(t_c1 - t_c0, 3))
+        if h1:
+            r1 = lambda v: None if v is None else round(v, 1)
+            extra['imu'] = dict(heading=round((h0['heading'] + h1['heading']) / 2 if h0 else h1['heading'], 2),
+                                turn=round(h1['heading'] - h0['heading'], 2) if h0 else None, rate=r1(h1['rate']),
+                                pitch=r1(h1['pitch']), roll=r1(h1['roll']), ok=h1['ok'])
         L = LETTER[tgt['kind']]
         c0, c1 = last_cap.get('az0'), last_cap.get('az1')
         if not (c0 and c1 and c0[0] == c1[0]):          # the first capture, or the gain changed in between
@@ -1713,6 +1765,10 @@ def main():
                          f'update with a capture at {AutoGain.DROP_AT} of full scale, back up to --gain when all stay '
                          f'{AutoGain.STEP + 4} dB below that')
     ap.add_argument('--agc-min', type=int, default=0, help='scan, auto gain: the lowest gain, dB')
+    ap.add_argument('--imu', action='store_true', help='scan: log the helmet IMU (BMI160 on the Pi I2C, '
+                    'src/imu_pi.py) with every lock capture; keep the helmet still ~2 s after the start')
+    ap.add_argument('--imu-mount', default='-y+x+z', help='--imu: chip axes pointing forward, left, up on the '
+                    'helmet (imu_pi --mount; -y+x+z found 25 Nov)')
     ap.add_argument('--el-az', type=float, default=10,
                     help='cal, --switch-az: elevation curve from the pans within this of the source, deg')
     ap.add_argument('--fast-cap', action='store_true',
