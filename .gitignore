@@ -6,3 +6,4 @@ firmware/*/build/
 *.bak*
 reference/*
 !reference/README.md
+helmet_scan.args

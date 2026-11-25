@@ -76,6 +76,12 @@ class Pluto:
                 time.sleep(self.a.settle)
         return df_live.capture(self.a, self.n)
 
+    def set_gain(self, g):
+        """head_app scan's auto gain: manual RX gain g dB on both channels, from the next capture on."""
+        for ch in ("voltage0", "voltage1"):
+            df_live.attr(self.a.uri, "-i", "-c", "ad9361-phy", ch, "hardwaregain", str(g))
+        self.a.gain = g                       # check() compares the Pluto's gain with it (a reboot leaves 71)
+
     def check(self):
         df_live.check_gain(self.a)
         self.fc = None                        # check_gain may have re-applied args.fc: retune on the next get
@@ -83,8 +89,15 @@ class Pluto:
 
 class Sim:
     """Recorded FPV / Mavic moved to the given frequencies, over the real HackRF floor recording (the test_scan.py
-    model): each source band-limited to the capture, its own dDB, the same noise floor shape at every step."""
+    model): each source band-limited to the capture, its own dDB, the same noise floor shape at every step.
+    set_gain (head_app scan's auto gain): from then on the samples are in Pluto units, the empty band at DBFS_56 at
+    gain 56 and moving dB for dB with the gain, I and Q clipped at full scale (1) like the 12-bit ADC."""
     D = Path(__file__).resolve().parent.parent     # repo root (captures/)
+    DBFS_56 = -38.0             # empty band, gain 56, Pi + Pluto 25 Nov (captures/false_fpv_2026-11-25: -38.1 dBFS)
+    gain = None
+
+    def set_gain(self, g):
+        self.gain = g
 
     def __init__(self, spec, n, seed=1):
         self.n, self.rng = n, np.random.default_rng(seed)
@@ -127,6 +140,10 @@ class Sim:
             y = (np.fft.ifft(np.fft.ifftshift(Y)) * amp).astype(np.complex64)
             x1 += y * 10 ** (ddb / 40)
             x2 += y * 10 ** (-ddb / 40)
+        if self.gain is not None:
+            k = np.float32(10 ** ((self.DBFS_56 + self.gain - 56) / 20))
+            x1, x2 = ((np.clip(x.real * k, -1, 1) + 1j * np.clip(x.imag * k, -1, 1)).astype(np.complex64)
+                      for x in (x1, x2))
         return x1, x2
 
     def check(self):
@@ -180,7 +197,11 @@ def cp(rx, x1, x2):
     p1 - p1, contrast the higher one (+3.9, sd 1.2-1.7)."""
     if not getattr(rx, "apart", False):
         return df_live.measure_cp(x1, x2, FS)
-    a, b = df_live.measure_cp(x1, x1, FS), df_live.measure_cp(x2, x2, FS)
+    return cp_pair(df_live.measure_cp(x1, x1, FS), df_live.measure_cp(x2, x2, FS))
+
+
+def cp_pair(a, b):
+    """cp's result from the measure_cp of each capture on its own (a = az0, b = az1)."""
     m = a if a["contrast"] >= b["contrast"] else b
     return dict(contrast=m["contrast"], cfo_hz=m["cfo_hz"], snr1=a["snr1"], snr2=b["snr1"], ddb=a["p1"] - b["p1"],
                 p1=a["p1"], p2=b["p1"])

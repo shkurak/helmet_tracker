@@ -1368,7 +1368,8 @@ class SwitchedRx:
     """scan with --switch-rx1 (user, 25 Nov; RX2 dead): every capture of the sweep, its dwells and the lock is two
     captures on RX1, az0 then az1 through the switches, handed on as the two channels (x1 = az0, x2 = az1). So the
     sweep floor, band_scan.find and the lock compare az0 with az1, as the cal curve does. apart: the two were not
-    captured together (band_scan.cp measures the Mavic CP of each on its own). The elevation antenna is not used.
+    captured together (band_scan.cp measures the Mavic CP of each on its own). one(): a single antenna, for the
+    lock (az0, az1 and the elevation antenna one at a time).
     --sim: no GPIOs; the sim's channel i stands for antenna i (a fresh capture for each, as on the Pluto)."""
     apart = True
 
@@ -1376,15 +1377,70 @@ class SwitchedRx:
         self.rx, self.ants = rx, ants
 
     def get(self, fc):
-        xs = []
-        for i, name in enumerate(('az0', 'az1')):
-            if self.ants:
-                self.ants.select(name)
-            xs.append(self.rx.get(fc)[0 if self.ants else i])
-        return xs[0], xs[1]
+        return self.one(fc, 'az0'), self.one(fc, 'az1')
+
+    def one(self, fc, name):
+        """One capture on antenna name (az0 / az1 / el; scan's lock takes them one at a time). --sim: a fresh sim
+        capture, its channel 1 for az1, channel 0 for az0 and el."""
+        if self.ants:
+            self.ants.select(name)
+        return self.rx.get(fc)[int(not self.ants and name == 'az1')]
 
     def check(self):
         self.rx.check()
+
+
+def peak(x):
+    """The level all but 1 in 10 000 samples of x stay under, as a fraction of the Pluto's full scale (|I|, |Q| <= 1,
+    where the 12-bit ADC clips)."""
+    m = np.maximum(np.abs(x.real), np.abs(x.imag))
+    k = len(m) - max(1, len(m) // 10000)
+    return float(np.partition(m, k)[k])
+
+
+class AutoGain:
+    """scan's receiver with auto gain (user, 25 Nov: drop the gain when a signal gets too strong). It notes the peak of
+    every capture through it (sweep steps, dwells, lock, elevation antenna); adjust(), after a sweep or a lock update,
+    sets the gain for the next ones: STEP dB down when a capture reached DROP_AT of full scale, STEP up (to --gain at
+    most) when none came within STEP + 4 dB of DROP_AT, so the step up does not drop again at once. The gain changes
+    only between updates, so the az0 / az1 captures of one dDB always share it. 25 Nov room data (Pi, gain 56,
+    captures/false_fpv_2026-11-25): empty band -38 dBFS, the A8 FPV a few metres away peaks at 0.70 (3 dB from
+    clipping), bursts near the Mavic at 0.95."""
+    STEP, DROP_AT = 10, 0.5
+    RAISE_BELOW = DROP_AT / 10 ** ((STEP + 4) / 20)
+
+    def __init__(self, rx, base, top, bottom):
+        self.rx, self.base, self.top, self.bottom = rx, base, top, bottom
+        self.gain, self.peak = top, 0.0
+        base.set_gain(top)
+
+    def __getattr__(self, k):                   # apart, ...
+        return getattr(self.rx, k)
+
+    def _see(self, xs):
+        for x in xs:
+            self.peak = max(self.peak, peak(x))
+        return xs
+
+    def get(self, fc):
+        return self._see(self.rx.get(fc))
+
+    def one(self, fc, name):
+        return self._see([self.rx.one(fc, name)])[0]
+
+    def check(self):
+        self.rx.check()
+
+    def adjust(self):
+        """-> dict(gain = the one the captures since the last call had, peak = their highest, new = the next gain)."""
+        p, self.peak = self.peak, 0.0
+        g = self.gain - self.STEP if p >= self.DROP_AT else self.gain + self.STEP if p < self.RAISE_BELOW else self.gain
+        g = max(self.bottom, min(self.top, g))
+        r = dict(gain=self.gain, peak=round(p, 3), new=g)
+        if g != self.gain:
+            self.base.set_gain(g)
+            self.gain = g
+        return r
 
 
 def scan_lock(a, oled, panel, log, curves):
@@ -1392,7 +1448,9 @@ def scan_lock(a, oled, panel, log, curves):
     latching switch, in = lock, out = search. Search: the Pluto sweeps the band (band_scan) over and over, one step per
     loop so a button never waits for a sweep; the list holds FPV and Mavic sources in frequency order (no "wide"), a
     source drops out after 2 sweeps without it, the selection stays on its frequency and starts on the strongest.
-    Lock: the Pluto stays on the selected source (FPV: band SNR, Mavic: CP) and shows the bearing like fixed mode.
+    Lock: the Pluto stays on the selected source (FPV: band SNR, Mavic: CP) and shows the bearing like fixed mode,
+    with --el-cal also the elevation (user, 25 Nov: direction and elevation in the lock, not in the search).
+    Auto gain (AutoGain, --no-agc to keep --gain) in both.
     No hop logic: a Mavic that changed frequency is just WEAK; B2 out drops it from the list (if it was weak), the
     next sweep finds it again, B2 in locks it."""
     import argparse as _ap
@@ -1404,21 +1462,45 @@ def scan_lock(a, oled, panel, log, curves):
                        cp_thr=a.cp_thr, max_src=a.max_src, fc=None)
     steps = a.scan_start + a.scan_step / 2 + a.scan_step * np.arange(int(np.ceil((a.scan_stop - a.scan_start) / a.scan_step)))
     bins = bs.Bins(a.scan_step / 2)
-    rx = bs.Sim(a.sim, sa.n) if a.sim else bs.Pluto(sa)
+    rx = base = bs.Sim(a.sim, sa.n) if a.sim else bs.Pluto(sa)
     if a.switch_rx1 is not None:
         rx = SwitchedRx(rx, None if a.sim else Antennas(a))
+    agc = None
+    if a.agc:
+        rx = agc = AutoGain(rx, base, a.gain, a.agc_min)
+    # user, 25 Nov: elevation in the lock (the search shows none): the elevation antenna on every --el-every-th update
+    el_cal = df_live.load_cal(a.el_cal) if a.el_cal else None
     TOL = {'fpv': 2, 'mav': 10}             # MHz: the same source in the next sweep
     LETTER = {'fpv': 'F', 'mav': 'M'}
     line = Line(oled)
     srcs, sel = [], None                    # sel: the selected source (a dict in srcs)
     P, sweeps = [], 0
     tgt, brgs, was_weak = None, [], False
+    els, last_el, n_upd = [], None, 0       # lock elevation: the last el_every degrees, the last shown, update count
+    last_cap = {}                           # lock: antenna -> (gain, its measurement) of its latest capture
+    switched = a.switch_rx1 is not None
+    cycle = ['az0', 'az1'] * (a.el_every if el_cal else 1) + (['el'] if el_cal else [])
     print(f'SCAN  {len(steps)} steps {steps[0]:.0f}..{steps[-1]:.0f} MHz, tilt {a.fix_tilt:+.0f}, '
           f'curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}'
           + (f'  az0 / az1 on RX1 through the switch(es), GPIO{a.switch_rx1}'
              + (f' + GPIO{a.switch_az}' if a.switch_az is not None else '') + ', 2 captures per step'
              if a.switch_rx1 is not None else '')
+          + f', lock bearing median of {a.brg_avg}'
+          + (f', lock elevation {el_cal[0][0]:+.0f}..{el_cal[0][-1]:+.0f} every {a.el_every}, median of {a.el_avg}'
+             if el_cal else '')
+          + (f'  gain {a.gain} auto down to {a.agc_min}' if agc else f'  gain {a.gain} fixed')
           + ('  (simulated)' if a.sim else ''), flush=True)
+
+    def gain_step():
+        """Auto gain after a sweep (its steps and dwells) or a lock update: the next gain from their strongest capture;
+        what the log records get ({} with --no-agc)."""
+        if not agc:
+            return {}
+        r = agc.adjust()
+        if r['new'] != r['gain']:
+            print(f"gain {r['gain']} -> {r['new']} dB (peak {r['peak']:.2f} of full scale)", flush=True)
+            log(mode='scan_gain', **r)
+        return dict(gain=r['gain'], peak=r['peak'])
 
     def weak(kind, band_snr=None, contrast=None):
         """The lock's "no good reading" test; the list shows only sources that pass it (user, 21 Nov: list only what
@@ -1434,14 +1516,13 @@ def scan_lock(a, oled, panel, log, curves):
         return ang if ang is not None else (edge if side == 'R' else -edge)
 
     def item(s, tick):
-        """The search line, always 16 characters: '2:3 F 5806  9^?.' = place in the list, kind, MHz, level dB, side,
-        then (user, 25 Nov) ? = the last sweep missed it (the next miss drops it) and the sweep tick, . and : in turn
-        at each sweep step (the search is running)."""
-        ang = angle(s.get('ddb'))
-        side = ' ' if ang is None else '^' if abs(ang) <= 10 else '>' if SHOW_SIGN * ang > 0 else '<'
+        """The search line, always 16 characters: '2:3 F 5806  9 ?.' = place in the list, kind, MHz, level dB, then
+        (user, 25 Nov) ? = the last sweep missed it (the next miss drops it) and the sweep tick, . and : in turn at each
+        sweep step (the search is running). No side (user, 25 Nov: the search shows strength and frequency only, the
+        direction and elevation are for the lock)."""
         lvl = int(max(0, min(99, round(s['level']))))
         age = '?' if s['miss'] else ' '
-        return f"{srcs.index(s) + 1}:{len(srcs)} {LETTER[s['kind']]} {s['mhz']:.0f} {lvl:2d}{side}{age}{tick}"
+        return f"{srcs.index(s) + 1}:{len(srcs)} {LETTER[s['kind']]} {s['mhz']:.0f} {lvl:2d} {age}{tick}"
 
     def after(s):
         """The next source up in frequency from s (wrapping)."""
@@ -1469,8 +1550,11 @@ def scan_lock(a, oled, panel, log, curves):
             sel = None
 
     def start_lock(s):
-        nonlocal tgt, brgs, was_weak, P
+        nonlocal tgt, brgs, was_weak, P, els, last_el, n_upd, last_cap
         tgt, brgs, was_weak, P = s, [], False, []
+        els, last_el, n_upd, last_cap = [], None, 0, {}
+        if agc:
+            agc.peak = 0.0                      # the gain for the lock from the lock's own captures
         line.flash(f"LOCK {LETTER[s['kind']]} {s['mhz']:.0f}")
         log(mode='scan_lock_on', kind=s['kind'], mhz=s['mhz'], level=s['level'])
         print(f"LOCK  {s['kind']} {s['mhz']:.1f} MHz", flush=True)
@@ -1504,7 +1588,7 @@ def scan_lock(a, oled, panel, log, curves):
                     merge(found)
                     log(mode='scan_sweep', sweep=sweeps, residual_pct=round(100 * resid, 2), sources=found,
                         listed=[dict(kind=q['kind'], mhz=q['mhz'], level=q['level']) for q in srcs],
-                        find_s=round(time.time() - t0, 2))
+                        find_s=round(time.time() - t0, 2), **gain_step())
                     print(f'sweep {sweeps}: ' + (', '.join(f"{q['kind']} {q['mhz']:.1f} ({q['level']:.0f} dB)"
                                                            for q in srcs) or 'nothing'), flush=True)
             except Exception as ex:                             # Pluto gone: say so, keep trying
@@ -1526,6 +1610,8 @@ def scan_lock(a, oled, panel, log, curves):
             log(mode='scan_lock_off', kind=tgt['kind'], mhz=tgt['mhz'], weak=was_weak)
             print('SEARCH', flush=True)
             tgt, P, b2_was = None, [], 0
+            if agc:
+                agc.peak = 0.0                  # the next sweep's gain from that sweep's own captures
             continue
         if n1 and len(srcs) < 2:
             line.flash('ONLY 1', 0.5)
@@ -1535,34 +1621,74 @@ def scan_lock(a, oled, panel, log, curves):
                 nxt = after(nxt)
             sel = nxt
             start_lock(nxt)
+        # One capture per loop (user, 25 Nov: the bearing on every antenna capture, the elevation when its antenna is
+        # read). With the switches: az0 and az1 in turn, with --el-cal the elevation antenna after every --el-every
+        # pairs. A new az capture pairs with the other one's latest for dDB and the bearing (only if both had the same
+        # gain); the elevation capture updates the elevation only, shown with the next bearing. Without the switches
+        # one capture gives both channels at once.
+        fc = float(tgt['mhz'])
+        name = cycle[n_upd % len(cycle)] if switched else None
         try:
-            x1, x2 = rx.get(float(tgt['mhz']))
+            caps = [(name, rx.one(fc, name))] if switched else list(zip(('az0', 'az1'), rx.get(fc)))
         except Exception as ex:
             print('lock:', ex, flush=True)
             line.show('NO PLUTO')
             time.sleep(1)
             continue
+        n_upd += 1
+        g = agc.gain if agc else a.gain                 # the gain these captures had
+        # auto gain once per pair (az0, az1 and an elevation capture before them): the next ones at the new gain
+        extra = gain_step() if not switched or name == 'az1' else dict(gain=g) if agc else {}
+        fpv = tgt['kind'] == 'fpv'
+        for nm, x in caps:
+            last_cap[nm] = (g, df_live.band_pn(x, bs.FS) if fpv else df_live.measure_cp(x, x, bs.FS))
         L = LETTER[tgt['kind']]
-        if tgt['kind'] == 'fpv':
-            r = df_live.measure_band(x1, x2, bs.FS)
+        c0, c1 = last_cap.get('az0'), last_cap.get('az1')
+        if not (c0 and c1 and c0[0] == c1[0]):          # the first capture, or the gain changed in between
+            log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], ant=name, wait=True, **extra)
+            continue
+        # Each antenna's level for dEl as fixed mode / the el cal take it (measure_ants): FPV the band SNR, Mavic the
+        # CP level p1; dEl = elevation antenna minus the mean of az0 and az1, dB (all three at the same gain).
+        level = (lambda m: df_live.db(m[0] / m[1])) if fpv else (lambda m: m['p1'])
+        if name == 'el':
+            ce = last_cap['el']
+            if was_weak or ce[0] != c0[0]:
+                log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], ant='el', wait=True, **extra)
+                continue
+            lve = level(ce[1])
+            d_el = lve - (level(c0[1]) + level(c1[1])) / 2
+            e, eside = df_live.angle_from(el_cal, d_el)   # + = above the helmet front; past the curve its end
+            if e is None:
+                e = float(el_cal[0][-1] if eside == 'R' else el_cal[0][0])
+            els = (els + [e])[-a.el_avg:]
+            last_el = float(np.median(els))
+            log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], ant='el', level_el=round(lve, 2),
+                d_el=round(d_el, 2), el_deg=round(e, 1), el_shown=round(last_el, 1), **extra)
+            continue
+        if fpv:
+            r = df_live.band_pair(c0[1], c1[1])
             snr = max(r['snr1'], r['snr2'])
-            bad, q, extra = weak('fpv', band_snr=snr), f'snr {snr:.0f}', {}
+            bad, q = weak('fpv', band_snr=snr), f'snr {snr:.0f}'
         else:
-            r = bs.cp(rx, x1, x2)
+            r = bs.cp_pair(c0[1], c1[1])
             bad, q = weak('mav', contrast=r['contrast']), f"c {r['contrast']:.0f}"
-            extra = dict(contrast=round(r['contrast'], 2), cfo_hz=round(r['cfo_hz']))
+            extra.update(contrast=round(r['contrast'], 2), cfo_hz=round(r['cfo_hz']))
         s1, s2, d = r['snr1'], r['snr2'], r['ddb']
         was_weak = bad
         if bad:
-            brgs = []
-            log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], snr1=s1, snr2=s2, ddb=d, weak=True, **extra)
+            brgs, els, last_el = [], [], None
+            log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], ant=name, snr1=s1, snr2=s2, ddb=d, weak=True,
+                **extra)
             line.show(f"WEAK {L} {tgt['mhz']:.0f}")
             continue
         ang = angle(d)
         brgs = (brgs + [ang])[-a.brg_avg:]
         show = float(np.median(brgs))
-        log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], snr1=s1, snr2=s2, ddb=d, angle=ang, shown=show, **extra)
-        line.lock(show, f"{L} {tgt['mhz']:.0f} {q}", L)
+        log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], ant=name, snr1=s1, snr2=s2, ddb=d, angle=ang,
+            shown=show, el_shown=None if last_el is None else round(last_el, 1), **extra)
+        # OSD: the last character U / - / D = up / straight / down (+-5 deg, as the fixed page), the kind without --el-cal
+        ew = L if last_el is None else 'U' if last_el > 5 else 'D' if last_el < -5 else '-'
+        line.lock(show, f"{L} {tgt['mhz']:.0f} {q}" + ('' if last_el is None else f' E{last_el:+.0f}'), ew)
 
 
 def main():
@@ -1577,10 +1703,16 @@ def main():
                     'at --el-ctrl; dDB = az0 (CTRL 0) minus az1')
     ap.add_argument('--el-ctrl', type=int, choices=(0, 1),
                     help='--switch-az: CTRL level of the first switch that selects the elevation antenna')
-    ap.add_argument('--el-cal', help='fixed, --switch-az: elevation curve (cal/head_el_*.json from cal mode)')
+    ap.add_argument('--el-cal', help='fixed / scan (its lock), --switch-az: elevation curve (cal/head_el_*.json '
+                    'from cal mode)')
     ap.add_argument('--el-every', type=int, default=1,
-                    help='fixed, --switch-az: the elevation antenna on every Nth update only (2 captures instead of 3 '
-                         'on the others, 0.27 s instead of 0.40 with --fast-cap)')
+                    help='fixed / scan lock, --el-cal: the elevation antenna on every Nth update only (2 captures '
+                         'instead of 3 on the others, 0.27 s instead of 0.40 with --fast-cap)')
+    ap.add_argument('--no-agc', dest='agc', action='store_false',
+                    help=f'scan: keep --gain fixed. Default: auto gain, {AutoGain.STEP} dB down after a sweep or lock '
+                         f'update with a capture at {AutoGain.DROP_AT} of full scale, back up to --gain when all stay '
+                         f'{AutoGain.STEP + 4} dB below that')
+    ap.add_argument('--agc-min', type=int, default=0, help='scan, auto gain: the lowest gain, dB')
     ap.add_argument('--el-az', type=float, default=10,
                     help='cal, --switch-az: elevation curve from the pans within this of the source, deg')
     ap.add_argument('--fast-cap', action='store_true',
@@ -1627,7 +1759,10 @@ def main():
     ap.add_argument('--lost', type=float, default=2, help='s without a good update -> search')
     ap.add_argument('--deadband', type=float, default=8,
                     help='lock: the head stays still while the source is within this many deg (bearing from the curve)')
-    ap.add_argument('--brg-avg', type=int, default=5, help='lock: shown bearing = median of this many updates')
+    ap.add_argument('--brg-avg', type=int, default=5, help='lock: shown bearing = median of this many updates '
+                    '(1 = none; scan with the switches: one per az0 / az1 capture, ~0.25 s each on the Pi)')
+    ap.add_argument('--el-avg', type=int, default=3,
+                    help='scan lock, --el-cal: shown elevation = median of this many elevation readings (1 = none)')
     ap.add_argument('--side-step', type=float, default=30, help='deg per update when beyond the calibrated range')
     ap.add_argument('--jump', type=float, default=16, help='lock: re-centre on a single reading this far off, deg')
     ap.add_argument('--settle-max', type=float, default=0.7, help='lock: s at most to ignore readings after a re-centre')
@@ -1664,8 +1799,6 @@ def main():
         ap.error(f'{a.mode} needs --cal')
     if a.switch_rx1 is not None and a.mode not in ('fixed', 'cal', 'scan'):
         ap.error('--switch-rx1: fixed, cal or scan mode only')
-    if a.mode == 'scan' and a.el_cal:
-        ap.error('scan: no elevation yet (the azimuth pair only), leave out --el-cal')
     if a.switch_rx1 is not None and a.switch_gpio is not None:
         ap.error('--switch-rx1 and --switch-gpio: one or the other')
     if a.switch_az is not None and (a.switch_rx1 is None or a.el_ctrl is None):

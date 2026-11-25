@@ -172,15 +172,24 @@ def psd(x, nf=BAND_NF):
     return (np.abs(np.fft.fft(x[:k * nf].reshape(k, nf) * w, axis=1)) ** 2).mean(axis=0)
 
 
+def band_pn(x, fs):
+    """One channel's numbers for measure_band: (in-band power, noise density)."""
+    f = np.abs(np.fft.fftfreq(BAND_NF, 1 / fs)) / 1e6
+    p = psd(x)
+    return p[(f >= BAND[0]) & (f <= BAND[1])].mean(), np.median(p[(f >= BAND_NOISE[0]) & (f <= BAND_NOISE[1])])
+
+
+def band_pair(pn1, pn2):
+    """measure_band from the band_pn of each channel (scan's lock pairs captures taken one at a time)."""
+    (p1, n1), (p2, n2) = pn1, pn2
+    d = db(p1 - n1) - db(p2 - n2) if p1 > n1 and p2 > n2 else db(p1) - db(p2)
+    return dict(snr1=db(p1 / n1), snr2=db(p2 / n2), ddb=d)
+
+
 def measure_band(x1, x2, fs):
     """FPV band power. snr = in-band / noise density per channel (0 dB = nothing); ddb noise-subtracted when both
     channels are above their noise, else the raw ratio."""
-    f = np.abs(np.fft.fftfreq(BAND_NF, 1 / fs)) / 1e6
-    band = (f >= BAND[0]) & (f <= BAND[1])
-    noise = (f >= BAND_NOISE[0]) & (f <= BAND_NOISE[1])
-    (p1, n1), (p2, n2) = [(p[band].mean(), np.median(p[noise])) for p in (psd(x1), psd(x2))]
-    d = db(p1 - n1) - db(p2 - n2) if p1 > n1 and p2 > n2 else db(p1) - db(p2)
-    return dict(snr1=db(p1 / n1), snr2=db(p2 / n2), ddb=d)
+    return band_pair(band_pn(x1, fs), band_pn(x2, fs))
 
 
 # DJI O3 video link (LTE-numerology OFDM, 15 kHz subcarriers, CP 4.7 us, 7 symbols per 0.5 ms slot, at 20 MS/s;
