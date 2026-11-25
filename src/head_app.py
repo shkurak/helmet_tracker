@@ -20,6 +20,8 @@ Pan + = left, as the C3 counts it (FT6335M servo, checked 14 Nov); the OLED/OSD 
                               --el-cal cal/head_el_X.json --mavic --fc 5819.5    bearing + elevation, 3 captures per update
     python3 src/head_app.py scan --cal cal/head_curve_X.json --panel /dev/serial0   fixed helmet, frequency unknown: sweep,
                                                                     B1 = next source (radio SF, CH10), B2 in = lock (SE, CH5) (scan_lock())
+    python3 src/head_app.py scan --cal cal/head_curve_X.json --panel /dev/serial0 --switch-rx1 17 --switch-az 24 --el-ctrl 0
+            --gain 56                                               same, az0 / az1 through the switches on RX1 (SwitchedRx)
     python3 src/head_app.py scan --cal cal/head_curve_X.json --panel keys --sim "fpv:5806:5:+3,mav:5780:0:-2"   laptop
 
 cal: steps tilt (-10..50 every 10) x pan (src_az-60..src_az+60 every 2), measures each point; writes cal/head_grid_<time>.json
@@ -623,7 +625,14 @@ def logger(name, c3=None):
     each C3 text line is logged as {"mode": "c3", "text": ...}, and a thread writes {"mode": "state"} every
     STATE_LOG_S, so moves between DF updates (start-up, search turns) are on record too. The file is fsynced every
     second: a power cut on 15 Nov lost a whole new log that was only in the page cache."""
-    f = open(f'logs/head_{name}_{stamp()}.jsonl', 'w')
+    # 25 Nov, boot service: the Pi has no clock battery; a boot without Wi-Fi starts at the last NTP time, so two boots
+    # can give the same minute: a new name (_2, _3...) instead of overwriting the earlier log
+    base = f'logs/head_{name}_{stamp()}'
+    path, k = f'{base}.jsonl', 1
+    while os.path.exists(path):
+        k += 1
+        path = f'{base}_{k}.jsonl'
+    f = open(path, 'x')
     lk = threading.Lock()
     t_sync = [time.time()]
 
@@ -1355,6 +1364,29 @@ class Line:
             self._out(('lock', round(brg), small, el))
 
 
+class SwitchedRx:
+    """scan with --switch-rx1 (user, 25 Nov; RX2 dead): every capture of the sweep, its dwells and the lock is two
+    captures on RX1, az0 then az1 through the switches, handed on as the two channels (x1 = az0, x2 = az1). So the
+    sweep floor, band_scan.find and the lock compare az0 with az1, as the cal curve does. apart: the two were not
+    captured together (band_scan.cp measures the Mavic CP of each on its own). The elevation antenna is not used.
+    --sim: no GPIOs; the sim's channel i stands for antenna i (a fresh capture for each, as on the Pluto)."""
+    apart = True
+
+    def __init__(self, rx, ants):
+        self.rx, self.ants = rx, ants
+
+    def get(self, fc):
+        xs = []
+        for i, name in enumerate(('az0', 'az1')):
+            if self.ants:
+                self.ants.select(name)
+            xs.append(self.rx.get(fc)[0 if self.ants else i])
+        return xs[0], xs[1]
+
+    def check(self):
+        self.rx.check()
+
+
 def scan_lock(a, oled, panel, log, curves):
     """User, 21 Nov: fixed helmet, frequency unknown. Two buttons on the panel (--panel): B1 = next source, B2 =
     latching switch, in = lock, out = search. Search: the Pluto sweeps the band (band_scan) over and over, one step per
@@ -1373,6 +1405,8 @@ def scan_lock(a, oled, panel, log, curves):
     steps = a.scan_start + a.scan_step / 2 + a.scan_step * np.arange(int(np.ceil((a.scan_stop - a.scan_start) / a.scan_step)))
     bins = bs.Bins(a.scan_step / 2)
     rx = bs.Sim(a.sim, sa.n) if a.sim else bs.Pluto(sa)
+    if a.switch_rx1 is not None:
+        rx = SwitchedRx(rx, None if a.sim else Antennas(a))
     TOL = {'fpv': 2, 'mav': 10}             # MHz: the same source in the next sweep
     LETTER = {'fpv': 'F', 'mav': 'M'}
     line = Line(oled)
@@ -1380,7 +1414,11 @@ def scan_lock(a, oled, panel, log, curves):
     P, sweeps = [], 0
     tgt, brgs, was_weak = None, [], False
     print(f'SCAN  {len(steps)} steps {steps[0]:.0f}..{steps[-1]:.0f} MHz, tilt {a.fix_tilt:+.0f}, '
-          f'curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}' + ('  (simulated)' if a.sim else ''), flush=True)
+          f'curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}'
+          + (f'  az0 / az1 on RX1 through the switch(es), GPIO{a.switch_rx1}'
+             + (f' + GPIO{a.switch_az}' if a.switch_az is not None else '') + ', 2 captures per step'
+             if a.switch_rx1 is not None else '')
+          + ('  (simulated)' if a.sim else ''), flush=True)
 
     def weak(kind, band_snr=None, contrast=None):
         """The lock's "no good reading" test; the list shows only sources that pass it (user, 21 Nov: list only what
@@ -1510,7 +1548,7 @@ def scan_lock(a, oled, panel, log, curves):
             snr = max(r['snr1'], r['snr2'])
             bad, q, extra = weak('fpv', band_snr=snr), f'snr {snr:.0f}', {}
         else:
-            r = df_live.measure_cp(x1, x2, bs.FS)
+            r = bs.cp(rx, x1, x2)
             bad, q = weak('mav', contrast=r['contrast']), f"c {r['contrast']:.0f}"
             extra = dict(contrast=round(r['contrast'], 2), cfo_hz=round(r['cfo_hz']))
         s1, s2, d = r['snr1'], r['snr2'], r['ddb']
@@ -1532,9 +1570,9 @@ def main():
     ap.description = __doc__
     ap.add_argument('mode', choices=['cal', 'run', 'fixed', 'scan'])
     ap.add_argument('--fix-tilt', type=float, default=0, help='fixed: elevation of the antenna mount, deg (+ = up)')
-    ap.add_argument('--switch-rx1', type=int, help='fixed / cal: both antennas on RX1 through the RF switch, its CTRL on '
+    ap.add_argument('--switch-rx1', type=int, help='fixed / cal / scan: both antennas on RX1 through the RF switch, its CTRL on '
                     'this BCM GPIO; dDB = RX1 at CTRL 0 minus at CTRL 1 (RX2 unused), --cal a *_switch.json curve')
-    ap.add_argument('--switch-az', type=int, help='fixed / cal, with --switch-rx1: the azimuth pair is on a second '
+    ap.add_argument('--switch-az', type=int, help='fixed / cal / scan, with --switch-rx1: the azimuth pair is on a second '
                     'switch with CTRL on this BCM GPIO (24), behind the first one, which takes the elevation antenna '
                     'at --el-ctrl; dDB = az0 (CTRL 0) minus az1')
     ap.add_argument('--el-ctrl', type=int, choices=(0, 1),
@@ -1608,7 +1646,9 @@ def main():
                     help='DJI O3 video link (Mavic 3) instead of a CW tone: cyclic-prefix correlation of its OFDM '
                          '(set --fc to its channel, e.g. 5819.5; needs --fs 20; fixed and cal modes)')
     ap.add_argument('--scan-start', type=float, default=5640, help='scan: band low edge, MHz')
-    ap.add_argument('--scan-stop', type=float, default=5960, help='scan: band high edge, MHz')
+    ap.add_argument('--scan-stop', type=float, default=5925,
+                    help='scan: band high edge, MHz (user, 25 Nov: 5925, was 5960; the steps cover up to the next 16 MHz '
+                         'boundary, 5928)')
     ap.add_argument('--scan-step', type=float, default=16, help='scan: MHz per sweep step (band_scan --step)')
     ap.add_argument('--scan-thr', type=float, default=0.03, help='scan: smoothed excess for a source (band_scan --thr)')
     ap.add_argument('--peaky', type=float, default=2.5, help='scan: FPV hump peakiness (band_scan --peaky)')
@@ -1622,8 +1662,10 @@ def main():
     NO_IMU = a.no_imu
     if a.mode in ('run', 'fixed', 'scan') and not a.cal:
         ap.error(f'{a.mode} needs --cal')
-    if a.switch_rx1 is not None and a.mode not in ('fixed', 'cal'):
-        ap.error('--switch-rx1: fixed or cal mode only')
+    if a.switch_rx1 is not None and a.mode not in ('fixed', 'cal', 'scan'):
+        ap.error('--switch-rx1: fixed, cal or scan mode only')
+    if a.mode == 'scan' and a.el_cal:
+        ap.error('scan: no elevation yet (the azimuth pair only), leave out --el-cal')
     if a.switch_rx1 is not None and a.switch_gpio is not None:
         ap.error('--switch-rx1 and --switch-gpio: one or the other')
     if a.switch_az is not None and (a.switch_rx1 is None or a.el_ctrl is None):

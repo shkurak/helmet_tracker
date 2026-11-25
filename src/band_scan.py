@@ -172,6 +172,19 @@ def snap(fc):
     return (c, CHANNELS[c]) if abs(c - fc) <= 2 else (None, None)
 
 
+def cp(rx, x1, x2):
+    """df_live.measure_cp of a dwell. rx.apart (head_app scan with the RF switches, 25 Nov): x1 and x2 are two antennas
+    captured one after the other on RX1, so their O3 slot timing differs and measure_cp's joint sum mixes two timings
+    (offline, true dDB +4: joint +13, sd 3.4). Then each is measured on its own, as head_app measure_ants does: dDB =
+    p1 - p1, contrast the higher one (+3.9, sd 1.2-1.7)."""
+    if not getattr(rx, "apart", False):
+        return df_live.measure_cp(x1, x2, FS)
+    a, b = df_live.measure_cp(x1, x1, FS), df_live.measure_cp(x2, x2, FS)
+    m = a if a["contrast"] >= b["contrast"] else b
+    return dict(contrast=m["contrast"], cfo_hz=m["cfo_hz"], snr1=a["snr1"], snr2=b["snr1"], ddb=a["p1"] - b["p1"],
+                p1=a["p1"], p2=b["p1"])
+
+
 def find(rx, args, f, s, e1, e, floor, bins):
     s = s.copy()
     out, mavs = [], []
@@ -206,18 +219,18 @@ def find(rx, args, f, s, e1, e, floor, bins):
             s[span] -= np.median(s[span])
             s[skirt] = np.minimum(s[skirt], 0)
             x1, x2 = rx.get(round(c0, 1))
-            cp = df_live.measure_cp(x1, x2, FS)
+            c = cp(rx, x1, x2)
             p1, p2 = bins.spec(x1)[bins.sig].mean(), bins.spec(x2)[bins.sig].mean()
             r.update(level=round(df_live.db(max(p1 / floor[0][bins.sig].mean(), p2 / floor[1][bins.sig].mean())), 1))
-            kind = "mav" if cp["contrast"] > args.cp_thr else "wide"
+            kind = "mav" if c["contrast"] > args.cp_thr else "wide"
             if kind == "mav" and any(abs(c0 - m) < 20 for m in mavs):
                 continue                          # a piece of a Mavic already found (its plateau is lumpy)
             if kind == "mav":
                 mavs.append(c0)
-            r.update(kind=kind, mhz=round(c0 - BIAS[kind], 1), contrast=round(cp["contrast"], 1))
+            r.update(kind=kind, mhz=round(c0 - BIAS[kind], 1), contrast=round(c["contrast"], 1))
             if kind == "mav":
-                r.update(snr1=round(cp["snr1"], 2), snr2=round(cp["snr2"], 2), ddb=round(cp["ddb"], 2),
-                         cfo_hz=round(cp["cfo_hz"]))
+                r.update(snr1=round(c["snr1"], 2), snr2=round(c["snr2"], 2), ddb=round(c["ddb"], 2),
+                         cfo_hz=round(c["cfo_hz"]))
         out.append(r)
     return out, float(s.max())
 

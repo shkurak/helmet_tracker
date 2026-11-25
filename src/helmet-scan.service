@@ -1,0 +1,18 @@
+# Helmet scan at power-up (user, 25 Nov 2026): src/helmet_scan.sh -> head_app scan with the radio buttons.
+# Install on the Pi: sudo cp src/helmet-scan.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#                    sudo systemctl enable --now helmet-scan
+[Unit]
+Description=Helmet scan: band sweep + lock with the radio buttons (head_app scan)
+After=local-fs.target
+
+[Service]
+User=ivan
+WorkingDirectory=/home/ivan/mavic_finder
+ExecStart=/bin/sh /home/ivan/mavic_finder/src/helmet_scan.sh
+# head_app stops on SIGTERM like on Ctrl-C; any exit (Pluto gone at start, a crash) -> start again
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
