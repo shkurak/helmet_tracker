@@ -2,6 +2,18 @@
 
 ## On the Raspberry Pi (needs Pi + Pluto + HackRF tone)
 
+- [ ] **NEXT: fix elevation** (user, 25 Nov: "elevation is very bad"). The page shows UP / STRAIGHT / DOWN (el_deg
+  from cal/head_el_20261125_1629.json, ±5°). Worn run 20:24 (`logs/head_fixed_20261125_2024.jsonl`, 44 s, 66
+  elevation readings): UP 41, STRAIGHT 25, DOWN never; dEl −8.6 … +18.7 dB; the word changed 17 times in 65.
+  Why (findings three_antennas.md §6 and the cal grid):
+  - dEl = el − mean(az0, az1) in dB does not cancel azimuth: at one table tilt (row +5) it swings −13 … +6 dB with
+    the source angle alone, more than the whole elevation curve (12 dB over 23°). The az0 null 14° left drops the
+    mean ~12 dB → false UP.
+  - The el curve has only 5 points, −14 … +9°, flat between −10 and −4; past +9 everything reads +9 (UP).
+  Plan, one step at a time: (1) offline, from the saved grid: try reference = the stronger of az0/az1 (or the power
+  sum) and see whether dEl still moves with azimuth at a fixed tilt; (2) if it is flat enough, a new el cal with
+  more tilt rows over a wider span (and, for each row, the whole azimuth sweep, not ±10°); (3) worn check.
+
 - [x] **Fast capture** (written 23 Nov, tested and in use 25 Nov). `sudo apt install python3-libiio` (0.26) on the Pi.
   Pi Zero 2 W, 12 ms at 20 MS/s: iio_readdev 160-180 ms per capture; open buffer 66 + 22 ms (4 channels),
   34 + 16 ms RX1 only (USB-bound, ~28 MB/s); tone maths 131 ms for both channels, ~65 for RX1 only. Freshness by a

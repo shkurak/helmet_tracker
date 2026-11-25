@@ -1302,6 +1302,9 @@ def fixed(a, df, oled, log, curves):
             el_deg=el_deg, **df.extra)
         # 25 Nov: the side in words for the worn check; side set = past the curve, so "or more"
         word = 'AHEAD' if abs(show) < 3 else f'{abs(show):.0f} {"LEFT" if show > 0 else "RIGHT"}' + (' or more' if side else '')
+        # user, 25 Nov: up / straight / down as an approximate check, the elevation cal is to be redone later
+        if el_deg is not None:
+            word += ' / ' + ('UP' if el_deg > 5 else 'DOWN' if el_deg < -5 else 'STRAIGHT')
         print(f'FIXED  {word:>13}   bearing {show:+6.1f} ({brg:+6.1f}, + = left)  SNR {s1:4.1f} {s2:4.1f}'
               + (f"  el {df.extra['snr_el']:4.1f}  dEl {df.extra['d_el']:+5.1f}" if 'd_el' in df.extra else '')
               + (f'  elevation {el_deg:+5.1f}' if el_deg is not None else '')

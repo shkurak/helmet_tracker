@@ -49,7 +49,7 @@ def last_side():
     for l in reversed(list(lines)):
         if l.startswith('FIXED '):
             if 'bearing' in l:
-                return l[6:].split('bearing')[0].strip()
+                return l[6:].split('bearing')[0].strip().replace(' / ', '\n')     # side, then up / straight / down
             if 'WEAK' in l:
                 return 'WEAK'
         if l.startswith('---'):         # the start line of this run: no reading yet
@@ -123,7 +123,7 @@ distance m <input id="dist" value="10"> height m <input id="dh" value="0"><br>
 <button onclick="act('run','&thr='+v('thr')+(document.getElementById('noimu').checked?'&noimu=1':''))">Search</button></fieldset>
 <fieldset><legend>4. Fixed helmet: left / right (3 antennas, HackRF tone 5820)</legend>
 <button onclick="act('fixed')">Fixed: left/right</button>
-<div id="side" style="font-size:56px;font-weight:bold;text-align:center;margin:8px 0">-</div></fieldset>
+<div id="side" style="font-size:56px;font-weight:bold;text-align:center;margin:8px 0;white-space:pre-line">-</div></fieldset>
 <pre id="log"></pre>
 <script>
 function v(id){return encodeURIComponent(document.getElementById(id).value)}
