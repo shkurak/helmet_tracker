@@ -1454,7 +1454,7 @@ def scan_lock(a, oled, panel, log, curves):
             s['miss'] += 1
         for r in found:
             if r['kind'] not in TOL or weak(r['kind'], r.get('band_snr'), r.get('contrast')):
-                continue                                # "wide", or seen but not lockable: a miss
+                continue                                # "wide" / "burst", or seen but not lockable: a miss
             same = [s for s in srcs if s['kind'] == r['kind'] and abs(s['mhz'] - r['mhz']) <= TOL[r['kind']]]
             new = dict(kind=r['kind'], mhz=r['mhz'], level=r['level'], ddb=r.get('ddb'), miss=0)
             if same:

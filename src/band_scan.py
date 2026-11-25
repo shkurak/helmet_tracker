@@ -6,8 +6,9 @@ on each for its type, frequency and dDB (RX1 - RX2). Method and offline results:
 2. Floor = median over the steps per channel and offset bin (the receiver's floor shape is the same at every step,
    a source fills only 1-2 steps at any offset). Excess = psd / floor - 1, both channels, stitched, smoothed 4 MHz.
 3. Humps above --thr, strongest first: width < 3 MHz = artefact; narrow and peaky = FPV (dwell on its carrier, dDB from
-   the band power over the sweep floor); else a 12 ms dwell: CP contrast > --cp-thr = Mavic (dDB from the CP), else
-   "wide" (unknown wideband, e.g. Wi-Fi). A Mavic within 20 MHz of one already found is the same one.
+   the band power over the sweep floor), but "burst" if it is not there in most 1 ms blocks of the dwell (steady());
+   else a 12 ms dwell: CP contrast > --cp-thr = Mavic (dDB from the CP), else "wide" (unknown wideband, e.g. Wi-Fi).
+   A Mavic within 20 MHz of one already found is the same one.
 
 Usage:
     python3 src/band_scan.py                                    # sweep until Ctrl-C, Pluto at --uri
@@ -185,6 +186,26 @@ def cp(rx, x1, x2):
                 p1=a["p1"], p2=b["p1"])
 
 
+# 25 Nov, Pi + the Mavic in the room: false FPV entries at 5785-5805 were bursts of <= 1 ms (Wi-Fi / RC packets?),
+# lit in 1-3 of the twelve 1 ms blocks of a capture; analog FPV video is on all the time and lit 12 of 12, also with
+# noise added down to 6 dB band SNR. Blocks within 3 dB of the whole capture's band SNR: real FPV 1.00, the bursts at
+# most 0.50 (56 captures). Data and test: captures/false_fpv_2026-11-25/README.md.
+STEADY, STEADY_BLOCKS = 0.75, 12
+_FB = np.abs(np.fft.fftfreq(NF, 1 / FS)) / 1e6
+_FB_BAND = (_FB >= df_live.BAND[0]) & (_FB <= df_live.BAND[1])
+_FB_NOISE = (_FB >= df_live.BAND_NOISE[0]) & (_FB <= df_live.BAND_NOISE[1])
+
+
+def steady(x, snr):
+    """Fraction of the 1 ms blocks of capture x whose band SNR (as df_live.measure_band) is within 3 dB of snr, the
+    whole capture's: ~1 for a signal that is on all the time, low for short bursts."""
+    lit = 0
+    for b in np.array_split(x - x.mean(), STEADY_BLOCKS):
+        p = df_live.psd(b)
+        lit += df_live.db(p[_FB_BAND].mean() / np.median(p[_FB_NOISE])) >= snr - 3
+    return lit / STEADY_BLOCKS
+
+
 def find(rx, args, f, s, e1, e, floor, bins):
     s = s.copy()
     out, mavs = [], []
@@ -214,6 +235,10 @@ def find(rx, args, f, s, e1, e, floor, bins):
             r.update(level=round(df_live.db(max(p1 / f1, p2 / f2)), 1))   # dB over the sweep floor, any kind
             r.update(kind="fpv", mhz=fc, channel=name, snr1=round(df_live.db(p1 / f1), 2),
                      snr2=round(df_live.db(p2 / f2), 2), ddb=round(ddb, 2))
+            st = steady(x1 if mb["snr1"] >= mb["snr2"] else x2, max(mb["snr1"], mb["snr2"]))
+            r.update(steady=round(st, 2))
+            if st < STEADY:
+                r["kind"] = "burst"               # not on all the time: not an analog FPV (head_app scan won't list it)
         else:
             span, skirt = np.abs(f - c0) < 8, np.abs(f - c0) < 13   # flat top: an FPV on top of it stays
             s[span] -= np.median(s[span])
@@ -238,7 +263,7 @@ def find(rx, args, f, s, e1, e, floor, bins):
 def show(k, srcs, resid, secs, thr):
     print(f"sweep {k}: {secs:.1f} s, {len(srcs)} source(s), residual excess {100 * resid:.1f} % (thr {100 * thr:.1f} %)")
     for r in srcs:
-        name = {"fpv": "FPV  ", "mav": "Mavic", "wide": "wide "}[r["kind"]]
+        name = {"fpv": "FPV  ", "mav": "Mavic", "wide": "wide ", "burst": "burst"}[r["kind"]]
         ch = f" {r['channel']:6s}" if r.get("channel") else " " * 7
         q = (f"SNR {r['snr1']:6.1f} / {r['snr2']:6.1f}  dDB {r['ddb']:+6.1f}" if "ddb" in r else "")
         cp = f"  CP {r['contrast']:5.1f}" if "contrast" in r else ""
