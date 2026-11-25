@@ -9,6 +9,15 @@ Pan + = left, as the C3 counts it (FT6335M servo, checked 14 Nov); the OLED/OSD 
     python3 src/head_app.py fixed --cal cal/head_curve_X.json --mavic --fc 5819.5   fixed helmet on a Mavic 3 (O3) video link
     python3 src/head_app.py fixed --cal cal/head_curve_20261122_1355_switch.json --switch-rx1 17 --mavic --fc 5819.5
                                                                     same, both antennas on RX1 through the RF switch
+    python3 src/head_app.py cal --no-imu --switch-rx1 17 --switch-az 24 --el-ctrl 0 --fc 5819.5 --tone 0.5 --gain 56
+            --tilt-lo -5 --tilt-hi 15 --tilt-step 5 --src-dist 1 --upside-down --c3-host 10.225.187.128 --osd ""
+                                                                    25 Nov, 3 antennas: azimuth pair on switch 2 (GPIO24)
+                                                                    behind switch 1 (GPIO17), elevation antenna on switch 1;
+                                                                    helmet upside down on the table; writes the azimuth
+                                                                    curve and cal/head_el_<time>.json
+    python3 src/head_app.py cal --regrid cal/head_grid_X.json      rebuild the curve files from a saved grid (no hardware)
+    python3 src/head_app.py fixed --cal cal/head_curve_X.json --switch-rx1 17 --switch-az 24 --el-ctrl 0
+                              --el-cal cal/head_el_X.json --mavic --fc 5819.5    bearing + elevation, 3 captures per update
     python3 src/head_app.py scan --cal cal/head_curve_X.json --panel /dev/serial0   fixed helmet, frequency unknown: sweep,
                                                                     B1 = next source, B2 in = lock (scan_lock())
     python3 src/head_app.py scan --cal cal/head_curve_X.json --panel keys --sim "fpv:5806:5:+3,mav:5780:0:-2"   laptop
@@ -530,6 +539,7 @@ class DF:
         df_live.configure(a)
         self.get_pan, self.pan_at = None, None   # get_pan: callable; pan_at = pan right after the last capture
         self.t_at = None                          # Pi time right after the last capture
+        self.t_first = None                       # measure_ants: Pi time right after its first capture
         self.extra = {}                           # mode extras of the last measure() (--mavic: contrast, cfo_hz)
         self.cap = None                           # --fast-cap: df_live.FastCapture, opened on the first grab()
 
@@ -696,16 +706,22 @@ def measure_still(a, c3, df, sw, levels, tl, t_arr):
 
 
 def cal_measure(a, c3, df, sw, levels, tl, win=None):
-    """One reading per switch level at the current pan: [(level, point)] with the pan at capture and the IMU shake."""
+    """One reading per switch level at the current pan: [(level, point)] with the pan at capture and the IMU shake.
+    sw = Antennas (--switch-rx1): one point per call (levels = (None,)), all antennas, ddb = az0 - az1, the shake over
+    all the captures."""
     out = []
     for lv in levels:
-        if sw:
-            sw.set(lv)
-        m = df.measure()
+        if isinstance(sw, Antennas):
+            m = measure_ants(df, sw, a.mavic)
+        else:
+            if sw:
+                sw.set(lv)
+            m = df.measure()
+            df.t_first = df.t_at
         if not m:
             continue
         s1, s2, d = m
-        shy, shp = c3.shake(df.t_at - (win or SHAKE_WIN), df.t_at)
+        shy, shp = c3.shake(df.t_first - (win or SHAKE_WIN), df.t_at)
         pitch = TILT_SIGN * c3.st[2] if c3.st else None
         out.append((lv, dict(tilt=float(tl), pan=float(df.pan_at), pitch=pitch, snr1=s1, snr2=s2, ddb=d,
                              shake_yaw=shy, shake_pitch=shp, **df.extra)))
@@ -735,9 +751,13 @@ def do_cal(a, c3, df, oled):
     start_head(c3, oled, 'CALIBRATE')
     tilts = np.arange(max(a.tilt_lo, -TILT_DOWN), a.tilt_hi + 0.1, a.tilt_step)
     pans = a.src_az + np.arange(-a.pan_span, a.pan_span + 0.1, a.pan_step)
-    # --switch-gpio: RF switch in front of RX2; every point is measured at CTRL 0 and at CTRL 1 (one grid each)
-    sw = df_live.RfSwitch(a.switch_gpio, '0') if a.switch_gpio is not None else None
-    levels = (0, 1) if sw else (None,)
+    # --switch-gpio: RF switch in front of RX2; every point is measured at CTRL 0 and at CTRL 1 (one grid each).
+    # --switch-rx1 (25 Nov): the switches in front of RX1 (Antennas), one grid with ddb = az0 - az1 (+ d_el)
+    if a.switch_rx1 is not None:
+        sw, levels = Antennas(a), (None,)
+    else:
+        sw = df_live.RfSwitch(a.switch_gpio, '0') if a.switch_gpio is not None else None
+        levels = (0, 1) if sw else (None,)
     pts = {lv: [] for lv in levels}
     shakes = []
     t0 = time.time()
@@ -745,7 +765,8 @@ def do_cal(a, c3, df, oled):
     def show(lv, pt, done):
         print(('' if lv is None else f'sw {lv}  ') +
               f'tilt {pt["tilt"]:+5.0f} pan {pt["pan"]:+6.1f}  snr {pt["snr1"]:5.1f} {pt["snr2"]:5.1f}  '
-              f'dDB {pt["ddb"]:+6.2f}  shake yaw {pt["shake_yaw"]} pitch {pt["shake_pitch"]}', flush=True)
+              f'dDB {pt["ddb"]:+6.2f}' + (f'  el {pt["snr_el"]:5.1f} dEl {pt["d_el"]:+6.2f}' if 'd_el' in pt else '')
+              + f'  shake yaw {pt["shake_yaw"]} pitch {pt["shake_pitch"]}', flush=True)
         oled.show('CALIBRATE' + ('' if lv is None else f' sw{lv}'), f'tilt {pt["tilt"]:+.0f} pan {pt["pan"]:+.0f}',
                   f'SNR {pt["snr1"]:.0f} {pt["snr2"]:.0f}', f'dDB {pt["ddb"]:+.1f}', f'{done} {time.time() - t0:.0f}s')
 
@@ -818,37 +839,115 @@ def do_cal(a, c3, df, oled):
     ts = stamp()
     for lv in levels:
         save_cal(a, tilts, pts[lv], ts if lv is None else f'{ts}_sw{lv}', t0, oled)
+    if isinstance(sw, Antennas) and sw.sw2:
+        save_el_cal(a, pts[None], ts)
+
+
+def save_el_cal(a, pts, ts):
+    """25 Nov: elevation curve, cal/head_el_<ts>.json in the df_live --cal format: angle_deg = source elevation above the
+    helmet front (source elevation - table pitch from the IMU, the tilt command without it), delta_db = d_el (elevation
+    antenna minus the azimuth pair mean). One point per tilt row: medians over the pans within --el-az of the source."""
+    elev = math.degrees(math.atan2(a.src_dh, a.src_dist))
+    rows = {}
+    for p in pts:
+        if p.get('d_el') is not None and abs(a.src_az - p['pan']) <= a.el_az:
+            e = elev - (p['tilt'] if p['pitch'] is None else p['pitch'])
+            rows.setdefault(p['tilt'], []).append((-e if a.upside_down else e, p['d_el']))   # upside down: helmet up = down
+    if len(rows) < 2:
+        print(f'\nno elevation curve: needs 2+ tilt rows with points within {a.el_az:g} deg of the source', flush=True)
+        return
+    row = sorted((float(np.median([x for x, _ in r])), float(np.median([y for _, y in r]))) for r in rows.values())
+    path = f'cal/head_el_{ts}.json'
+    Path(path).write_text(json.dumps(dict(angle_deg=[x for x, _ in row], delta_db=[y for _, y in row], src_elev=elev,
+                                          el_az=a.el_az, grid=f'cal/head_grid_{ts}.json',
+                                          ddb_def='d_el: elevation antenna level minus the az0/az1 mean (RX1, dB)')))
+    print('\nelevation rows (source above the helmet front, dEl): '
+          + ', '.join(f'{x:+.0f} {y:+.1f}' for x, y in row), flush=True)
+    try:
+        c = df_live.load_cal(path)
+        print(f'saved {path}: monotonic {c[0][0]:+.0f}..{c[0][-1]:+.0f} deg, dEl {c[1][0]:+.1f}..{c[1][-1]:+.1f}', flush=True)
+    except SystemExit as e:
+        print(f'saved {path}: {e}', flush=True)
+
+
+def row_keys(pts, flip, elev, measured=True):
+    """{tilt row (the command it was measured at): key}. The key is the boresight elevation the row stands for, with
+    the source at elev: an upright row's table pitch. 25 Nov: rows are keyed by the MEASURED table pitch (median over the
+    row) when the points have it: with the helmet on the table the platform sat 3-10 deg off the command (weight +
+    linkage play), so row 0 was really -10 deg. measured=False (grids from before 25 Nov): the command, as before.
+    Upside down (flip): the source looks (pitch - elev) above the helmet front, like an upright helmet at 2 elev - pitch."""
+    out = {}
+    for tl in sorted({p['tilt'] for p in pts}):
+        ps = [p['pitch'] for p in pts if p['tilt'] == tl and p.get('pitch') is not None]
+        x = float(np.median(ps)) if measured and ps else float(tl)
+        out[tl] = 2 * elev - x if flip else x
+    return out
+
+
+def row_curve(pts, tl, src_az, flip):
+    """Monotonic curve of one row, or None if it has none or covers less than -10..+10 (at +40/+50 it was ~10 wide)."""
+    ang, dd, _ = grid_row(pts, tl, src_az, flip)
+    try:
+        c = df_live.monotonic(ang, dd, f'tilt {tl:+.0f}')
+    except SystemExit:
+        return None
+    return c if c[0].min() <= -10 and c[0].max() >= 10 else None
 
 
 def save_cal(a, tilts, pts, ts, t0, oled):
-    """Write cal/head_grid_<ts>.json (all points) and cal/head_curve_<ts>.json (row nearest the source elevation)."""
+    """Write cal/head_grid_<ts>.json (all points) and cal/head_curve_<ts>.json (the usable row whose measured pitch is
+    nearest the source elevation, i.e. boresight on the source)."""
     elev = math.degrees(math.atan2(a.src_dh, a.src_dist))
+    flip = a.upside_down
+    keys = row_keys(pts, flip, elev)
     Path('cal').mkdir(exist_ok=True)
     Path(f'cal/head_grid_{ts}.json').write_text(json.dumps(dict(
-        src_az=a.src_az, src_dist=a.src_dist, src_dh=a.src_dh, src_elev=elev, fc=a.fc, tone=a.tone, gain=a.gain, points=pts)))
-    # curve at the tilt nearest the source elevation; source angle from boresight = src_az - pan
-    tl = min(tilts, key=lambda x: abs(x - elev))
-    if not any(p['tilt'] == tl for p in pts):   # 18 Nov: the Pluto dropped off USB, no readings -> crash here
-        print(f'\nno readings at tilt {tl:+.0f}: grid saved, no curve', flush=True)
+        src_az=a.src_az, src_dist=a.src_dist, src_dh=a.src_dh, src_elev=elev, fc=a.fc, tone=a.tone, gain=a.gain,
+        upside_down=flip, row_by='pitch', row_keys={str(k): round(v, 2) for k, v in keys.items()}, points=pts)))
+    if not keys:                                 # 18 Nov: the Pluto dropped off USB, no readings
+        print('\nno readings: grid saved, no curve', flush=True)
         return
-    ang, dd, snr = grid_row(pts, tl, a.src_az)
+    print('\nrows (servo command -> key = boresight elevation from the measured pitch): '
+          + ', '.join(f'{tl:+.0f} -> {k:+.1f}' for tl, k in keys.items()), flush=True)
+    # source angle from boresight = src_az - pan (upside down: pan - src_az)
+    usable = [tl for tl in keys if row_curve(pts, tl, a.src_az, flip) is not None]
+    tl = min(usable or list(keys), key=lambda x: abs(keys[x] - elev))
+    ang, dd, snr = grid_row(pts, tl, a.src_az, flip)
     curve = f'cal/head_curve_{ts}.json'
-    Path(curve).write_text(json.dumps(dict(angle_deg=ang, delta_db=dd.tolist(), tilt=float(tl), src_elev=elev,
-                                           peak_snr=max(snr), grid=f'cal/head_grid_{ts}.json')))
+    Path(curve).write_text(json.dumps(dict(angle_deg=ang, delta_db=dd.tolist(), tilt=round(keys[tl], 2), row=float(tl),
+                                           src_elev=elev, peak_snr=max(snr), grid=f'cal/head_grid_{ts}.json')))
     try:
         c = df_live.load_cal(curve)
     except SystemExit as e:  # no monotonic stretch (e.g. a dead switch port): the grid is still worth keeping
         print(f'\nsaved {curve}: {e}', flush=True)
         return
-    print(f'\nsaved {curve}: tilt {tl:+.0f} (source elevation {elev:+.1f}), monotonic {c[0][0]:+.0f}..{c[0][-1]:+.0f} deg, '
-          f'dDB {c[1][0]:+.1f}..{c[1][-1]:+.1f}, peak SNR {max(snr):.1f} dB, {time.time() - t0:.0f} s')
+    print(f'\nsaved {curve}: row {tl:+.0f} = boresight {keys[tl]:+.1f} (source elevation {elev:+.1f}), '
+          f'monotonic {c[0][0]:+.0f}..{c[0][-1]:+.0f} deg, dDB {c[1][0]:+.1f}..{c[1][-1]:+.1f}, peak SNR {max(snr):.1f} dB, '
+          f'{time.time() - t0:.0f} s' + ('' if tl in usable else '  (NO row covers -10..+10: nearest taken)'))
     oled.show('CAL DONE', f'{c[0][0]:+.0f}..{c[0][-1]:+.0f} deg', f'peak SNR {max(snr):.0f}')
 
 
-def grid_row(pts, tl, src_az):
-    """One tilt row of a cal grid: (source angle from boresight = src_az - pan, dDB 3-point smoothed, SNR)."""
-    row = sorted((p for p in pts if p['tilt'] == tl), key=lambda p: src_az - p['pan'])
-    ang = [src_az - p['pan'] for p in row]
+def regrid(a, oled):
+    """cal --regrid GRID: rebuild the curve (and elevation) files from a saved grid, no hardware. Source, tone and
+    upside-down come from the grid; new files get a new time stamp, the old ones stay."""
+    g = json.loads(Path(a.regrid).read_text())
+    for k in ('src_az', 'src_dist', 'src_dh', 'fc', 'tone', 'gain'):
+        setattr(a, k, g[k])
+    a.upside_down = bool(g.get('upside_down'))
+    pts = g['points']
+    ts = stamp()
+    print(f'regrid {a.regrid}: {len(pts)} points, upside down {a.upside_down}', flush=True)
+    save_cal(a, sorted({p['tilt'] for p in pts}), pts, ts, time.time(), oled)
+    if any(p.get('d_el') is not None for p in pts):
+        save_el_cal(a, pts, ts)
+
+
+def grid_row(pts, tl, src_az, flip=False):
+    """One tilt row of a cal grid: (source angle from boresight = src_az - pan, dDB 3-point smoothed, SNR).
+    flip (25 Nov, helmet upside down on the table): its left and right are swapped, so the angle is pan - src_az."""
+    s = -1 if flip else 1
+    row = sorted((p for p in pts if p['tilt'] == tl), key=lambda p: s * (src_az - p['pan']))
+    ang = [s * (src_az - p['pan']) for p in row]
     dd = np.array([p['ddb'] for p in row])
     dd = np.convolve(np.pad(dd, 1, mode='edge'), np.ones(3) / 3, mode='valid')     # 3-point smoothing
     return ang, dd, [max(p['snr1'], p['snr2']) for p in row]
@@ -863,16 +962,15 @@ def load_curves(path):
         print(f'no cal grid ({g}): one curve for all tilts', flush=True)
         return {float(c.get('tilt', 0)): df_live.load_cal(path)}
     g = json.loads(Path(g).read_text())
+    flip = bool(g.get('upside_down'))    # 25 Nov: grid taken with the helmet upside down; table nose up = helmet looks down
+    keys = row_keys(g['points'], flip, g.get('src_elev', 0), g.get('row_by') == 'pitch')   # older grids: by command
     out = {}
-    for tl in sorted({p['tilt'] for p in g['points']}):
-        ang, dd, _ = grid_row(g['points'], tl, g['src_az'])
-        try:
-            c = df_live.monotonic(ang, dd, f'tilt {tl:+.0f}')
-        except SystemExit:
-            continue
-        if c[0].min() <= -10 and c[0].max() >= 10:  # usable: covers at least -10..+10 (at +40/+50 it was ~10 wide)
-            out[float(tl)] = c
-    print('curves per tilt: ' + ', '.join(f'{t:+.0f} ({v[0][0]:+.0f}..{v[0][-1]:+.0f})' for t, v in out.items()), flush=True)
+    for tl, k in keys.items():
+        c = row_curve(g['points'], tl, g['src_az'], flip)
+        if c is not None:
+            out[k] = c
+    print('curves per tilt: ' + ', '.join(f'{t:+.0f} ({v[0][0]:+.0f}..{v[0][-1]:+.0f})' for t, v in sorted(out.items())),
+          flush=True)
     return out
 
 
@@ -1070,33 +1168,71 @@ def lock(a, c3, df, oled, log, curves, pan, tl):
     print('lost', flush=True)
 
 
-def measure_switch(df, sw, mavic):
-    """22 Nov (RX2 input dead): both antennas on RX1 through the HMC849A, CTRL on a Pi GPIO. One update = a capture at
-    CTRL 0, then one at CTRL 1; dDB = RX1 level at 0 minus at 1, as in cal/head_curve_*_switch.json. Level: tone /
-    band SNR over the noise (same path, same noise both times), --mavic the CP correlation level p1 (its snr reads
-    low non-linearly). Returns (snr at 0, snr at 1, dDB) like DF.measure(), or None; df.extra gets both captures'
-    extras, contrast = the higher one (seen in either is seen)."""
-    # 23 Nov: both captures first, then the maths, so the two antennas are sampled as close in time as the capture
+class Antennas:
+    """HMC849A RF switches in front of RX1 (RX2 input dead since 22 Nov), CTRL on Pi GPIOs, EN grounded.
+    22 Nov: one switch (--switch-rx1) with the azimuth pair on it: az0 = CTRL 0, az1 = CTRL 1.
+    25 Nov: two, cascaded (--switch-az as well): SW1 (--switch-rx1, GPIO17) takes the elevation antenna (mounted
+    20 deg up) at CTRL --el-ctrl, SW2 at the other level; SW2 (--switch-az, GPIO24) takes az0 (CTRL 0) or az1 (CTRL 1)."""
+
+    def __init__(self, a):
+        self.sw1 = df_live.RfSwitch(a.switch_rx1, '0')
+        self.sw2 = df_live.RfSwitch(a.switch_az, '0') if a.switch_az is not None else None
+        self.el_ctrl = a.el_ctrl
+        self.names = ('az0', 'az1', 'el') if self.sw2 else ('az0', 'az1')
+
+    def select(self, name):
+        if self.sw2 is None:
+            self.sw1.set(int(name[2]))
+        elif name == 'el':
+            self.sw1.set(self.el_ctrl)
+        else:
+            self.sw1.set(1 - self.el_ctrl)
+            self.sw2.set(int(name[2]))
+
+    def close(self):
+        for s in (self.sw1, self.sw2):
+            if s:
+                s.close()
+
+
+SUFFIX = {'az0': '0', 'az1': '1', 'el': 'el'}   # log keys of each antenna's extras (snr_0, p1_el...)
+
+
+def measure_ants(df, ants, mavic):
+    """22 Nov (RX2 input dead): the antennas on RX1 through the switches (Antennas). One update = one capture per
+    antenna, az0 and az1 back to back; dDB = RX1 level at az0 minus at az1, as in cal/head_curve_*_switch.json. Level:
+    tone / band SNR over the noise (same path, same noise each time), --mavic the CP correlation level p1 (its snr
+    reads low non-linearly). 25 Nov, elevation antenna: d_el = its level minus the mean of the az0 and az1 levels in dB
+    (for beams of the same width the azimuth dependence cancels to first order; the cal checks it).
+    Returns (snr az0, snr az1, dDB) like DF.measure(), or None. df.extra: every capture's extras with suffix _0 / _1 /
+    _el, contrast = the highest one (seen in any is seen), with the elevation antenna also snr_el and d_el.
+    df.t_first = time of the first capture (df.t_at stays the last one)."""
+    # 23 Nov: all captures first, then the maths, so the antennas are sampled as close in time as the capture
     # allows (head turns and source power changes between them go straight into dDB). --fast-cap: ~40 ms apart.
     xs = []
-    for lv in (0, 1):
-        sw.set(lv)
+    for name in ants.names:
+        ants.select(name)
         x = df.grab()
         if x is None:
             return None
+        if not xs:
+            df.t_first = df.t_at
         xs.append(x)
-    out = []
-    for x in xs:
+    snr, lvl, ext = {}, {}, {}
+    for name, x in zip(ants.names, xs):
         m = df.measure(x)
         if not m:
             return None
-        out.append((m[0], dict(df.extra)))
-    (s0, e0), (s1, e1) = out
-    d = e0['p1'] - e1['p1'] if mavic else s0 - s1
-    df.extra = {**{f'{k}_0': v for k, v in e0.items()}, **{f'{k}_1': v for k, v in e1.items()}}
+        snr[name] = m[0]
+        lvl[name] = df.extra['p1'] if mavic else m[0]
+        ext.update({f'{k}_{SUFFIX[name]}': v for k, v in df.extra.items()})
+    df.extra = ext
     if mavic:
-        df.extra['contrast'] = max(e0['contrast'], e1['contrast'])
-    return s0, s1, d
+        df.extra['contrast'] = max(ext[f'contrast_{SUFFIX[n]}'] for n in ants.names)
+    if 'el' in lvl:
+        df.extra['snr_el'] = round(snr['el'], 2)
+        df.extra['d_el'] = round(lvl['el'] - (lvl['az0'] + lvl['az1']) / 2, 2)
+    return snr['az0'], snr['az1'], lvl['az0'] - lvl['az1']
 
 
 def fixed(a, df, oled, log, curves):
@@ -1106,21 +1242,25 @@ def fixed(a, df, oled, log, curves):
     tl = a.fix_tilt
     cal = curve_at(curves, tl)
     edge = max(abs(cal[0][0]), abs(cal[0][-1])) + 5
-    brgs = []
-    sw = df_live.RfSwitch(a.switch_rx1, '0') if a.switch_rx1 is not None else None
+    brgs, els = [], []
+    ants = Antennas(a) if a.switch_rx1 is not None else None
+    el_cal = df_live.load_cal(a.el_cal) if a.el_cal else None
     print(f'FIXED  tilt {tl:+.0f}  curve {cal[0][0]:+.0f}..{cal[0][-1]:+.0f}'
-          + (f'  switch on RX1, CTRL GPIO{a.switch_rx1}' if sw else ''), flush=True)
+          + (f'  switch on RX1, CTRL GPIO{a.switch_rx1}' if ants else '')
+          + (f', azimuth pair on GPIO{a.switch_az}, elevation antenna at CTRL {a.el_ctrl}'
+             + (f', elevation curve {el_cal[0][0]:+.0f}..{el_cal[0][-1]:+.0f}' if el_cal else ', no --el-cal: dEl in dB only')
+             if ants and ants.sw2 else ''), flush=True)
     while True:
-        m = measure_switch(df, sw, a.mavic) if sw else df.measure()
+        m = measure_ants(df, ants, a.mavic) if ants else df.measure()
         if not m:
             continue
         s1, s2, d = m
-        snr = max(s1, s2)
+        snr = max(s1, s2, df.extra.get('snr_el', s1))
         # --mavic: the CP SNR reads low, so "seen" is the bump contrast instead (noise: 99 % below 4.6)
         weak = df.extra['contrast'] < a.cp_thr if a.mavic else snr < a.thr - a.hyst
         q = f"c {df.extra['contrast']:.0f}" if a.mavic else f'snr {snr:.0f}'
         if weak:
-            brgs = []
+            brgs, els = [], []
             log(mode='fixed', tilt=tl, snr1=s1, snr2=s2, ddb=d, weak=True, **df.extra)
             oled.big('WEAK', q)
             continue
@@ -1130,11 +1270,27 @@ def fixed(a, df, oled, log, curves):
         brg = ang                               # from the helmet front, C3 sign (+ = left), as the logs always had it
         brgs = (brgs + [brg])[-a.brg_avg:]
         show = float(np.median(brgs))
-        log(mode='fixed', tilt=tl, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg, shown=show, side=side, **df.extra)
+        # Elevation: from the elevation antenna (25 Nov) through --el-cal, above (+) / below the helmet front; past
+        # the curve the edge value with > / <. Without the antenna, the mount tilt as before.
+        el, elev, el_txt, el_deg = elevation(tl), tl, None, None
+        if 'd_el' in df.extra:
+            if el_cal:
+                e, eside = df_live.angle_from(el_cal, df.extra['d_el'])
+                if e is None:
+                    e = float(el_cal[0][-1] if eside == 'R' else el_cal[0][0])
+                els = (els + [e])[-a.brg_avg:]
+                el_deg = elev = float(np.median(els))
+                el = elevation(elev)
+                el_txt = f'E{">" if eside == "R" else "<" if eside else ""}{elev:+.0f}'
+            else:
+                el, el_txt = '', f'DE{df.extra["d_el"]:+.0f}'
+        log(mode='fixed', tilt=tl, snr1=s1, snr2=s2, ddb=d, angle=ang, bearing=brg, shown=show, side=side,
+            el_deg=el_deg, **df.extra)
         print(f'FIXED  bearing {show:+6.1f} ({brg:+6.1f})  {"edge " + side if side else ""}  SNR {s1:4.1f} {s2:4.1f}'
+              + (f"  el {df.extra['snr_el']:4.1f}  dEl {df.extra['d_el']:+5.1f}" if 'd_el' in df.extra else '')
+              + (f'  elevation {el_deg:+5.1f}' if el_deg is not None else '')
               + (f"  contrast {df.extra['contrast']:.1f}" if a.mavic else ''), flush=True)
-        el = elevation(tl)
-        oled.lock(show, f'FIXED {"edge " + side if side else ""} {q} {el}', el=el, elev=tl)
+        oled.lock(show, f'FIXED {"edge " + side if side else ""} {q} {el_txt or el}', el=el, elev=elev)
 
 
 class Line:
@@ -1340,8 +1496,16 @@ def main():
     ap.description = __doc__
     ap.add_argument('mode', choices=['cal', 'run', 'fixed', 'scan'])
     ap.add_argument('--fix-tilt', type=float, default=0, help='fixed: elevation of the antenna mount, deg (+ = up)')
-    ap.add_argument('--switch-rx1', type=int, help='fixed: both antennas on RX1 through the RF switch, its CTRL on this '
-                    'BCM GPIO; dDB = RX1 at CTRL 0 minus at CTRL 1 (RX2 unused), --cal a *_switch.json curve')
+    ap.add_argument('--switch-rx1', type=int, help='fixed / cal: both antennas on RX1 through the RF switch, its CTRL on '
+                    'this BCM GPIO; dDB = RX1 at CTRL 0 minus at CTRL 1 (RX2 unused), --cal a *_switch.json curve')
+    ap.add_argument('--switch-az', type=int, help='fixed / cal, with --switch-rx1: the azimuth pair is on a second '
+                    'switch with CTRL on this BCM GPIO (24), behind the first one, which takes the elevation antenna '
+                    'at --el-ctrl; dDB = az0 (CTRL 0) minus az1')
+    ap.add_argument('--el-ctrl', type=int, choices=(0, 1),
+                    help='--switch-az: CTRL level of the first switch that selects the elevation antenna')
+    ap.add_argument('--el-cal', help='fixed, --switch-az: elevation curve (cal/head_el_*.json from cal mode)')
+    ap.add_argument('--el-az', type=float, default=10,
+                    help='cal, --switch-az: elevation curve from the pans within this of the source, deg')
     ap.add_argument('--fast-cap', action='store_true',
                     help='fixed: keep one libiio buffer open (python3-libiio) instead of an iio_readdev per capture')
     ap.add_argument('--kbufs', type=int, default=2,
@@ -1349,6 +1513,9 @@ def main():
     ap.add_argument('--src-dist', type=float, default=10, help='cal: distance to the source, m')
     ap.add_argument('--src-az', type=float, default=0, help='cal: source direction from the base forward (pan 0), deg, + = right')
     ap.add_argument('--src-dh', type=float, default=0, help='cal: source height above the head, m')
+    ap.add_argument('--upside-down', action='store_true',
+                    help='cal: helmet upside down on the table (25 Nov): curves mirrored left/right, elevation inverted')
+    ap.add_argument('--regrid', help='cal: rebuild the curve and elevation files from this saved grid, no hardware')
     ap.add_argument('--pan-span', type=float, default=60)
     ap.add_argument('--pan-step', type=float, default=2)
     ap.add_argument('--tilt-lo', type=float, default=-10)
@@ -1415,6 +1582,15 @@ def main():
     NO_IMU = a.no_imu
     if a.mode in ('run', 'fixed', 'scan') and not a.cal:
         ap.error(f'{a.mode} needs --cal')
+    if a.switch_rx1 is not None and a.mode not in ('fixed', 'cal'):
+        ap.error('--switch-rx1: fixed or cal mode only')
+    if a.switch_rx1 is not None and a.switch_gpio is not None:
+        ap.error('--switch-rx1 and --switch-gpio: one or the other')
+    if a.switch_az is not None and (a.switch_rx1 is None or a.el_ctrl is None):
+        ap.error('--switch-az needs --switch-rx1 and --el-ctrl (the first switch level that selects the elevation '
+                 'antenna; check: unscrew it, the "el" SNR must drop)')
+    if a.el_cal and a.switch_az is None:
+        ap.error('--el-cal needs --switch-az (the elevation antenna)')
     if a.fast_cap and a.mode != 'fixed':   # scan / cal retune or use iio_readdev elsewhere: not with an open buffer
         ap.error('--fast-cap: fixed mode only (not tested on the Pi yet)')
     if a.mode == 'scan' and (not a.panel or a.fs != 20 or a.band or a.mavic):
@@ -1435,6 +1611,9 @@ def main():
     signal.signal(signal.SIGTERM, _stop)
     c3 = None
     try:
+        if a.mode == 'cal' and a.regrid:
+            regrid(a, oled)
+            return
         if a.mode == 'scan':            # fixed helmet, unknown frequency, two buttons on the panel
             scan_lock(a, oled, osd, logger('scan'), load_curves(a.cal))
         if a.mode == 'fixed':           # no C3 on the helmet: Pluto, OLED and OSD only

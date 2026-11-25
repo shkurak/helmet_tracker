@@ -1,0 +1,1 @@
+{"angle_deg": [-13.61790657043457, -10.123686790466309, -4.167815685272217, 3.138231039047241, 8.867839813232422], "delta_db": [-9.9, -6.54, -6.61, -1.07, 1.92], "src_elev": 0.0, "el_az": 10, "grid": "cal/head_grid_20261125_1629.json", "ddb_def": "d_el: elevation antenna level minus the az0/az1 mean (RX1, dB)"}

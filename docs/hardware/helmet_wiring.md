@@ -42,7 +42,51 @@ The Pluto takes its power from the power bank on DEBUG USB-C, as before.
 - **Mounting:** fix it rigidly and flat to the antenna bracket so it turns with the antennas. Then the IMU heading and
   the DF bearing share the same zero.
 - **Mount option:** if the module can't lie with chip X forward and Z up, give the real axes with `imu_pi.py --mount`
-  (forward, left, up, e.g. `-y+x+z`).
+  (forward, left, up, e.g. `--mount=-y+x+z`: write it with `=`, or argparse takes the leading `-` for an option).
+
+**Result 25 Nov 2026** (BMI160 wired; the user dropped the OLED, so 0x3c is no longer on the bus):
+- `i2cdetect`: 0x68 only. `--raw`: chip id 0xD1, |a| 0.995–0.999.
+- **Mount = `-y+x+z`** (chip −Y forward, +X left, +Z up). Found with the helmet upside down: level → accel
+  (+0.01, 0.00, −1.00), nose raised → (+0.02, −0.27, −0.96). With `--mount=-y+x+z` that reads pitch +15.7 (nose up),
+  roll +178.8 (upside down).
+- Still 10 s: heading 0.0, ovf 0, err 0. Gyro offset (−0.01, −1.01, +0.01) °/s, noise 0.08–0.10. Chip rate 197.4 Hz
+  (1.3 % slow, the script measures it).
+- Bug fixed: the gyro calibration slept 2 s before reading a FIFO that holds 425 ms, so it always saw it full; it now
+  drains the FIFO every 50 ms.
+- **Turn sign OK** (helmet upside down; heading is about the true vertical from gravity, so that works): turned by
+  hand 90° clockwise seen from above → heading **+86.0**, back to the start → **−2.6** (no marks, so the 4° gaps are
+  hand placement, not scale: pitch also came back 0.4° different). Still before and after: drift ≤ 0.1° in 20 s.
+  Log `logs/imu_turn_20261125.jsonl` on the Pi.
+- **On the calibration table** (helmet upside down, table servos off, platform resting at its upper stop): table IMU
+  pitch **+51.9**, helmet IMU pitch **+53.8**, roll −179.4. Same direction (table nose up = helmet nose up), 1.9° apart
+  (mounting offset or the tilt play; a static reading can't tell). Pi ↔ table C3 over Wi-Fi: 100 fps, 0 lost.
+- **Moving table test** (`bench/imu_vs_table.py --host 10.225.187.128` on the Pi, log
+  `logs/imu_vs_table_20261125_155257.jsonl` on the Pi; means of the last 1 s of 5 s holds):
+
+  | tilt servo | table pitch (Δ) | helmet pitch (Δ) | ratio | helmet roll Δ | heading |
+  |---|---|---|---|---|---|
+  | +30 | +40.16 (0) | +41.91 (0) | | 0 | 0 |
+  | +20 | +27.26 (−12.91) | +28.88 (−13.03) | 1.009 | +0.27 | −0.03 |
+  | +10 | +10.34 (−29.82) | +12.00 (−29.91) | 1.003 | +0.46 | −0.04 |
+  | 0 | −3.10 (−43.26) | −1.49 (−43.40) | 1.003 | +0.67 | −0.38 |
+  | −3 | −7.75 (−47.91) | −6.06 (−47.97) | 1.001 | +0.75 | −0.45 |
+  | −8 | −14.70 (−54.86) | −13.08 (−54.99) | 1.002 | +0.89 | −0.64 |
+  | −3 | −10.79 (−50.96) | −9.14 (−51.05) | 1.002 | +0.79 | −0.61 |
+
+  | pan | table yaw Δ (+ = left) | helmet heading Δ (+ = right) | sum |
+  |---|---|---|---|
+  | +30 | +29.70 | −29.77 | −0.08 |
+  | −30 | −29.39 | +29.01 | −0.38 |
+  | +90 | +87.04 | −87.08 | −0.04 |
+  | 0 | +0.38 | −0.95 | −0.57 |
+
+  - Pitch follows the table 1:1 (ratio 1.001–1.009) over 55°, with a fixed +1.6–1.75° offset (how the helmet sits on
+    the table). Roll moves 0.9° over 55° of tilt: the helmet is turned ~1° against the tilt axis.
+  - Heading = −table yaw within 0.6° over ±90°, so the heading scale matches the table's gyro (two separate BMI160s).
+    g +90 gives 87.0 on **both** IMUs: the loaded pan servo stops ~3° short (empty table 21 Nov: 89.7).
+  - Heading stays put while tilting (−0.6° in ~1 min, the drift level). 8170 table frames, 2 lost; helmet ovf 0, err 0.
+  - The helmet heading jumped ~3.8° at `e1`: the pan servo snapped back to 0 after being off.
+- Not done yet: drift still 5 min / walking. A 3-turn scale test to a mark is optional now (the table gyro agrees).
 
 **Check after wiring** (on the Pi):
 1. `i2cdetect -y 1` shows both **3c** (OLED) and **68** (BMI160).
@@ -321,6 +365,59 @@ Measured with raw `p` pulses and the IMU (`i`, x-z angle; the BMI160 now lies fl
   - **`P 0.15`** (`logs/h2_servo_20261114_p015.jsonl`): wobble 2.5 → 0.75° mean, pan reversals 2.7 → 0.5 /s, but
     more lag: error 3.3 / 8.0 / 18.3° at 10–30 / 30–60 / 60+ °/s. User: fine as is → firmware default `kp = 0.15`
     (in the source; the C3 gets it at the next flash). Untried: `q 200` with P 0.3, gyro feed-forward `F`.
+
+## Calibration table with the helmet on it: servo load test, 24 November 2026
+
+Helmet with its fixed antennas on the table, C3 over Wi-Fi from the laptop (10.225.187.128).
+- **Tool:** `firmware/pan_jog/tools/load_test.py`.
+- **Log:** `logs/table_load_20261124.jsonl` (100 Hz frames).
+- **Method:** tilt is ramped by the script (2° and later 1° of servo per 0.1 s); pan uses the firmware ramp. Each
+  step holds 3–5 s. Columns: drift = creep from 1–2 s after arrival to the last 1 s; shake = std of the last 2 s;
+  settle = time to stay within 0.5°.
+- The C3 dropped off Wi-Fi once before any move (no ping, no hello). It was back after a replug; cause not found.
+
+**Tilt (DS3218MG): holds the helmet over the whole platform range −31…+48°.**
+
+| `t` (servo °) | platform (IMU) | drift (°) | shake (°) | settle (s) | overshoot (°) |
+|---|---|---|---|---|---|
+| 0 (from limp) | +0.4 | 0.00 | 0.005 | – | – |
+| +10 (2°/0.1 s ramp) | +19.1 | +0.11 | 0.12 | 1.6 | 2.7 |
+| +20 | +33.4…+34.0 | ≤ +0.07 | 0.04–0.05 | 0.9–1.0 | 0.9–1.1 |
+| +30 | +46.8 | +0.09 | 0.03 | 0.5 | 0.6 |
+| +31 (ramp stopped at +47.3) | +48.0 | 0.00 | 0.014 | 0.1 | 0.4 |
+| −10 | −16.0 | −0.03 | 0.02 | 0.2 | 0.05 |
+| −17 (ramp stopped at −28.6) | −31.3 | −0.08 | 0.01 | 0.2 | 0.0 |
+| 0 (after a move) | +5.5…+6.8 | 0.00 | ≤ 0.015 | – | – |
+
+- No creep (≤ 0.1° in 5 s) at any angle, so the servo is not being back-driven. No C3 reboot and no IMU loss.
+- **Platform moves 1.5–2.2° per servo degree:**
+  - 1.4–1.9 going up, 2.2 going down;
+  - the empty table on 21 Nov was 1.04 over the same range.
+  - So in effect the servo works at about half its torque, and one servo degree is about 2° of platform.
+- **Platform limits −30/+50 ≈ `t −17`/`+31` (≈ 1545/2080 µs).** The firmware limits (1330/2275 µs) now allow far
+  past them, and `t 0` (1734 µs) is +5.5…+6.8°, not level (level ≈ `t −3`).
+- **Ringing:**
+  - Upward moves ring at ~2.2 Hz: ±2.7° with the 20°/s servo ramp, < 1° with 10°/s. At rest after 5 s it still
+    wobbles 0.3–0.5° peak to peak.
+  - Downward moves settle in 0.2 s without ringing.
+
+**Pan (FT6335M): fine with the helmet.** `v 60 a 200` at `t 0`:
+
+| `g` | IMU yaw | overshoot | settle |
+|---|---|---|---|
+| +30 | +30.5 | 0.5 | 0.0 s |
+| −30 | −29.2 | 1.6 | 0.2 s |
+| +90 | +90.5 | 0.9 | 0.3 s |
+| −90 | −89.0 | 1.3 | 0.2 s |
+| 0 | −0.1 | 0.8 | 0.3 s |
+
+- About 0.5° of backlash between the two directions (+0.5° one way, +0.9° the other). Shake 0.003°, no drift.
+- **At `t 31` (platform +48°):** ±90° gave errors +0.9/0.0/−0.4, overshoot ≤ 2.1°, settle ≤ 0.7 s.
+  - The tilt rocked between +45 and +51° while the pan accelerated, briefly 1° over the +50 limit.
+- **Calibration-like 2° steps at `v 180 a 1000`:**
+  - overshoot 1.1–1.6° (the empty table on 18 Nov was ~60 %), within 0.5° after 0.26–0.30 s, error ≤ 0.2° (+0.66 at +10);
+  - the 10° step back overshot 4.4° and settled in 0.84 s.
+- Not measured: servo current and temperature.
 
 ## Tilt stabiliser, 7 November 2026
 

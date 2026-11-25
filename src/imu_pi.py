@@ -208,8 +208,13 @@ class PiImu:
         """Gyro offset = mean over secs while still. Raises if the head never kept still."""
         for i in range(tries):
             self.dev.flush()
-            time.sleep(secs)
-            fr, full = self.dev.fifo()
+            fr, full = [], False             # the FIFO holds only 425 ms: drain it every 50 ms over secs
+            t_end = time.monotonic() + secs
+            while time.monotonic() < t_end:
+                time.sleep(0.05)
+                f, fu = self.dev.fifo()
+                fr += f
+                full |= fu
             if full or len(fr) < secs * ODR * 0.5:
                 print(f'gyro cal {i + 1}: FIFO full or short ({len(fr)} frames), again', flush=True)
                 continue
