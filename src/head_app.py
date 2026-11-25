@@ -19,7 +19,7 @@ Pan + = left, as the C3 counts it (FT6335M servo, checked 14 Nov); the OLED/OSD 
     python3 src/head_app.py fixed --cal cal/head_curve_X.json --switch-rx1 17 --switch-az 24 --el-ctrl 0
                               --el-cal cal/head_el_X.json --mavic --fc 5819.5    bearing + elevation, 3 captures per update
     python3 src/head_app.py scan --cal cal/head_curve_X.json --panel /dev/serial0   fixed helmet, frequency unknown: sweep,
-                                                                    B1 = next source, B2 in = lock (scan_lock())
+                                                                    B1 = next source (radio SF, CH10), B2 in = lock (SE, CH5) (scan_lock())
     python3 src/head_app.py scan --cal cal/head_curve_X.json --panel keys --sim "fpv:5806:5:+3,mav:5780:0:-2"   laptop
 
 cal: steps tilt (-10..50 every 10) x pan (src_az-60..src_az+60 every 2), measures each point; writes cal/head_grid_<time>.json
@@ -292,19 +292,20 @@ class Oled:
 
 class Osd:
     """The same information on the FPV OSD module (OSD_CONTROL.md on the Pi): MSP v1 at 115200 on /dev/serial0.
-    Text = the OSD name element (cmd 11, max 16 chars, upper case + digits + <>^-+.:), pointer = the crosshair element
+    Text = the OSD name element (cmd 11, max 16 chars, upper case + digits + <>^-+.:?), pointer = the crosshair element
     (cmd 85, index 2), placed at the source's position in the 90 deg camera picture in lock (height from the servo tilt, the camera
     looks CAM_UP above the helmet) and centred otherwise. Both live in the module's RAM
     only (never EEPROM_WRITE). A thread sends only what changed: at most 5 texts per second, and the crosshair walks
     one column and row every 250 ms towards its target (smooth instead of jumping)."""
     TEXT_S, CROSS_S = 0.2, 0.25
-    CROSS, ROW, MID = 2, 7, 13          # crosshair element, row and centre column (PAL 30x16, crosshair 3 chars wide)
+    WAIT = 0.05                         # s between passes of the sending thread (Panel: shorter, it polls buttons)
+    CROSS, ROW, MID = 2, 7, 13         # crosshair element, row and centre column (PAL 30x16, crosshair 3 chars wide)
     ARROWS = (1, 7, 15, 30)             # user, 15 Nov: ON within 1 deg, then < << <<< <<<< (lock wobble: fix later)
     FOV_HALF = 45                       # camera field of view 90 deg (user, 15 Nov): +-45 deg = screen edge
     CAM_UP = 30                         # the FPV camera looks 30 deg up from the helmet (user, 15 Nov)
     DEG_ROW = 4.6                       # 90 deg wide 4:3 picture = ~74 deg tall over 16 rows
     ROW_MAX = 12                        # lowest crosshair row: just above the text (row 13)
-    OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <>^-+.:')
+    OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 <>^-+.:?')    # ? (25 Nov): scan's "missed by the last sweep"
 
     def __init__(self, dev='/dev/serial0'):
         self.port = None
@@ -340,7 +341,7 @@ class Osd:
         sent_t, sent_c, t_t, t_c = None, None, 0, 0
         while True:
             with self._cv:
-                self._cv.wait(0.05)
+                self._cv.wait(self.WAIT)
                 text, col = self.text, (self.col, self.row)
             now = time.monotonic()
             try:
@@ -352,10 +353,13 @@ class Osd:
                     c = col if sent_c is None or self.snap else (step(col[0], sent_c[0]), step(col[1], sent_c[1]))
                     self._send_cross(*c)
                     sent_c, t_c = c, now
-                self.errors += self.port.read(256).count(b'$M!')
+                self._read(now)
             except Exception as e:
                 print('OSD:', e, flush=True)
                 time.sleep(1)
+
+    def _read(self, now):
+        self.errors += self.port.read(256).count(b'$M!')
 
     def _set(self, text, col=None, row=None):
         if not self.port:
@@ -408,19 +412,19 @@ class Osd:
 
 
 class Panel(Osd):
-    """User, 21 Nov: a submodule (button box, ESP32-C3 planned) sits between the Pi UART and the OSD module: the Pi
-    sends it the text and the crosshair, it drives the OSD (MSP) and sends the buttons back. Same calls as Osd (the
-    crosshair walk stays here), plus buttons(). Lines at 115200:
-        Pi -> module   S <col> <row> <text>   on a change (at most every TEXT_S) and at least every BEAT_S
-        module -> Pi   B <n1> <b2>            on a change and every 0.5 s; n1 = B1 presses, 0..255 wrapping (a lost
-                                              line loses no press), b2 = the latching B2: 1 = lock, 0 = search
-    The module shows NO PI after 3 s without an S line. dev 'keys' = laptop stand-in: key 1 = B1 press,
-    key 2 = B2 in/out, the OSD line is printed instead of sent."""
-    BEAT_S, LOST_S = 1.0, 1.5
+    """The OSD plus the two scan buttons (scan mode). 25 Nov: the OSD is a SpeedyBee F405 V3 with Betaflight on the
+    Pi's /dev/serial0 (MSP, 115200); its CRSF receiver brings the radio switches as RC channels. B1 = SF on CH10, a
+    press = one rising edge; B2 = SE on CH5, its level: on = lock, off = search. The thread sends the text and the
+    crosshair as Osd does and asks for MSP_RC (105) every RC_S. A press as in the Pi's ~/fpv_osd/osd_direction_test.py
+    (Button): on above ON us, off below OFF, it counts only after RELEASE_S off (a bounce is no new press), and a
+    switch already on at the start is no press. Replaces the 21 Nov line protocol (S / B lines) of a button box
+    that was never built. dev 'keys' = laptop stand-in: key 1 = B1 press, key 2 = B2 in/out, the OSD is printed."""
+    WAIT, RC_S, LOST_S = 0.01, 0.02, 1.5
+    B1_CH, B2_CH = 9, 4                 # 0-based: CH10 (SF), CH5 (SE)
+    ON, OFF, RELEASE_S = 1700, 1300, 0.1
 
     def __init__(self, dev):
         self.keys = dev == 'keys'
-        self.port = None
         if self.keys:
             import sys
             self.port = sys.stdin
@@ -434,8 +438,10 @@ class Panel(Osd):
             self.port = serial.Serial(dev, 115200, timeout=0)     # no panel = no buttons: fail, not run without
         self.text, self.col, self.row = 'START', self.MID, self.ROW
         self.snap, self.tilt, self.errors = False, lambda: None, 0
-        self.n1, self.b2, self.seen, self._warned, self._buf = 0, 0, 0.0, False, b''
-        self._n1_used = 0 if self.keys else None   # serial: the first B line's count is the start, not presses
+        self.n1, self.b2, self._warned, self._n1_used = 0, 0, False, 0
+        self.seen = time.monotonic()                   # LOST_S grace for the first reply
+        self._down, self._off_since, self._buf, self._t_rc, self._eof = None, None, b'', 0.0, False
+        self._shown = ['', (self.MID, self.ROW)]       # keys: what the OSD would show
         self._cv = threading.Condition()
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -443,82 +449,91 @@ class Panel(Osd):
         """(B1 presses since the last call, B2 state, link ok). Link lost: the last B2 state is kept."""
         with self._cv:
             n1, b2, seen = self.n1, self.b2, self.seen
-        new = 0 if self._n1_used is None else (n1 - self._n1_used) % 256
-        if self._n1_used is not None:
-            self._n1_used = n1
+        new, self._n1_used = n1 - self._n1_used, n1
         ok = self.keys or time.monotonic() - seen < self.LOST_S
         if ok == self._warned:
             print('panel: link ' + ('back' if ok else 'lost (keeping the last B2)'), flush=True)
             self._warned = not ok
         return new, b2, ok
 
-    def _got(self, line):
-        p = line.split()
-        if len(p) == 3 and p[0] == 'B' and p[1].isdigit() and p[2] in ('0', '1'):
-            with self._cv:
-                self.n1, self.b2, self.seen = int(p[1]) % 256, int(p[2]), time.monotonic()
-                if self._n1_used is None:
-                    self._n1_used = self.n1
-        elif line.strip():
-            print('panel:', line.strip()[:60], flush=True)
-
-    def _read(self):
-        if self.keys:
-            import select
-            while select.select([self.port], [], [], 0)[0]:
-                k = os.read(self.port.fileno(), 1).decode('ascii', 'replace')   # unbuffered: select sees it
-                if not k:                   # stdin closed (piped test input): no more keys
-                    self.port = None
-                    return
-                with self._cv:
-                    if k == '1':
-                        self.n1 = (self.n1 + 1) % 256
-                    elif k == '2':
-                        self.b2 ^= 1
-                if k in '12':
-                    print(f'[keys] B1 {self.n1}  B2 {self.b2}', flush=True)
+    def _rc(self, rc, now):
+        """One MSP_RC reply (channel values, us): B1 press edges, B2 level."""
+        if len(rc) <= max(self.B1_CH, self.B2_CH):
             return
-        self._buf += self.port.read(256)
-        *lines, self._buf = self._buf.split(b'\n')
-        self._buf = self._buf[-200:]        # garbage without a newline must not grow forever
-        for b in lines:
-            self._got(b.decode('ascii', 'replace'))
-
-    def _loop(self):
-        sent, cross, t_s, t_c = None, None, 0, 0
-        while True:
-            with self._cv:
-                self._cv.wait(0.05)
-                text, want = self.text, (self.col, self.row)
-            now = time.monotonic()
-            try:
-                if cross != want and now - t_c >= self.CROSS_S:
-                    step = lambda want, now: now + (want > now) - (want < now)    # one column / row per step
-                    cross = want if cross is None or self.snap else (step(want[0], cross[0]), step(want[1], cross[1]))
-                    t_c = now
-                msg = (cross, text)
-                if (msg != sent and now - t_s >= self.TEXT_S) or (not self.keys and now - t_s >= self.BEAT_S):
-                    line = f'S {cross[0]} {cross[1]} {text}'
-                    if self.keys:
-                        print(f'[osd] {text:<16} | {cross[0]:2d} {cross[1]:2d}', flush=True)
-                    else:
-                        self.port.write((line + '\n').encode('ascii'))
-                    sent, t_s = msg, now
-                if self.port:
-                    self._read()
-            except Exception as e:
-                print('panel:', e, flush=True)
-                time.sleep(1)
-
-    def _set(self, text, col=None, row=None):
-        text = ''.join(c if c in self.OK else ' ' for c in text.upper())[:16].rstrip() or ' '
+        v1, v2 = rc[self.B1_CH], rc[self.B2_CH]
         with self._cv:
-            self.text, self.col = text, self.MID if col is None else col
-            self.row = self.ROW if row is None else row
-            self._cv.notify()
+            self.seen = now
+            self.b2 = 1 if v2 > self.ON else 0 if v2 < self.OFF else self.b2
+            if self._down is None:                      # first reading: on now = held at the start, no press
+                self._down = v1 > self.ON
+            elif v1 > self.ON:
+                self.n1 += not self._down               # off long enough before: a new press
+                self._down, self._off_since = True, None
+            else:
+                if v1 < self.OFF and self._off_since is None:
+                    self._off_since = now
+                if self._off_since is not None and now - self._off_since >= self.RELEASE_S:
+                    self._down = False
 
-    def flush(self, timeout=1.0):
-        time.sleep(min(timeout, max(self.TEXT_S, self.CROSS_S) + 0.1))
+    def _feed(self, data, now):
+        """Split the bytes from the flight controller into MSP v1 replies ($M> ok, $M! error)."""
+        self._buf += data
+        while True:
+            i = self._buf.find(b'$M')
+            if i < 0:
+                self._buf = self._buf[-1:]              # keep a possible '$'
+                return
+            self._buf = self._buf[i:]
+            if len(self._buf) < 6:
+                return
+            kind, size, cmd = self._buf[2:3], self._buf[3], self._buf[4]
+            if kind not in (b'>', b'!'):
+                self._buf = self._buf[2:]
+                continue
+            if len(self._buf) < 6 + size:
+                return
+            payload, crc = self._buf[5:5 + size], self._buf[5 + size]
+            self._buf = self._buf[6 + size:]
+            check = size ^ cmd
+            for b in payload:
+                check ^= b
+            if kind == b'!' or check != crc:
+                self.errors += 1
+            elif cmd == 105:
+                self._rc([payload[k] | payload[k + 1] << 8 for k in range(0, size - 1, 2)], now)
+
+    def _read(self, now):
+        if not self.keys:
+            if now - self._t_rc >= self.RC_S:
+                self.port.write(self._frame(105, b''))
+                self._t_rc = now
+            self._feed(self.port.read(512), now)
+            return
+        import select
+        while not self._eof and select.select([self.port], [], [], 0)[0]:
+            k = os.read(self.port.fileno(), 1).decode('ascii', 'replace')   # unbuffered: select sees it
+            if not k:                   # stdin closed (piped test input): no more keys
+                self._eof = True
+                return
+            with self._cv:
+                if k == '1':
+                    self.n1 += 1
+                elif k == '2':
+                    self.b2 ^= 1
+            if k in '12':
+                print(f'[keys] B1 {self.n1}  B2 {self.b2}', flush=True)
+
+    def _send_text(self, t):
+        if not self.keys:
+            return super()._send_text(t)
+        self._shown[0] = t
+        print(f'[osd] {t:<16} | {self._shown[1][0]:2d} {self._shown[1][1]:2d}', flush=True)
+
+    def _send_cross(self, col, row):
+        if not self.keys:
+            return super()._send_cross(col, row)
+        self._shown[1] = (col, row)
+        print(f'[osd] {self._shown[0]:<16} | {col:2d} {row:2d}', flush=True)
 
 
 class Screens:
@@ -1313,7 +1328,7 @@ def fixed(a, df, oled, log, curves):
 
 
 class Line:
-    """The one OSD line (and the OLED) for scan mode: posts only changes; a flash (LOCK.., GONE.., ONLY 1) stays up for
+    """The one OSD line (and the OLED) for scan mode: posts only changes; a flash (LOCK.., ONLY 1, NOTHING TO LOCK) stays up for
     its time and the normal lines wait behind it."""
 
     def __init__(self, oled):
@@ -1380,11 +1395,15 @@ def scan_lock(a, oled, panel, log, curves):
         ang, side = df_live.angle_from(cal, ddb)
         return ang if ang is not None else (edge if side == 'R' else -edge)
 
-    def item(s):
+    def item(s, tick):
+        """The search line, always 16 characters: '2:3 F 5806  9^?.' = place in the list, kind, MHz, level dB, side,
+        then (user, 25 Nov) ? = the last sweep missed it (the next miss drops it) and the sweep tick, . and : in turn
+        at each sweep step (the search is running)."""
         ang = angle(s.get('ddb'))
         side = ' ' if ang is None else '^' if abs(ang) <= 10 else '>' if SHOW_SIGN * ang > 0 else '<'
         lvl = int(max(0, min(99, round(s['level']))))
-        return f"{srcs.index(s) + 1}:{len(srcs)} {LETTER[s['kind']]} {s['mhz']:.0f} {lvl} {side}"
+        age = '?' if s['miss'] else ' '
+        return f"{srcs.index(s) + 1}:{len(srcs)} {LETTER[s['kind']]} {s['mhz']:.0f} {lvl:2d}{side}{age}{tick}"
 
     def after(s):
         """The next source up in frequency from s (wrapping)."""
@@ -1406,9 +1425,7 @@ def scan_lock(a, oled, panel, log, curves):
                 srcs.append(new)
         gone = sel is not None and sel['miss'] >= 2
         srcs[:] = sorted((s for s in srcs if s['miss'] < 2), key=lambda s: s['mhz'])
-        if gone:
-            line.flash(f"GONE {LETTER[sel['kind']]} {sel['mhz']:.0f}")
-        if (sel is None or gone) and srcs:
+        if (sel is None or gone) and srcs:      # user, 25 Nov: no GONE flash, it just leaves the list
             sel = max(srcs, key=lambda s: s['level'])
         elif not srcs:
             sel = None
@@ -1459,7 +1476,7 @@ def scan_lock(a, oled, panel, log, curves):
                 time.sleep(1)
                 continue
             prog = f'SCAN {len(P) + 1}:{len(steps)}'
-            line.show(item(sel) if sel else prog if sweeps == 0 else 'NONE  ' + prog)
+            line.show(item(sel, '.:'[len(P) % 2]) if sel else prog if sweeps == 0 else 'NONE  ' + prog)
             continue
         # ---- lock
         if not b2:
@@ -1582,8 +1599,8 @@ def main():
     ap.add_argument('--no-imu', action='store_true', help='IMU unreliable: tilt by servo angle, pan by DF only')
     ap.add_argument('--osd', default='/dev/serial0', help='serial port of the FPV OSD module (MSP); "" = no OSD')
     ap.add_argument('--panel', default='',
-                    help='button submodule between the Pi and the OSD module (serial port, replaces --osd); '
-                         '"keys" = keyboard stand-in (1 = B1, 2 = B2 in/out)')
+                    help='OSD flight controller with the radio buttons (Betaflight MSP: B1 = CH10, B2 = CH5; serial '
+                         'port, replaces --osd); "keys" = keyboard stand-in (1 = B1, 2 = B2 in/out)')
     ap.add_argument('--band', action='store_true',
                     help='analog FPV video instead of a CW tone: band power 0.3-5 MHz from fc vs noise at 7.5-9.5 MHz '
                          '(set --fc to the channel, e.g. 5725 for A8; needs --fs 20)')
