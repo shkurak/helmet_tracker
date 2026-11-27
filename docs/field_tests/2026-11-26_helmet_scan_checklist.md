@@ -59,7 +59,7 @@ per sweep).
 ## On site: start (5 min)
 
 - [ ] Phone hotspot on, laptop joined. ssh:
-  `ssh -i ~/.ssh/id_ed25519_personal -o IdentitiesOnly=yes -o HostKeyAlias=helmet.local ivan@<Pi>`.
+  `ssh -o HostName=<Pi> helmet` (Host `helmet` in `~/.ssh/config` holds the user, key and host key alias).
   Tonight the Pi was at 10.225.187.159; `helmet.local` does not resolve on the hotspot, so if that fails take the
   address from the phone's hotspot client list.
 - [ ] Power the helmet and **leave it still on the ground** until the first sweep (~50 s, OSD `SCAN 1:18` ticking):
@@ -121,8 +121,8 @@ was the problem. The raw readings are logged either way.
 **Changing an option** (from the laptop on the hotspot). The restart takes ~20 s and the list starts empty:
 
 ```
-ssh -i ~/.ssh/id_ed25519_personal -o IdentitiesOnly=yes -o HostKeyAlias=helmet.local ivan@<Pi> \
-  'echo "--brg-avg 1 --el-avg 1" > ~/mavic_finder/helmet_scan.args && sudo systemctl restart helmet-scan'
+ssh -o HostName=<Pi> helmet \
+  'echo "--brg-avg 1 --el-avg 1" > mavic_finder/helmet_scan.args && sudo systemctl restart helmet-scan'
 ```
 
 Back to the defaults: `rm ~/mavic_finder/helmet_scan.args` and restart. The file holds all extra options on one line,
@@ -177,7 +177,7 @@ Mavic left, 20–50 m.
 ## After
 
 - [ ] Copy the logs before changing anything on the Pi:
-  `scp -i ~/.ssh/id_ed25519_personal -o IdentitiesOnly=yes -o HostKeyAlias=helmet.local "ivan@<Pi>:mavic_finder/logs/head_scan_20261126_*" logs/`
+  `scp -o HostName=<Pi> "helmet:mavic_finder/logs/head_scan_20261126_*" logs/`
   (one file per service start; if the Pi clock was wrong the names have an old date: `ls -t ~/mavic_finder/logs | head`).
   Also the journal: `journalctl -u helmet-scan --since today > helmet_scan_journal.txt`.
 - [ ] Photograph the paper tables. Write down the best `--brg-avg` / `--el-avg`, the three ranges, and which tests
