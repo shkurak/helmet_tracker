@@ -276,39 +276,54 @@ def run_sim_block_spread(dsp: PlutoDspC, n_caps: int = 36) -> dict:
 
 
 def run_sim_ddb_steps(dsp: PlutoDspC) -> dict:
-    """Matched 3-antenna helmet zero-IF 6 ms lock (26 Nov field walk): stationary vs moving |d(dDB)|."""
+    """Matched 3-antenna helmet zero-IF 6 ms lock (26 Nov field walk): alternating 0.16 s single-ant updates."""
     pat = MaplePatch2D.canonical()
     arr = legacy_3ant_array(splay_deg=18.0, el_tilt_deg=20.0, pattern=pat)
     sig = RealIqReplay(DEFAULT_REAL_FPV_ROT, preload_s=1.5) if DEFAULT_REAL_FPV_ROT.exists() else PalFmSignal(realistic_pal=True, seed=611)
 
-    def _run_case(moving: bool, n_pairs: int, seed: int) -> list[float]:
+    def _run_case(moving: bool, n_steps: int, seed: int) -> list[float]:
         pose = HelmetPose(heading_deg=0.0, pitch_deg=2.0, exact_3d=True)
         clock = SimClock(0.1)
         tgt = DroneTarget(
             "fpv", "fpv", 5725.0, sig,
-            lambda t: (220.0, 6.0 * math.sin(0.25 * t), 15.0),
+            lambda t: (220.0 + 1.2 * t, 6.0 * math.sin(0.25 * t), 15.0),
             tx_power_dbm=20.0, k_db=11.0, speed_mps=3.0, prop_dip_db=0.0, bank_deg=8.0,
         )
         rx = VirtualPlutoSnrRx(
             dsp, arr, pose, [tgt], clock, sweep_ants=("az0", "az1"),
             isolation_db=25.0, geometric=True, ground_bounce=True, gain=56, seed=seed,
         )
-        ddbs = []
+        out: list[float] = []
+        pn: dict[str, tuple[float, float]] = {}
+        prev_ddb: float | None = None
         n_samp = 120_000  # 6 ms zero-IF capture matching 26 Nov --lock-ms 6
-        for _ in range(n_pairs):
+        ants = ("az0", "az1")
+        for i in range(n_steps):
+            ant = ants[i % 2]
+            t_cap = clock.t_s
             if moving:
-                # Head turning at ~15-25 deg/s between sequential 0.16 s captures (matching 26 Nov field)
-                pose.heading_deg = 16.0 * math.sin(1.2 * clock.t_s)
-            r0 = rx._capture_slot("az0", 5725.0, n_samp, CMD_FPV, 512, slot_dur_s=0.16)
-            if moving:
-                pose.heading_deg = 16.0 * math.sin(1.2 * clock.t_s)
-            r1 = rx._capture_slot("az1", 5725.0, n_samp, CMD_FPV, 512, slot_dur_s=0.16)
-            if max(r0["snr_db"], r1["snr_db"]) >= 6.0:
-                ddbs.append(float(r0["band_db"] - r1["band_db"]))
-        return [abs(b - a) for a, b in zip(ddbs, ddbs[1:])]
+                # Head turning at ~15-20 deg/s across alternating 0.16 s single-antenna updates
+                pose.heading_deg = 16.0 * math.sin(1.2 * t_cap)
+                rate = abs(16.0 * 1.2 * math.cos(1.2 * t_cap))
+            else:
+                rate = 0.0
+            r = rx._capture_slot(ant, 5725.0, n_samp, CMD_FPV, 512, slot_dur_s=0.16)
+            pn[ant] = (10.0 ** (float(r["band_db"]) / 10.0), 10.0 ** (float(r["noise_db"]) / 10.0))
+            if "az0" in pn and "az1" in pn:
+                bp = df_live.band_pair(pn["az0"], pn["az1"])
+                if max(bp["snr1"], bp["snr2"]) >= 6.0:
+                    ddb = float(bp["ddb"])
+                    if prev_ddb is not None:
+                        dd = abs(ddb - prev_ddb)
+                        if (not moving and rate < 5.0) or (moving and rate >= 5.0):
+                            out.append(dd)
+                    prev_ddb = ddb
+                else:
+                    prev_ddb = None
+        return out
 
-    stat_d = _run_case(moving=False, n_pairs=35, seed=612)
-    move_d = _run_case(moving=True, n_pairs=35, seed=613)
+    stat_d = _run_case(moving=False, n_steps=70, seed=612)
+    move_d = _run_case(moving=True, n_steps=90, seed=613)
     return dict(
         stat=_pcts(stat_d, (50, 90)),
         move=_pcts(move_d, (50, 90)),
@@ -396,10 +411,10 @@ def run_sim_band_scan(dsp: PlutoDspC, n_sweeps: int = 2) -> dict:
 
 
 def run_sim_room_cal() -> dict:
-    """Simulate 1.5 m reflective room upside-down cal (3-ant matched + 4-ant Inverted-T)."""
+    """Simulate reflective room upside-down cal (3-ant matched at 1.0 m + 4-ant Inverted-T at 1.5 m)."""
     arr3 = legacy_3ant_array(splay_deg=18.0, el_tilt_deg=20.0, pattern=MaplePatch2D.canonical())
     cfg3 = RoomCalConfig(
-        src_dist_m=1.5, src_dh_m=0.07, upside_down=True,
+        src_dist_m=1.0, src_dh_m=0.07, upside_down=True,
         tilts=(0.0, 5.0, 10.0, 15.0, 20.0, 25.0),
         pan_span=60.0, pan_step=2.0, fc_mhz=5725.0,
         room_refl_db=-16.0, isolation_db=25.0, asymmetric_iso=False,

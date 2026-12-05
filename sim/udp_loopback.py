@@ -246,7 +246,7 @@ class UdpLoopbackServer:
                 time.sleep(self.chaos.dma_delay_s)
 
             tune_fc_mhz = self.fc_hz / 1e6
-            ns = int(n_samp) if n_samp > 0 else (20000 if base_cmd in (psc.CMD_FPV, psc.CMD_FPV_OFF, psc.CMD_FPV_OFF_NEG) else self.rx.n_sweep)
+            ns = int(n_samp) if n_samp > 0 else (40000 if base_cmd in (psc.CMD_FPV, psc.CMD_FPV_OFF, psc.CMD_FPV_OFF_NEG) else self.rx.n_sweep)
             nfft_eff = int(nfft) if nfft > 0 else 512
             with self._rx_lock:
                 rep_d = self.rx._capture_slot(

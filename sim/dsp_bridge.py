@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import subprocess
+import threading
 from pathlib import Path
 import numpy as np
 
@@ -51,6 +52,7 @@ class PlutoDspC:
         self._fn.restype = ctypes.c_int
         self._out8 = np.zeros(8, dtype=np.float32)
         self._spec = np.zeros(SPEC_BINS, dtype=np.float32)
+        self._lock = threading.Lock()
 
     def run(self, iq_i16: np.ndarray, cmd: int, nfft: int = 512, inv_scale: float = 1.0 / 2048.0) -> dict:
         """Run exact C DSP on interleaved int16 I/Q (shape (N, 2) or (2*N,))."""
@@ -62,29 +64,30 @@ class PlutoDspC:
         else:
             raise ValueError(f"Expected int16 (N, 2) or (2*N,), got shape {arr.shape}")
 
-        ptr_iq = arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int16))
-        ptr_out = self._out8.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-        ptr_spec = (
-            self._spec.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-            if (cmd & 0x7F) == CMD_SPEC else ctypes.POINTER(ctypes.c_float)()
-        )
-        rc = self._fn(int(cmd), int(nfft), ptr_iq, n_samples, float(inv_scale), ptr_out, ptr_spec)
-        if rc != 0:
-            raise RuntimeError(f"psnr_lib_run failed with rc={rc} (n_samples={n_samples})")
+        with self._lock:
+            ptr_iq = arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int16))
+            ptr_out = self._out8.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+            ptr_spec = (
+                self._spec.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+                if (cmd & 0x7F) == CMD_SPEC else ctypes.POINTER(ctypes.c_float)()
+            )
+            rc = self._fn(int(cmd), int(nfft), ptr_iq, n_samples, float(inv_scale), ptr_out, ptr_spec)
+            if rc != 0:
+                raise RuntimeError(f"psnr_lib_run failed with rc={rc} (n_samples={n_samples})")
 
-        res = {
-            "band_db": float(self._out8[0]),
-            "noise_db": float(self._out8[1]),
-            "snr_db": float(self._out8[2]),
-            "peak": float(self._out8[3]),
-            "contrast": float(self._out8[4]),
-            "cfo_hz": float(self._out8[5]),
-            "cp_p1": float(self._out8[6]),
-            "dsp_us": int(self._out8[7]),
-        }
-        if (cmd & 0x7F) == CMD_SPEC:
-            res["spec"] = self._spec.copy()
-        return res
+            res = {
+                "band_db": float(self._out8[0]),
+                "noise_db": float(self._out8[1]),
+                "snr_db": float(self._out8[2]),
+                "peak": float(self._out8[3]),
+                "contrast": float(self._out8[4]),
+                "cfo_hz": float(self._out8[5]),
+                "cp_p1": float(self._out8[6]),
+                "dsp_us": int(self._out8[7]),
+            }
+            if (cmd & 0x7F) == CMD_SPEC:
+                res["spec"] = self._spec.copy()
+            return res
 
     def fpv(self, iq_i16: np.ndarray, nfft: int = 512, offset_lo: bool | float = False) -> dict:
         if offset_lo < 0:

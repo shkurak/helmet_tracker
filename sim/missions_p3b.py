@@ -62,6 +62,8 @@ from sim.signals import (
     PalFmSignal,
     RealIqReplay,
     freq_shift,
+    periodic_duty_frac,
+    shift_anti_alias_2x,
 )
 from sim.udp_loopback import ChaosConfig, UdpLoopbackServer
 from sim.virtual_rx import VirtualPlutoSnrRx
@@ -78,6 +80,7 @@ from sim.world import (
 
 class _SyntheticMavicFallback:
     """Offline fallback OFDM-like signal with 1333-sample CP periodicity if Mavic .cs8 is absent."""
+    half_bw_mhz: float = 9.2
 
     def __init__(self, seed: int = 19):
         rng = np.random.default_rng(seed)
@@ -104,13 +107,14 @@ class _SyntheticMavicFallback:
         if start + n_samples <= self.n_total:
             seg = self._buf[start:start + n_samples]
         else:
-            rem = self.n_total - start
-            seg = np.concatenate([self._buf[start:], self._buf[:n_samples - rem]])
+            idx = start + np.arange(n_samples, dtype=np.int64)
+            seg = np.take(self._buf, idx, mode="wrap")
         return freq_shift(seg, -lo_offset_mhz, t0_s=t0_s)
 
 
 class _HopTargetSignalAdapter:
     """Adapter for `HoppingDroneTarget` so `VirtualPlutoSnrRx` passes tuned offset without double-shifting."""
+    half_bw_mhz: float = 9.2
 
     def __init__(self, parent: "MavicHoppingSignal"):
         self._parent = parent
@@ -125,7 +129,6 @@ class HoppingDroneTarget(DroneTarget):
     def __init__(self, name: str, hop_signal: "MavicHoppingSignal", pos_fn, clock: SimClock, **kwargs):
         self._clock = clock
         self._hop_sig = hop_signal
-        kwargs.setdefault("sig_bw_cal_db", 0.0)
         kwargs.setdefault("prop_dip_db", 0.5)
         kwargs.setdefault("bank_deg", 15.0)
         super().__init__(
@@ -153,6 +156,7 @@ class MavicHoppingSignal:
     At and after `hop_t_s`: hops cleanly to `fc2_mhz` (causing any receiver locked on `fc1_mhz` to
     drop to `WEAK` and forcing `B2` search -> re-acquire on `fc2_mhz`).
     """
+    half_bw_mhz: float = 9.2
 
     def __init__(
         self,
@@ -176,17 +180,18 @@ class MavicHoppingSignal:
     def current_fc_mhz(self, t_s: float) -> float:
         return self.fc1_mhz if float(t_s) < self.hop_t_s else self.fc2_mhz
 
+    def _sample_shifted(self, t0_s: float, n_samples: int, df_mhz: float) -> np.ndarray:
+        if abs(df_mhz) > 18.5 or n_samples <= 0:
+            return np.zeros(n_samples, dtype=np.complex64)
+        if abs(df_mhz) + self.half_bw_mhz > 9.8:
+            x0 = self._replay.sample(t0_s, n_samples, lo_offset_mhz=0.0)
+            return shift_anti_alias_2x(x0, df_mhz, t0_s=t0_s) if np.any(x0) else x0
+        return self._replay.sample(t0_s, n_samples, lo_offset_mhz=-df_mhz)
+
     def sample_at_tuned_offset(self, t0_s: float, n_samples: int, lo_offset_mhz: float = 0.0) -> np.ndarray:
-        """Sample when `lo_offset_mhz = tune_fc - current_fc(t0_s)` (handles mid-capture hop gating)."""
-        t_end = t0_s + n_samples / FS_HZ
-        if t0_s < self.hop_t_s < t_end and abs(self.fc2_mhz - self.fc1_mhz) > 14.5:
-            k = int(round((self.hop_t_s - t0_s) * FS_HZ))
-            k = max(0, min(n_samples, k))
-            out = np.zeros(n_samples, dtype=np.complex64)
-            if k > 0:
-                out[:k] = self._replay.sample(t0_s, k, lo_offset_mhz=lo_offset_mhz)
-            return out
-        return self._replay.sample(t0_s, n_samples, lo_offset_mhz=lo_offset_mhz)
+        """Sample when `lo_offset_mhz = tune_fc - current_fc(t0_s)` (handles mid-capture hops of any size)."""
+        tune_fc = self.current_fc_mhz(t0_s) + float(lo_offset_mhz)
+        return self.sample(t0_s, n_samples, lo_offset_mhz=tune_fc - self.fc1_mhz)
 
     def sample(self, t0_s: float, n_samples: int, lo_offset_mhz: float = 0.0) -> np.ndarray:
         """Standalone sampling referenced to `fc1_mhz` (`tune_fc = fc1_mhz + lo_offset_mhz`)."""
@@ -197,16 +202,14 @@ class MavicHoppingSignal:
             out = np.zeros(n_samples, dtype=np.complex64)
             df1 = self.fc1_mhz - tune_fc
             df2 = self.fc2_mhz - tune_fc
-            if k > 0 and abs(df1) <= 14.5:
-                out[:k] = self._replay.sample(t0_s, k, lo_offset_mhz=-df1)
-            if k < n_samples and abs(df2) <= 14.5:
-                out[k:] = self._replay.sample(t0_s + k / FS_HZ, n_samples - k, lo_offset_mhz=-df2)
+            if k > 0 and abs(df1) <= 18.5:
+                out[:k] = self._sample_shifted(t0_s, k, df1)
+            if k < n_samples and abs(df2) <= 18.5:
+                out[k:] = self._sample_shifted(t0_s + k / FS_HZ, n_samples - k, df2)
             return out
         active_fc = self.current_fc_mhz(t0_s)
         df = active_fc - tune_fc
-        if abs(df) > 14.5:
-            return np.zeros(n_samples, dtype=np.complex64)
-        return self._replay.sample(t0_s, n_samples, lo_offset_mhz=-df)
+        return self._sample_shifted(t0_s, n_samples, df)
 
     def make_target(self, name: str, pos_fn, clock: SimClock, **kwargs) -> HoppingDroneTarget:
         """Create a `HoppingDroneTarget` ready for `VirtualPlutoSnrRx`."""
@@ -219,6 +222,7 @@ class RcUplinkBurstSignal:
     Intended to sit on the SAME frequency as the Mavic drone from a DIFFERENT bearing,
     stressing CP correlation separation and AutoGain peak behavior.
     """
+    native_anti_alias: bool = True
 
     def __init__(
         self,
@@ -231,8 +235,12 @@ class RcUplinkBurstSignal:
         self.burst_s = float(burst_ms) * 1e-3
         self.period_s = float(period_ms) * 1e-3
         self.bw_mhz = float(bw_mhz)
+        self.half_bw_mhz = 0.5 * self.bw_mhz
         self.phase_offset_s = float(phase_offset_s)
         self._rng = np.random.default_rng(seed)
+
+    def active_frac(self, t0_s: float, dur_s: float) -> float:
+        return periodic_duty_frac(t0_s, dur_s, self.period_s, self.burst_s, self.phase_offset_s)
 
     def sample(self, t0_s: float, n_samples: int, lo_offset_mhz: float = 0.0) -> np.ndarray:
         t = t0_s + np.arange(n_samples, dtype=np.float64) / FS_HZ
@@ -249,7 +257,8 @@ class RcUplinkBurstSignal:
         if n_on < 1.0:
             return np.zeros(n_samples, dtype=np.complex64)
         x = np.fft.ifft(np.fft.fft(w) * mask).astype(np.complex64)
-        x *= np.float32(math.sqrt(n_samples / n_on))
+        # Normalize by nominal full occupied BW so partial Nyquist clipping preserves constant PSD
+        x *= np.float32(math.sqrt((FS_HZ / 1e6) / max(self.bw_mhz, 0.1)))
         x[~active] = 0.0
         return x
 
@@ -273,7 +282,7 @@ def run_mavic_hop_and_rc_uplink(dsp: PlutoDspC) -> dict:
     rc_sig = RcUplinkBurstSignal(burst_ms=1.5, period_ms=14.0, bw_mhz=10.0, seed=841)
     rc_tgt = DroneTarget(
         "rc_uplink", "burst", 5780.0, rc_sig, lambda t: (80.0, -80.0, 1.5),
-        tx_power_dbm=20.0, k_db=10.0, speed_mps=0.0, prop_dip_db=0.0, bank_deg=0.0, sig_bw_cal_db=0.0,
+        tx_power_dbm=20.0, k_db=10.0, speed_mps=0.0, prop_dip_db=0.0, bank_deg=0.0,
     )
     rx = VirtualPlutoSnrRx(
         dsp, arr, pose, [mav_tgt, rc_tgt], clock, isolation_db=28.0,
@@ -463,7 +472,7 @@ def scen_quantized_osd_human_pilot(dsp: PlutoDspC) -> ScenarioResult:
     n_samp = int(round(1.0e-3 * FS_HZ))
     osd_dt = 1.0 / 50.0
     st_loop = dict(t_next_osd=0.0, was_weak=True, last_el_cue=None)
-    side_up = head_app.SideUpHysteresis()
+    gate = head_app.FrontLockGate()
     max_roll_seen = 0.0
     tail_az_errs, tail_el_errs = [], []
 
@@ -483,25 +492,38 @@ def scen_quantized_osd_human_pilot(dsp: PlutoDspC) -> ScenarioResult:
 
     def _on_step(t_now: float, dt_s: float):
         nonlocal max_roll_seen
-        pilot.step(t_now, dt_s)
-        max_roll_seen = max(max_roll_seen, abs(pose.roll_deg))
-        imu.record(t_now)
-        while t_now >= st_loop["t_next_osd"] - 1e-9:
+        t_cur = t_now - dt_s
+        while st_loop["t_next_osd"] <= t_now + 1e-9:
             t_tick = st_loop["t_next_osd"]
             st_loop["t_next_osd"] += osd_dt
-            st_t = tgt.state_at(t_tick)
-            true_az_h, true_el_h = pose.target_angles(st_t["az_world"], st_t["el_world"], t_tick)
-            fr = panel.tick(t_tick, true_az_h=true_az_h, true_el_h=true_el_h, record=True)
-            pilot.push_osd_frame(t_tick, fr.text, fr.col, fr.row)
-            if t_tick >= 10.0:
-                tail_az_errs.append(abs(true_az_h))
-                tail_el_errs.append(abs(true_el_h))
+            sub_dt = t_tick - t_cur
+            if sub_dt > 1e-12:
+                pilot.step(t_tick, sub_dt)
+                max_roll_seen = max(max_roll_seen, abs(pose.roll_deg))
+                imu.record(t_tick)
+                t_cur = t_tick
+
+            saved_t = clock.t_s
+            clock.t_s = t_tick
+            try:
+                st_t = tgt.state_at(t_tick)
+                true_az_h, true_el_h = pose.target_angles(st_t["az_world"], st_t["el_world"], t_tick)
+                fr = panel.tick(t_tick, true_az_h=true_az_h, true_el_h=true_el_h, record=True)
+                pilot.push_osd_frame(t_tick, fr.text, fr.col, fr.row)
+                if t_tick >= 10.0:
+                    tail_az_errs.append(abs(true_az_h))
+                    tail_el_errs.append(abs(true_el_h))
+            finally:
+                clock.t_s = saved_t
+
+        rem_dt = t_now - t_cur
+        if rem_dt > 1e-12:
+            pilot.step(t_now, rem_dt)
+            max_roll_seen = max(max_roll_seen, abs(pose.roll_deg))
+            imu.record(t_now)
 
     rx.on_step = _on_step
     last_el = None
-    bad_fit = good_fit = 0
-    has_front_lock = False
-    prev_acq_ang = None
     n_upd = 0
 
     duration_s = 13.5
@@ -516,7 +538,7 @@ def scen_quantized_osd_human_pilot(dsp: PlutoDspC) -> ScenarioResult:
         bad = is_weak("fpv", band_snr=snr_best, lock=True)
 
         h_mid, p_mid, r_mid = head_app.burst_imu_pose(reps_out, fpv=True)
-        if has_front_lock and tracker.world_az is not None and head_app.burst_imu_torn(reps_out, fpv=True):
+        if gate.has_front_lock and tracker.world_az is not None and head_app.burst_imu_torn(reps_out, fpv=True):
             continue
 
         coast = False
@@ -530,7 +552,6 @@ def scen_quantized_osd_human_pilot(dsp: PlutoDspC) -> ScenarioResult:
             ang4, side4, res_db = head_app.angle_from_4ant(
                 cal4, d_rc, d_lc, snr_by["az0"], snr_by["az1"], snr_by["c"], return_res=True,
             )
-            res_thr = head_app.sidelobe_res_thr(snr_best)
 
             def _check_ovh():
                 if "el" in lvl_by:
@@ -539,44 +560,13 @@ def scen_quantized_osd_human_pilot(dsp: PlutoDspC) -> ScenarioResult:
                 _, el_lvl = head_app.summarize_lock_burst(reps_out + el_reps, fpv=True)
                 return head_app.is_overhead_4ant(el_lvl), el_lvl
 
-            if not has_front_lock:
-                acq_thr = res_thr - head_app.ACQUIRE_RES_MARGIN_DB
-                fit_ok = (res_db <= acq_thr and ang4 is not None and abs(ang4) <= head_app.ACQUIRE_MAX_AZ_DEG)
-                if fit_ok and good_fit > 0 and prev_acq_ang is not None and abs(ang4 - prev_acq_ang) > head_app.ACQUIRE_MAX_JUMP_DEG:
-                    good_fit = 0
-                if fit_ok:
-                    bad_fit = 0
-                    good_fit += 1
-                    prev_acq_ang = ang4
-                    if good_fit >= 2:
-                        has_front_lock = True
-                        side_up.reset()
-                    else:
-                        bad = True
-                        acquiring = True
-                else:
-                    bad_fit += 1
-                    good_fit = 0
-                    prev_acq_ang = None
-                    bad = True
-                    ovh_raw, ovh_lvl = _check_ovh()
-                    mode_su = side_up.update(ovh_raw, ovh_lvl)
-                    overhead, sidelobe = (mode_su == "UP"), (mode_su == "SIDE")
-            else:
-                if res_db > res_thr:
-                    bad_fit += 1
-                    good_fit = 0
-                    if bad_fit >= head_app.SIDELOBE_STREAK:
-                        bad = True
-                        ovh_raw, ovh_lvl = _check_ovh()
-                        mode_su = side_up.update(ovh_raw, ovh_lvl)
-                        overhead, sidelobe = (mode_su == "UP"), (mode_su == "SIDE")
-                    else:
-                        coast = True
-                else:
-                    bad_fit = 0
-                    good_fit += 1
-                    side_up.reset()
+            gst = gate.step(ang4, res_db, snr_best, check_ovh_fn=_check_ovh, d_rc=d_rc, d_lc=d_lc)
+            coast = gst["coast"]
+            if not gst["locked"]:
+                bad = True
+                acquiring = gst["acquiring"]
+                overhead = gst["overhead"]
+                sidelobe = gst["sidelobe"]
             ang = ang4 if ang4 is not None else (edge if side4 == "R" else -edge)
 
         st_loop["was_weak"] = bad
@@ -584,11 +574,8 @@ def scen_quantized_osd_human_pilot(dsp: PlutoDspC) -> ScenarioResult:
             panel.live_fn = None
             last_el = None
             st_loop["last_el_cue"] = None
-            bad_fit, has_front_lock = 0, False
             if not sidelobe and not overhead and not acquiring:
-                good_fit = 0
-                prev_acq_ang = None
-                side_up.reset()
+                gate.reset()
             tracker.reset()
             if overhead:
                 line.show("UP   F 5806", el="U")
@@ -862,7 +849,7 @@ def make_scan_lock_args(**overrides) -> argparse.Namespace:
         switch_az=None,
         el_ctrl=None,
         switch_sp4t=(17, 24),
-        sp4t_map="R,L,C,U",
+        sp4t_map=head_app.DEFAULT_SP4T_MAP,
         pluto_snr="virtual",
         lock_ms=1.0,
         lock_reps=3,
@@ -940,7 +927,7 @@ def scen_scan_lock_full_ui(dsp: PlutoDspC) -> ScenarioResult:
     rc_tgt = DroneTarget(
         "rc_uplink", "burst", 5780.0, rc_sig,
         lambda t: (90.0, +130.0, 1.5),  # +55 deg left (different bearing from Mavic!), same fc1
-        tx_power_dbm=19.0, k_db=10.0, speed_mps=0.0, prop_dip_db=0.0, bank_deg=0.0, sig_bw_cal_db=0.0,
+        tx_power_dbm=19.0, k_db=10.0, speed_mps=0.0, prop_dip_db=0.0, bank_deg=0.0,
     )
 
     rx = VirtualPlutoSnrRx(
@@ -986,22 +973,37 @@ def scen_scan_lock_full_ui(dsp: PlutoDspC) -> ScenarioResult:
     osd_dt = 1.0 / 50.0
 
     def _on_step(t_now: float, dt_s: float):
-        pilot.step(t_now, dt_s)
-        imu.record(t_now)
-        while t_now >= st_ui["t_next_osd"] - 1e-9:
+        t_cur = t_now - dt_s
+        while st_ui["t_next_osd"] <= t_now + 1e-9:
             t_tick = st_ui["t_next_osd"]
             st_ui["t_next_osd"] += osd_dt
-            t_obj = _tgt_obj_for(st_ui["active_tgt"])
-            true_az = true_el = None
-            if t_obj is not None:
-                st_t = t_obj.state_at(t_tick)
-                true_az, true_el = pose.target_angles(st_t["az_world"], st_t["el_world"], t_tick)
-            fr = panel.tick(t_tick, true_az_h=true_az, true_el_h=true_el, record=True)
-            pilot.push_osd_frame(t_tick, fr.text, fr.col, fr.row)
-            if st_ui["phase"] == "lock_fpv1" and fr.parsed.mode == "LOCK" and true_az is not None:
-                st_ui["fpv1_track_errs"].append(abs(true_az))
-            elif st_ui["phase"] == "relock_mav2" and fr.parsed.mode == "LOCK" and true_az is not None:
-                st_ui["mav2_track_errs"].append(abs(true_az))
+            sub_dt = t_tick - t_cur
+            if sub_dt > 1e-12:
+                pilot.step(t_tick, sub_dt)
+                imu.record(t_tick)
+                t_cur = t_tick
+
+            saved_t = clock.t_s
+            clock.t_s = t_tick
+            try:
+                t_obj = _tgt_obj_for(st_ui["active_tgt"])
+                true_az = true_el = None
+                if t_obj is not None:
+                    st_t = t_obj.state_at(t_tick)
+                    true_az, true_el = pose.target_angles(st_t["az_world"], st_t["el_world"], t_tick)
+                fr = panel.tick(t_tick, true_az_h=true_az, true_el_h=true_el, record=True)
+                pilot.push_osd_frame(t_tick, fr.text, fr.col, fr.row)
+                if st_ui["phase"] == "lock_fpv1" and fr.parsed.mode == "LOCK" and true_az is not None:
+                    st_ui["fpv1_track_errs"].append(abs(true_az))
+                elif st_ui["phase"] == "relock_mav2" and fr.parsed.mode == "LOCK" and true_az is not None:
+                    st_ui["mav2_track_errs"].append(abs(true_az))
+            finally:
+                clock.t_s = saved_t
+
+        rem_dt = t_now - t_cur
+        if rem_dt > 1e-12:
+            pilot.step(t_now, rem_dt)
+            imu.record(t_now)
 
     rx.on_step = _on_step
 
@@ -1097,13 +1099,19 @@ def scen_scan_lock_full_ui(dsp: PlutoDspC) -> ScenarioResult:
                 if (t_now - st_ui["t_phase"]) >= 2.2:
                     st_ui["done"] = True
 
+    def _sleep(dt: float):
+        dt_f = max(0.0, float(dt))
+        clock.advance(dt_f)
+        if dt_f > 0.0:
+            _on_step(clock.t_s, dt_f)
+
     a = make_scan_lock_args(scan_start=5740.0, scan_stop=5884.0, scan_step=16.0)
     with contextlib.redirect_stdout(io.StringIO()):
         head_app.scan_lock(
             a, oled=panel, panel=panel, log=_log, curves={0.0: cal2},
             rx=rx, imu_obj=imu, cal4=cal4, el_cal=cal_el, el_ref="c",
             now_fn=lambda: clock.t_s,
-            sleep_fn=lambda dt: clock.advance(dt),
+            sleep_fn=_sleep,
             stop_fn=lambda: st_ui["done"] or clock.t_s >= 26.0,
             on_tick=_on_tick,
         )

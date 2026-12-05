@@ -306,15 +306,17 @@ class GeometricChannel:
             st_ph = port.steering_phase(u_los, freq_mhz=freq_mhz)
             v_ports[nm] += los_scale * pol * (10.0 ** (gs_los[nm] / 20.0)) * st_ph * los_ph
 
-        # 2. 2-ray Fresnel RHCP ground bounce (arrives at -psi below horizon!)
-        if self.ground_bounce and tgt_state.get("z", 0.0) > 0.5:
-            x, y, z = float(tgt_state["x"]), float(tgt_state["y"]), float(tgt_state["z"])
+        # 2. 2-ray Fresnel RHCP ground bounce (arrives at -psi below horizon; z is height above helmet)
+        z_rel = float(tgt_state.get("z", 0.0))
+        h_rx = self.rx_height_m
+        if self.ground_bounce and (z_rel + h_rx) > 0.2:
+            x, y = float(tgt_state["x"]), float(tgt_state["y"])
             d_h = max(1.0, math.hypot(x, y))
-            h_rx = self.rx_height_m
-            psi_deg = math.degrees(math.atan2(z + h_rx, d_h))
-            d_dir = math.hypot(d_h, z - h_rx)
-            d_gnd = math.hypot(d_h, z + h_rx)
-            delta_d = d_gnd - d_dir
+            z_ground = max(0.2, z_rel + h_rx)
+            psi_deg = math.degrees(math.atan2(z_ground + h_rx, d_h))
+            d_dir = math.hypot(d_h, z_rel)
+            d_ref = math.hypot(d_h, z_ground + h_rx)
+            delta_d = d_ref - d_dir
             gnd_ph_ang = self.los_phase0 - (2.0 * math.pi * delta_d / lam)
             gamma = fresnel_rhcp_ground(
                 psi_deg, eps_r=self.ground_eps_r,

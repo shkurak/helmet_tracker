@@ -28,8 +28,28 @@ from sim.frontend import (
     make_hmc7992_isolation_matrix,
     quantize_pluto_i16,
 )
-from sim.signals import FS_HZ, freq_shift
+from sim.signals import FS_HZ, cw_tone, shift_anti_alias_2x
 from sim.world import DroneTarget, HelmetPose, SimClock
+
+_P1DB_K = 10.0 ** 0.1 - 1.0  # exact 1 dB gain compression factor (~0.2589254)
+
+
+def _signal_drift_mhz(sig, t0_s: float = 0.0) -> float:
+    return (
+        float(getattr(sig, "freq_drift_mhz", 0.0))
+        + float(getattr(sig, "drift_rate_mhz_per_s", 0.0)) * float(t0_s)
+    )
+
+
+def _signal_half_bw_mhz(sig, t0_s: float = 0.0) -> float:
+    """Estimate one-sided occupied baseband bandwidth (MHz) to guard against 20 MS/s Nyquist wrap."""
+    if hasattr(sig, "half_bw_mhz"):
+        hb = float(sig.half_bw_mhz)
+    elif hasattr(sig, "bw_mhz"):
+        hb = 0.5 * float(sig.bw_mhz)
+    else:
+        hb = 0.5
+    return hb + abs(_signal_drift_mhz(sig, t0_s)) + abs(float(getattr(sig, "offset_mhz", 0.0)))
 
 # Measured 26 Nov PlutoSky R2 internal 40 MHz XO harmonics / fixed spurs: (freq_mhz, power_vs_20MHz_noise_db)
 # Reproduces the 18-128% sweep excess & 0 dB dwell SNR seen in logs/head_scan_20261126_1324 & 1335.
@@ -191,9 +211,10 @@ class VirtualPlutoSnrRx:
                       cmd: int, nfft: int, slot_dur_s: float, imu_fn=None) -> dict:
         imu0 = imu_fn() if imu_fn else None
         t0 = self.clock.t_s
-        t_mid = t0 + 0.5 * (n_samples / FS_HZ)
+        dur_s = n_samples / FS_HZ
+        t_mid = t0 + 0.5 * dur_s
 
-        # Accumulate all targets within +-15 MHz of tune_fc_mhz
+        # Accumulate all targets within +-18.5 MHz of tune_fc_mhz
         y_sig = None
         # Thermal noise power in 20 MHz at current gain (referenced to unit thermal noise before quantize)
         lo_tilt = self.lo_tilt_db * ((tune_fc_mhz - 5800.0) / 160.0)
@@ -201,69 +222,86 @@ class VirtualPlutoSnrRx:
         eff_noise_dbfs = 10.0 * math.log10(10.0 ** (therm_dbfs / 10.0) + 10.0 ** (-66.0 / 10.0))
         noise_penalty_db = eff_noise_dbfs - therm_dbfs  # >= 0 dB when gain is very low
 
-        # Optional out-of-band AD9363 LNA soft compression / desense (incident RF power within +-60 MHz)
+        # Optional out-of-band AD9363 LNA soft compression / desense (exact P1dB, weighted by active burst frac)
         lna_comp = 1.0
         if self.lna_p1db_dbm_at56 is not None:
             p_wb_mw = 0.0
             for tgt in self.targets:
-                if abs(tgt.fc_mhz - tune_fc_mhz) <= 60.0:
-                    st_t = tgt.state_at(t_mid)
-                    v_t = self._port_voltage(tgt, port_name, st_t, t_mid)
-                    p_dbm = st_t["pr_dbm"] + 20.0 * math.log10(max(abs(v_t), 1e-6))
-                    p_wb_mw += 10.0 ** (p_dbm / 10.0)
+                hop_sig = getattr(tgt, "_hop_sig", None)
+                if hop_sig is not None and t0 < hop_sig.hop_t_s < (t0 + dur_s):
+                    f1 = ((hop_sig.hop_t_s - t0) / dur_s) if abs(hop_sig.fc1_mhz - tune_fc_mhz) <= 60.0 else 0.0
+                    f2 = ((t0 + dur_s - hop_sig.hop_t_s) / dur_s) if abs(hop_sig.fc2_mhz - tune_fc_mhz) <= 60.0 else 0.0
+                    act = f1 + f2
+                else:
+                    if abs(tgt.fc_mhz - tune_fc_mhz) > 60.0:
+                        continue
+                    af_fn = getattr(tgt.signal, "active_frac", None)
+                    act = float(af_fn(t0, dur_s)) if callable(af_fn) else 1.0
+                if act <= 0.0:
+                    continue
+                st_t = tgt.state_at(t_mid)
+                v_t = self._port_voltage(tgt, port_name, st_t, t_mid)
+                p_dbm = st_t["pr_dbm"] + 20.0 * math.log10(max(abs(v_t), 1e-6))
+                p_wb_mw += act * (10.0 ** (p_dbm / 10.0))
             p1db_now = self.lna_p1db_dbm_at56 - (self.gain - 56.0)
             p1db_mw = 10.0 ** (p1db_now / 10.0)
-            if p_wb_mw > 0.05 * p1db_mw:
-                lna_comp = 1.0 / math.sqrt(1.0 + p_wb_mw / p1db_mw)
+            if p_wb_mw > 0.0:
+                lna_comp = 1.0 / math.sqrt(1.0 + _P1DB_K * p_wb_mw / p1db_mw)
 
         for tgt in self.targets:
             df_mhz = tgt.fc_mhz - tune_fc_mhz
-            if abs(df_mhz) > 14.5:
+            hop_sig = getattr(tgt, "_hop_sig", None)
+            straddles_hop = (hop_sig is not None and t0 < hop_sig.hop_t_s < (t0 + dur_s))
+            if straddles_hop:
+                if abs(hop_sig.fc1_mhz - tune_fc_mhz) > 18.5 and abs(hop_sig.fc2_mhz - tune_fc_mhz) > 18.5:
+                    continue
+            elif abs(df_mhz) > 18.5:
                 continue
+
             st = tgt.state_at(t_mid)
             v_sel = self._port_voltage(tgt, port_name, st, t_mid)
             # True SNR relative to 20 MHz thermal noise (at boresight = 0 dB)
             snr_20mhz_db = (st["pr_dbm"] - self.noise_dbm) - noise_penalty_db
-            # Sample baseband signal shifted to df_mhz (lo_offset = tune_fc - tgt.fc = -df_mhz)
-            x = tgt.signal.sample(t0, n_samples, lo_offset_mhz=-df_mhz)
-            # Anti-alias protection for signals near Nyquist edge (|df| > 6 MHz): attenuate out-of-band energy
-            if abs(df_mhz) > 6.5 and np.any(x):
-                x_base = tgt.signal.sample(t0, n_samples, lo_offset_mhz=0.0)
-                n = len(x_base)
-                X = np.fft.fft(x_base)
-                X2 = np.zeros(2 * n, dtype=np.complex64)
-                h = n // 2
-                X2[:h] = X[:h]
-                X2[-h:] = X[-h:]
-                x2 = np.fft.ifft(X2) * 2.0
-                ph = (2.0 * math.pi * (df_mhz * 1e6) / (2.0 * FS_HZ)) * np.arange(2 * n, dtype=np.float64)
-                x2s = x2 * (np.cos(ph) + 1j * np.sin(ph)).astype(np.complex64)
-                f2 = np.fft.fftfreq(2 * n, 1.0 / (2.0 * FS_HZ)) / 1e6
-                fc_lpf = 0.5 * self.rf_bw_mhz
-                H2 = (1.0 / np.sqrt(1.0 + (np.abs(f2) / fc_lpf) ** 6)).astype(np.float32) * (np.abs(f2) <= 10.0)
-                x = np.fft.ifft(np.fft.fft(x2s) * H2)[::2].astype(np.complex64)
+
+            if straddles_hop:
+                # Hopping signal splits capture across hop_t_s and anti-aliases each half cleanly
+                x = tgt.signal.sample(t0, n_samples, lo_offset_mhz=-df_mhz)
+            elif getattr(tgt.signal, "native_anti_alias", False):
+                # Frequency-domain bandlimited interferers already mask directly on [-10, +10] MHz without wrap
+                x = tgt.signal.sample(t0, n_samples, lo_offset_mhz=-df_mhz)
+            else:
+                half_bw = _signal_half_bw_mhz(tgt.signal, t0)
+                if abs(df_mhz) + half_bw > 9.8:
+                    # Single call at baseband + brickwall anti-alias shift (no double sample, no double LPF)
+                    drift_now = _signal_drift_mhz(tgt.signal, t0) + float(getattr(tgt.signal, "offset_mhz", 0.0))
+                    x_base = tgt.signal.sample(t0, n_samples, lo_offset_mhz=drift_now)
+                    if np.any(x_base):
+                        x = shift_anti_alias_2x(x_base, df_mhz + drift_now, t0_s=t0)
+                    else:
+                        x = x_base
+                else:
+                    x = tgt.signal.sample(t0, n_samples, lo_offset_mhz=-df_mhz)
             amp = (10.0 ** (snr_20mhz_db / 20.0)) * v_sel * lna_comp
             term = (amp * x).astype(np.complex64)
             y_sig = term if y_sig is None else (y_sig + term)
 
         # Optional Pluto internal 40 MHz XO harmonics / fixed RF spurs (port-independent!)
         if self.pluto_spurs:
-            idx_n = None
+            tau = 2.0 * math.pi
             for f_spur, p_db in self.pluto_spurs:
                 df_sp = f_spur - tune_fc_mhz
                 if abs(df_sp) < 9.6:
-                    if idx_n is None:
-                        idx_n = np.arange(n_samples, dtype=np.float64)
                     amp_sp = 10.0 ** (p_db / 20.0)
-                    ph0 = self.rng.uniform(0.0, 2.0 * math.pi)
-                    ph = (ph0 + (2.0 * math.pi * df_sp * 1e6 / FS_HZ) * idx_n).astype(np.float32)
-                    spur_w = (np.float32(amp_sp) * (np.cos(ph) + 1j * np.sin(ph))).astype(np.complex64)
+                    ph0 = float(self.rng.uniform(0.0, tau))
+                    spur_w = cw_tone(n_samples, df_sp, amp=amp_sp, ph0_rad=ph0)
                     y_sig = spur_w if y_sig is None else (y_sig + spur_w)
 
         # AD9363 analog baseband LPF acts on RF signal + front-end analog noise together (single FFT/IFFT),
         # plus ~15% flat ADC quantization/digital noise floor added after the analog filter.
-        n_ana = (self.rng.standard_normal(n_samples) + 1j * self.rng.standard_normal(n_samples)).astype(np.complex64) * np.float32(math.sqrt(0.85 / 2.0))
-        n_adc = (self.rng.standard_normal(n_samples) + 1j * self.rng.standard_normal(n_samples)).astype(np.complex64) * np.float32(math.sqrt(0.15 / 2.0))
+        s_ana = np.float32(math.sqrt(0.85 / 2.0))
+        s_adc = np.float32(math.sqrt(0.15 / 2.0))
+        n_ana = (self.rng.standard_normal(n_samples, dtype=np.float32) * s_ana) + 1j * (self.rng.standard_normal(n_samples, dtype=np.float32) * s_ana)
+        n_adc = (self.rng.standard_normal(n_samples, dtype=np.float32) * s_adc) + 1j * (self.rng.standard_normal(n_samples, dtype=np.float32) * s_adc)
         y_ana = n_ana if y_sig is None else (y_sig + n_ana)
         if 0.0 < self.rf_bw_mhz < 19.9:
             H = self._lpf_mask(n_samples)
@@ -293,7 +331,11 @@ class VirtualPlutoSnrRx:
         rep["t_cap"] = t_mid
         rep["imu0"] = imu0
         rep["imu1"] = imu1
-        rep["cap_us"] = int(round(actual_dur * 1e6))
+        # Keep cap_us near Pluto DMA duration; put Pi/USB jitter & stall overhead in slot_ms (matching PlutoSnrClient)
+        rep["cap_us"] = int(round(dur_s * 1e6))
+        rep["slot_ms"] = round(actual_dur * 1e3, 2)
+        if "spec" in rep:
+            rep["spec"] = np.asarray(rep["spec"], dtype=np.float64)
         return rep
 
     def sweep_step(self, fc_mhz: float, bins):

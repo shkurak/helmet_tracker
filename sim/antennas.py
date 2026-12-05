@@ -4,7 +4,7 @@ Coordinate & sign conventions (matching AGENTS.md & src/head_app.py):
   - Helmet frame: +x = forward, +y = left, +z = up
   - Azimuth `az_deg`: + = target to the LEFT (matches head_app internal bearing / C3 pan)
   - Elevation `el_deg`: + = target ABOVE helmet front
-  - Inverted-T ports: az0 (R) at -splay, c (C) at 0, az1 (L) at +splay, el (U) at (0, +el_tilt)
+  - Inverted-T ports (HMC7992 RF1..RF4 = R, U, C, L): az0 (R) at -splay, el (U) at (0, +el_tilt), c (C) at 0, az1 (L) at +splay
 """
 from __future__ import annotations
 
@@ -71,19 +71,24 @@ class MaplePatch2D:
             return cls.canonical()
         g = json.loads(p.read_text())
         pts = g["points"]
+        src_az = float(g.get("src_az", 0.0))
         src_elev = float(g.get("src_elev", 0.0))
         upside = bool(g.get("upside_down", False))
 
+        def _pt_az(pt: dict) -> float:
+            pan = float(pt["pan"])
+            return round((pan - src_az) if upside else (src_az - pan), 1)
+
         tilts = sorted(set(round(float(pt["tilt"]), 1) for pt in pts))
-        pans = np.array(sorted(set(round(float(pt["pan"]), 1) for pt in pts)), dtype=np.float64)
+        azs = np.array(sorted(set(_pt_az(pt) for pt in pts)), dtype=np.float64)
         el_rows = []
         mat = []
         for t in tilts:
-            sub = {round(float(pt["pan"]), 1): pt for pt in pts if round(float(pt["tilt"]), 1) == t}
+            sub = {_pt_az(pt): pt for pt in pts if round(float(pt["tilt"]), 1) == t}
             els = [-(src_elev - float(pt["pitch"])) if upside else (src_elev - float(pt["pitch"]))
                    for pt in sub.values()]
             el_rows.append(float(np.median(els)))
-            mat.append([float(sub[a]["snr_el"]) for a in pans])
+            mat.append([float(sub[a]["snr_el"]) for a in azs])
 
         el_arr = np.array(el_rows, dtype=np.float64)
         order = np.argsort(el_arr)
@@ -95,17 +100,21 @@ class MaplePatch2D:
         # distance swing on the top-mounted snr_el patch, while preserving all real 2D azimuth
         # sidelobes, null depths, and el-dependent horizontal asymmetry from the measured grid).
         mid_row = int(np.argmin(np.abs(el_arr - 5.0)))
-        near = np.abs(pans) <= 20.0
+        near = np.abs(azs) <= 20.0
         w = 10.0 ** ((grid[mid_row, near] - float(np.max(grid[mid_row, near]))) / 10.0)
-        az_center = float(np.sum(pans[near] * w) / np.sum(w))
-        pans_centered = pans - az_center
+        az_center = float(np.sum(azs[near] * w) / np.sum(w))
+        az_centered = azs - az_center
         el_centered = el_arr - 10.0  # nominal el_ant tilt relative to helmet front
 
         for r_i, el_loc in enumerate(el_centered):
             row_peak = float(np.max(grid[r_i, near]))
             target_peak = float(np.interp(abs(el_loc), _CANON_THETA, _CANON_GAIN_DB))
             grid[r_i, :] = (grid[r_i, :] - row_peak) + target_peak
-        return cls(az_grid=pans_centered, el_grid=el_centered, gain_2d=grid, name=f"measured_2d:{p.name}")
+        inst = cls(az_grid=az_centered, el_grid=el_centered, gain_2d=grid, name=f"measured_2d:{p.name}")
+        # Re-normalize strictly so boresight gain_db(0, 0, 0) == 0.0 dB while preserving relative 2D shape
+        g0 = inst.gain_db(0.0, 0.0, 0.0)
+        inst.gain_2d = inst.gain_2d - g0
+        return inst
 
     def gain_db(self, az_loc_deg: float, el_loc_deg: float, theta_deg: float) -> float:
         """Return single-patch gain (dB relative to boresight = 0 dB)."""
@@ -205,9 +214,12 @@ class AntennaArray:
         """Return {port_name: gain_db} for a target at helmet-frame (az_deg, el_deg) and `freq_mhz`."""
         u = _unit_vec(az_deg, el_deg)
         az_wrap = ((az_deg + 180.0) % 360.0) - 180.0
+        # 3D angle from helmet forward +x: continuous everywhere on S^2, identical to |az_wrap| at el=0,
+        # and vanishing cleanly near zenith/nadir (u[0] -> 0 -> rear_ang -> 90 deg -> rear_frac = 0).
+        rear_ang = math.degrees(math.acos(max(-1.0, min(1.0, float(u[0])))))
         rear_frac = 0.0
-        if self.head_shadow and abs(az_wrap) > 100.0:
-            rear_frac = min(1.0, (abs(az_wrap) - 100.0) / 40.0)
+        if self.head_shadow and rear_ang > 100.0:
+            rear_frac = min(1.0, (rear_ang - 100.0) / 40.0)
         rear_loss = -8.0 * rear_frac
         f_scale = float(freq_mhz) / 5800.0  # higher freq -> slightly narrower physical patch beam
         df_100 = (float(freq_mhz) - 5800.0) / 100.0
@@ -244,7 +256,7 @@ class AntennaArray:
             cal4 = _trim_cal4(angs, g_r - g_c, g_l - g_c)
             els = np.arange(el_span[0], el_span[1] + 1e-6, 1.0)
             d_el = np.array([self.gains_db(0.0, float(e))["el"] - self.gains_db(0.0, float(e))["c"] for e in els])
-            cal_el = df_live.monotonic(els, d_el, "sim_el_4ant")
+            cal_el = df_live.monotonic_increasing(els, d_el, "sim_el_4ant")
             return cal4, cal_el
         else:
             g_r = np.array([self.gains_db(float(a), cal_el_deg)["az0"] for a in angs])
@@ -255,7 +267,7 @@ class AntennaArray:
                 self.gains_db(0.0, float(e))["el"] - 0.5 * (self.gains_db(0.0, float(e))["az0"] + self.gains_db(0.0, float(e))["az1"])
                 for e in els
             ])
-            cal_el = df_live.monotonic(els, d_el, "sim_el_3ant")
+            cal_el = df_live.monotonic_increasing(els, d_el, "sim_el_3ant")
             return cal2, cal_el
 
     def simulate_table_cal(self, az_step: float = 5.0, el_rows: tuple[float, ...] = (-10.0, 0.0, 10.0, 20.0, 30.0),
@@ -308,7 +320,7 @@ class AntennaArray:
             el_angs.append(float(e))
             el_vals.append(d_e)
 
-        cal_el = df_live.monotonic(np.array(el_angs), np.array(el_vals), "sim_table_el")
+        cal_el = df_live.monotonic_increasing(np.array(el_angs), np.array(el_vals), "sim_table_el")
         if "c" in self.ports:
             cal4 = _trim_cal4(angs, np.array(rc_list), np.array(lc_list))
             return cal4, cal_el
@@ -338,7 +350,11 @@ def inverted_t_array(splay_deg: float = 30.0, el_tilt_deg: float = 25.0,
                      rear_ripple_db: float = 1.5,
                      rear_c_shadow_db: float = 0.0,
                      rear_seed: int | None = None) -> AntennaArray:
-    """Build 4-antenna Inverted-T array: R (-splay), C (0), L (+splay), U (0 az, +el_tilt)."""
+    """Build 4-antenna Inverted-T array in HMC7992 RF1..RF4 order (`R,U,C,L`): az0, el, c, az1.
+
+    Matches `head_app.DEFAULT_SP4T_MAP` (`docs/HMC7992.pdf` Fig. 4 & 8-12): separates `(R, L)` onto
+    opposite top QFN corners `(RF1, RF4)` and `(U, C)` onto opposite bottom QFN corners `(RF2, RF3)`.
+    """
     go = gain_offsets or {}
     se = squint_errors or {}
     bs = bw_scales or {}
@@ -346,12 +362,12 @@ def inverted_t_array(splay_deg: float = 30.0, el_tilt_deg: float = 25.0,
     ports = [
         AntennaPort("az0", -splay_deg + se.get("az0", 0.0), 0.0, go.get("az0", 0.0), (0.00, -0.075, 0.00),
                     bw_scale=bs.get("az0", 1.0), freq_slope_db_per_100mhz=fs.get("az0", 0.0)),
+        AntennaPort("el",   0.0       + se.get("el",  0.0), el_tilt_deg, go.get("el", 0.0), (0.01, 0.000, 0.085),
+                    bw_scale=bs.get("el",  1.0), freq_slope_db_per_100mhz=fs.get("el",  0.0)),
         AntennaPort("c",    0.0       + se.get("c",   0.0), 0.0, go.get("c",   0.0), (0.02,  0.000, 0.00),
                     bw_scale=bs.get("c",   1.0), freq_slope_db_per_100mhz=fs.get("c",   0.0)),
         AntennaPort("az1", +splay_deg + se.get("az1", 0.0), 0.0, go.get("az1", 0.0), (0.00, +0.075, 0.00),
                     bw_scale=bs.get("az1", 1.0), freq_slope_db_per_100mhz=fs.get("az1", 0.0)),
-        AntennaPort("el",   0.0       + se.get("el",  0.0), el_tilt_deg, go.get("el", 0.0), (0.01, 0.000, 0.085),
-                    bw_scale=bs.get("el",  1.0), freq_slope_db_per_100mhz=fs.get("el",  0.0)),
     ]
     return AntennaArray(
         ports, pattern=pattern, head_shadow=head_shadow,

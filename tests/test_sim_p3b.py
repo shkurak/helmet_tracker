@@ -51,7 +51,7 @@ from sim.validate_real import (
     load_real_room_cal,
 )
 from sim.virtual_rx import VirtualPlutoSnrRx
-from sim.world import DroneTarget, HelmetPose, SimClock
+from sim.world import DroneTarget, HelmetPose, RealBmi160Sim, SimClock
 
 
 class TestRoomCal(unittest.TestCase):
@@ -542,6 +542,154 @@ class TestMissionsP3B(unittest.TestCase):
         self.assertEqual(sel_m12.offset_mhz, +4.0)
         self.assertEqual(sel_m12.flips, 0)
         self.assertGreater(float(np.median(snrs_m12)), 18.0)
+
+    def test_mavic_hopping_small_hop_and_hop_into_tuned_fc(self):
+        """[L-4][M-3][M-5] Mid-capture hops of any size (including hopping INTO tune_fc) + RcUplinkBurstSignal PSD/active_frac."""
+        # 1. Small hop (5780 -> 5786 MHz, +6 MHz) mid-capture via sample_at_tuned_offset
+        hop_sm = MavicHoppingSignal(fc1_mhz=5780.0, fc2_mhz=5786.0, hop_t_s=1.0005, preload_s=0.1)
+        x_sm = hop_sm.sample_at_tuned_offset(1.0, 20_000, lo_offset_mhz=0.0)
+        # First half is centered at 0 MHz (symmetric); second half shifted to +6 MHz (upper half louder than lower half)
+        f = np.fft.fftfreq(10_000, 1.0 / FS_HZ) / 1e6
+        S2 = np.abs(np.fft.fft(x_sm[10_000:])) ** 2
+        hi_p = float(np.mean(S2[(f >= 2.0) & (f <= 8.0)]))
+        lo_p = float(np.mean(S2[(f >= -8.0) & (f <= -4.0)]))
+        self.assertGreater(10.0 * math.log10(hi_p / max(lo_p, 1e-18)), 15.0)
+
+        # 2. Mid-capture hop INTO tune_fc = 5820 MHz (from 5780 -> 5820 at t=1.0005)
+        hop_in = MavicHoppingSignal(fc1_mhz=5780.0, fc2_mhz=5820.0, hop_t_s=1.0005, preload_s=0.1)
+        # Receiver tuned to 5820 MHz -> lo_offset = tune_fc - current_fc(t0=1.0) = 5820 - 5780 = +40 MHz
+        x_in = hop_in.sample_at_tuned_offset(1.0, 20_000, lo_offset_mhz=+40.0)
+        self.assertEqual(float(np.max(np.abs(x_in[:9000]))), 0.0)
+        self.assertGreater(float(np.sqrt(np.mean(np.abs(x_in[11000:]) ** 2))), 0.2)
+
+        # Also verify VirtualPlutoSnrRx detects a mid-capture hop INTO tune_fc (does not skip target!)
+        arr = inverted_t_array(splay_deg=30.0, el_tilt_deg=25.0, pattern=MaplePatch2D.canonical())
+        pose = HelmetPose()
+        clk = SimClock(1.0)
+        hop_rx = MavicHoppingSignal(fc1_mhz=5780.0, fc2_mhz=5820.0, hop_t_s=1.003, preload_s=0.2)
+        tgt = hop_rx.make_target("mav_in", lambda t: (250.0, 0.0, 20.0), clk, tx_power_dbm=25.0, k_db=20.0)
+        rx = VirtualPlutoSnrRx(self.dsp, arr, pose, [tgt], clk, isolation_db=99.0, gain=52, seed=4)
+        rep = rx._capture_slot("c", 5820.0, 240_000, 2, 512, slot_dur_s=0.0305)  # CMD_MAVIC: 9 ms of Mavic in 12 ms slot
+        self.assertGreater(rep["contrast"], 10.0)
+
+        # 3. RcUplinkBurstSignal active_frac and constant PSD under partial Nyquist clipping
+        rc = RcUplinkBurstSignal(burst_ms=2.0, period_ms=20.0, bw_mhz=12.0, phase_offset_s=0.0, seed=9)
+        self.assertAlmostEqual(rc.active_frac(0.0, 0.002), 1.0, delta=1e-6)
+        self.assertAlmostEqual(rc.active_frac(0.005, 0.002), 0.0, delta=1e-6)
+        self.assertAlmostEqual(rc.active_frac(0.001, 0.002), 0.5, delta=1e-6)
+        rc_cont = RcUplinkBurstSignal(burst_ms=20.0, period_ms=20.0, bw_mhz=12.0, phase_offset_s=0.0, seed=10)
+        n = 65536
+        f2 = np.fft.fftfreq(n, 1.0 / FS_HZ) / 1e6
+        probe = (f2 >= 1.5) & (f2 <= 4.5)
+        x0 = rc_cont.sample(0.0, n, lo_offset_mhz=0.0)
+        xc = rc_cont.sample(0.0, n, lo_offset_mhz=-7.0)
+        p0 = float(np.mean(np.abs(np.fft.fft(x0))[probe] ** 2))
+        pc = float(np.mean(np.abs(np.fft.fft(xc))[probe] ** 2))
+        self.assertAlmostEqual(10.0 * math.log10(pc / max(p0, 1e-18)), 0.0, delta=0.5)
+
+    def test_scan_lock_with_real_bmi160_imu_and_live_sleep_hook(self):
+        """[L-5][H-3] Exact production head_app.scan_lock() with imu=True + RealBmi160Sim + sleep advancing pilot/IMU/OSD."""
+        arr = inverted_t_array(splay_deg=30.0, el_tilt_deg=25.0, pattern=MaplePatch2D.canonical())
+        cal4, cal_el = arr.build_analytic_cals()
+        angs = np.arange(-50.0, 50.1, 2.0)
+        ddbs = np.array([arr.gains_db(float(a), 0.0)["az0"] - arr.gains_db(float(a), 0.0)["az1"] for a in angs])
+        cal2 = df_live.monotonic(angs, ddbs, "test_imu_2ant")
+
+        pose = HelmetPose(heading_deg=0.0, pitch_deg=0.0, roll_deg=0.0)
+        clock = SimClock(0.0)
+        imu = RealBmi160Sim(
+            pose, clock, mount="-y+x+z", odr_hz=200.0, fifo_drain_s=0.020,
+            gyro_bias_dps=(0.0, 0.0, 0.0), gyro_noise_dps=0.05, gscale_err=1.0,
+            acc_noise_g=0.01, skew_ms=4.0, seed=401,
+        )
+        panel = VirtualPanel(clock=clock, hz=50.0, cross_snap=True, b2_init=0)
+        pilot = OsdQuantizedPilot(
+            pose, lag_s=0.22, kp_az=3.0, max_rate_dps=160.0, max_accel_dps2=800.0,
+            el_step_dps=22.0, search_enabled=False, roll_from_turn=6.0, max_roll_deg=12.0,
+        )
+        # FPV target at +20 deg LEFT, +12 deg UP
+        tgt = DroneTarget(
+            "fpv", "fpv", 5806.0, PalFmSignal(seed=402),
+            lambda t: (400.0, +145.0, 90.0), tx_power_dbm=26.0, k_db=12.0, speed_mps=8.0,
+        )
+        rx = VirtualPlutoSnrRx(
+            self.dsp, arr, pose, [tgt], clock, sweep_ants=("az0", "az1", "c"),
+            isolation_db=28.0, gain=56, seed=403,
+        )
+
+        # Inject one transient check() error to confirm _sleep drives _on_step (OSD + IMU stay live across sleep!)
+        orig_check = rx.check
+        tripped = {"v": False}
+
+        def _check_once():
+            if not tripped["v"]:
+                tripped["v"] = True
+                raise RuntimeError("transient test error")
+            return orig_check()
+
+        rx.check = _check_once
+
+        osd_dt = 1.0 / 50.0
+        st = dict(t_next_osd=0.0, locked=False, t_lock=0.0, done=False, sleep_osd_frames=0)
+
+        def _on_step(t_now: float, dt_s: float):
+            t_cur = t_now - dt_s
+            while st["t_next_osd"] <= t_now + 1e-9:
+                t_tick = st["t_next_osd"]
+                st["t_next_osd"] += osd_dt
+                sub_dt = t_tick - t_cur
+                if sub_dt > 1e-12:
+                    pilot.step(t_tick, sub_dt)
+                    imu.record(t_tick)
+                    t_cur = t_tick
+                saved_t = clock.t_s
+                clock.t_s = t_tick
+                try:
+                    st_t = tgt.state_at(t_tick)
+                    az_h, el_h = pose.target_angles(st_t["az_world"], st_t["el_world"], t_tick)
+                    fr = panel.tick(t_tick, true_az_h=az_h, true_el_h=el_h, record=True)
+                    pilot.push_osd_frame(t_tick, fr.text, fr.col, fr.row)
+                finally:
+                    clock.t_s = saved_t
+            rem_dt = t_now - t_cur
+            if rem_dt > 1e-12:
+                pilot.step(t_now, rem_dt)
+                imu.record(t_now)
+
+        rx.on_step = _on_step
+
+        def _sleep(dt: float):
+            n_before = len(panel.history)
+            clock.advance(dt)
+            if dt > 0.0:
+                _on_step(clock.t_s, dt)
+            st["sleep_osd_frames"] += len(panel.history) - n_before
+
+        def _on_tick(s):
+            t = float(s["t"])
+            if not st["locked"] and s["sweeps"] >= 1 and s["srcs"]:
+                panel.set_b2(1, t)
+                st["locked"] = True
+                st["t_lock"] = t
+            elif st["locked"] and (t - st["t_lock"]) >= 3.2:
+                st["done"] = True
+
+        a = make_scan_lock_args(scan_start=5760.0, scan_stop=5856.0, scan_step=16.0, imu=True, imu_tau=0.15)
+        with contextlib.redirect_stdout(io.StringIO()):
+            head_app.scan_lock(
+                a, oled=panel, panel=panel, log=lambda **k: None, curves={0.0: cal2},
+                rx=rx, imu_obj=imu, cal4=cal4, el_cal=cal_el, el_ref="c",
+                now_fn=lambda: clock.t_s, sleep_fn=_sleep,
+                stop_fn=lambda: st["done"] or clock.t_s >= 12.0, on_tick=_on_tick,
+            )
+
+        self.assertTrue(st["done"])
+        self.assertGreaterEqual(st["sleep_osd_frames"], 45)  # 1.0 s virtual sleep pumped ~50 live OSD ticks!
+        # Pilot turned head LEFT (heading -> -20 deg) and IMU tracked heading accurately via RealBmi160Sim
+        st_end = tgt.state_at(clock.t_s)
+        az_end, _ = pose.target_angles(st_end["az_world"], st_end["el_world"], clock.t_s)
+        self.assertLess(abs(az_end), 6.0)
+        self.assertAlmostEqual(imu.read(clock.t_s)["heading"], pose.heading_deg, delta=2.0)
 
 
 if __name__ == "__main__":

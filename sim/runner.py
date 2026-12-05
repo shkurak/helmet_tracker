@@ -125,10 +125,7 @@ def run_lock_mission(
     brgs, els = [], []
     last_el = None
     was_weak = True
-    bad_fit = 0
-    good_fit = 0
-    has_front_lock = False
-    prev_acq_ang = None
+    gate = head_app.FrontLockGate()
     n_upd = 0
 
     # Metrics logged at both RF updates and 50 Hz live OSD ticks
@@ -149,47 +146,62 @@ def run_lock_mission(
 
     def _on_step(t_now: float, dt_s: float):
         nonlocal rear_samples, false_rear_locks
-        # Advance pilot smoothly during each capture slot and sample live 50 Hz OSD
-        if pilot is not None:
-            pilot.step(t_now, dt_s, searching=(search_when_weak and state["weak"]))
-        imu.record(t_now)
-
-        while t_now >= state["t_next_osd"]:
+        # Sub-step chronologically across every 50 Hz OSD tick so pilot, IMU, pose, and truth stay synchronized
+        t_cur = t_now - dt_s
+        while state["t_next_osd"] <= t_now + 1e-9:
             t_tick = state["t_next_osd"]
             state["t_next_osd"] += osd_dt
-            h = imu.read(t_tick)
-            st_tgt = primary_tgt.state_at(t_tick)
-            true_az_h, true_el_h = pose.target_angles(st_tgt["az_world"], st_tgt["el_world"], t_tick)
-
-            if state["weak"]:
+            sub_dt = t_tick - t_cur
+            if sub_dt > 1e-12:
                 if pilot is not None:
-                    pilot.push_osd(t_tick, None, None)
-                if abs(true_az_h) > 125.0:
-                    rear_samples += 1
-            else:
-                if use_world_tracker and tracker.world_az is not None:
-                    live_az, live_el = tracker.live(h["heading"], h.get("pitch"), h.get("roll"))
-                    if cal_el is None:
-                        live_el = None
+                    pilot.step(t_tick, sub_dt, searching=(search_when_weak and state["weak"]))
+                imu.record(t_tick)
+                t_cur = t_tick
+
+            saved_t = clock.t_s
+            clock.t_s = t_tick
+            try:
+                h = imu.read(t_tick)
+                st_tgt = primary_tgt.state_at(t_tick)
+                true_az_h, true_el_h = pose.target_angles(st_tgt["az_world"], st_tgt["el_world"], t_tick)
+
+                if state["weak"]:
+                    if pilot is not None:
+                        pilot.push_osd(t_tick, None, None)
+                    if abs(true_az_h) > 125.0:
+                        rear_samples += 1
                 else:
-                    live_az = state["shown_az"]
-                    live_el = state["shown_el"]
-                if pilot is not None:
-                    pilot.push_osd(t_tick, live_az, live_el)
+                    if use_world_tracker and tracker.world_az is not None:
+                        live_az, live_el = tracker.live(h["heading"], h.get("pitch"), h.get("roll"))
+                        if cal_el is None:
+                            live_el = None
+                    else:
+                        live_az = state["shown_az"]
+                        live_el = state["shown_el"]
+                    if pilot is not None:
+                        pilot.push_osd(t_tick, live_az, live_el)
 
-                if abs(true_az_h) > 125.0:
-                    rear_samples += 1
-                    false_rear_locks += 1
+                    if abs(true_az_h) > 125.0:
+                        rear_samples += 1
+                        false_rear_locks += 1
 
-                if live_az is not None:
-                    err = abs(wrap180(live_az - true_az_h))
-                    if abs(true_az_h) <= 40.0:
-                        osd_az_errs_wide.append(err)
-                    if abs(true_az_h) <= 25.0:
-                        osd_az_errs_in.append(err)
-                    head_point_errs.append(abs(true_az_h))
-                if live_el is not None and abs(true_az_h) <= 25.0:
-                    osd_el_errs.append(abs(live_el - true_el_h))
+                    if live_az is not None:
+                        err = abs(wrap180(live_az - true_az_h))
+                        if abs(true_az_h) <= 40.0:
+                            osd_az_errs_wide.append(err)
+                        if abs(true_az_h) <= 25.0:
+                            osd_az_errs_in.append(err)
+                        head_point_errs.append(abs(true_az_h))
+                    if live_el is not None and abs(true_az_h) <= 25.0:
+                        osd_el_errs.append(abs(live_el - true_el_h))
+            finally:
+                clock.t_s = saved_t
+
+        rem_dt = t_now - t_cur
+        if rem_dt > 1e-12:
+            if pilot is not None:
+                pilot.step(t_now, rem_dt, searching=(search_when_weak and state["weak"]))
+            imu.record(t_now)
 
     prev_hook = rx.on_step
     rx.on_step = _on_step
@@ -230,7 +242,7 @@ def run_lock_mission(
                 bad = is_weak("mav", contrast=best_r["contrast"])
 
             h_mid, p_mid, r_mid = head_app.burst_imu_pose(reps_out, fpv=fpv)
-            if has_front_lock and use_world_tracker and tracker.world_az is not None and head_app.burst_imu_torn(reps_out, fpv=fpv):
+            if gate.has_front_lock and use_world_tracker and tracker.world_az is not None and head_app.burst_imu_torn(reps_out, fpv=fpv):
                 t_now = clock.t_s
                 st_tgt = primary_tgt.state_at(t_now)
                 true_az_h, _ = pose.target_angles(st_tgt["az_world"], st_tgt["el_world"], t_now)
@@ -252,57 +264,25 @@ def run_lock_mission(
                 ang4, side4, res_db = head_app.angle_from_4ant(
                     cal4, d_rc, d_lc, snr_by["az0"], snr_by["az1"], snr_by["c"], return_res=True
                 )
-                res_thr = head_app.sidelobe_res_thr(snr_best)
 
                 def _check_ovh():
                     if "el" in lvl_by:
-                        return head_app.is_overhead_4ant(lvl_by)
+                        return head_app.is_overhead_4ant(lvl_by), lvl_by
                     probe_ants = ["el", "c", "el"] if fpv else ["el", "c"]
                     el_reps = rx.lock_burst(
                         probe_ants, target_kind, target_fc_mhz, n_samp,
                         nfft=512, imu_fn=imu.read, fpv_offset_mhz=cur_lo_off,
                     )
                     _, el_lvl = head_app.summarize_lock_burst(reps_out + el_reps, fpv)
-                    return head_app.is_overhead_4ant(el_lvl)
+                    return head_app.is_overhead_4ant(el_lvl), el_lvl
 
-                if not has_front_lock:
-                    acq_thr = res_thr - head_app.ACQUIRE_RES_MARGIN_DB
-                    fit_ok = (res_db <= acq_thr and ang4 is not None and abs(ang4) <= head_app.ACQUIRE_MAX_AZ_DEG)
-                    if fit_ok and good_fit > 0 and prev_acq_ang is not None and abs(ang4 - prev_acq_ang) > head_app.ACQUIRE_MAX_JUMP_DEG:
-                        good_fit = 0
-                    if fit_ok:
-                        bad_fit = 0
-                        good_fit += 1
-                        prev_acq_ang = ang4
-                        if good_fit >= 2:
-                            has_front_lock = True
-                        else:
-                            bad = True
-                            acquiring = True
-                    else:
-                        bad_fit += 1
-                        good_fit = 0
-                        prev_acq_ang = None
-                        bad = True
-                        if _check_ovh():
-                            overhead_rej = True
-                        else:
-                            sidelobe_rej = True
-                else:
-                    if res_db > res_thr:
-                        bad_fit += 1
-                        good_fit = 0
-                        if bad_fit >= head_app.SIDELOBE_STREAK:
-                            bad = True
-                            if _check_ovh():
-                                overhead_rej = True
-                            else:
-                                sidelobe_rej = True
-                        else:
-                            coast = True
-                    else:
-                        bad_fit = 0
-                        good_fit += 1
+                gst = gate.step(ang4, res_db, snr_best, check_ovh_fn=_check_ovh, d_rc=d_rc, d_lc=d_lc, fpv=fpv)
+                coast = gst["coast"]
+                if not gst["locked"]:
+                    bad = True
+                    acquiring = gst["acquiring"]
+                    overhead_rej = gst["overhead"]
+                    sidelobe_rej = gst["sidelobe"]
                 ang = ang4 if ang4 is not None else (edge if side4 == "R" else -edge)
 
             weak_flags.append((t_now, bad))
@@ -310,10 +290,8 @@ def run_lock_mission(
 
             if bad:
                 brgs, els, last_el = [], [], None
-                bad_fit, has_front_lock = 0, False
                 if not sidelobe_rej and not overhead_rej and not acquiring:
-                    good_fit = 0
-                    prev_acq_ang = None
+                    gate.reset()
                 tracker.reset()
                 was_weak = True
                 state["weak"] = True
@@ -415,7 +393,7 @@ def scen_band_scan_multi(dsp: PlutoDspC) -> ScenarioResult:
     fpv_sig = RealIqReplay(DEFAULT_REAL_FPV, preload_s=1.0) if DEFAULT_REAL_FPV.exists() else PalFmSignal(seed=11)
     fpv_t = DroneTarget("fpv", "fpv", 5806.0, fpv_sig, lambda t: (450.0, 60.0, 40.0), tx_power_dbm=26.0)
     mav_sig = RealIqReplay(DEFAULT_REAL_MAVIC, preload_s=1.0) if DEFAULT_REAL_MAVIC.exists() else PalFmSignal(seed=12)
-    mav_t = DroneTarget("mav", "mav", 5780.0, mav_sig, lambda t: (420.0, -50.0, 50.0), tx_power_dbm=25.0, sig_bw_cal_db=0.0)
+    mav_t = DroneTarget("mav", "mav", 5780.0, mav_sig, lambda t: (420.0, -50.0, 50.0), tx_power_dbm=25.0)
     burst_t = DroneTarget("burst", "burst", 5840.0, WifiBurstInterferer(period_ms=6.0, duty_ms=0.6, bw_mhz=6.0),
                           lambda t: (300.0, 0.0, 20.0), tx_power_dbm=26.0, k_db=12.0, speed_mps=0.0, prop_dip_db=0.0)
     rx = VirtualPlutoSnrRx(dsp, arr, pose, [fpv_t, mav_t, burst_t], clock, isolation_db=28.0, gain=56, seed=101)
@@ -587,7 +565,7 @@ def scen_mavic_o3_full_pipeline(dsp: PlutoDspC) -> ScenarioResult:
     mav_sig = RealIqReplay(DEFAULT_REAL_MAVIC, preload_s=1.5)
     tgt = DroneTarget("mav", "mav", 5780.0, mav_sig,
                       make_flyby_trajectory(450.0, 22.0, -180.0, 45.0, 2.0),
-                      tx_power_dbm=25.0, k_db=7.0, speed_mps=22.0, prop_dip_db=0.5, bank_deg=15.0, sig_bw_cal_db=0.0)
+                      tx_power_dbm=25.0, k_db=7.0, speed_mps=22.0, prop_dip_db=0.5, bank_deg=15.0)
     rx = VirtualPlutoSnrRx(dsp, arr, pose, [tgt], clock, isolation_db=28.0, gain=56, seed=107)
     agc = head_app.AutoGain(rx, rx, top=56, bottom=20)
     found, _ = run_blind_band_scan(rx, agc=agc, start=5750.0, stop=5810.0, step=18.0)
@@ -605,7 +583,7 @@ def scen_mavic_o3_full_pipeline(dsp: PlutoDspC) -> ScenarioResult:
 
 
 def scen_adjacent_fpv_stress(dsp: PlutoDspC) -> ScenarioResult:
-    """8. Standard adjacent FPV pilot (+20 MHz, equal power, az=+20°) during 500 m flyby."""
+    """8. Adjacent FPV pilot (+12 MHz, equal power, az=+20°, with I/Q image + LNA P1dB) during 500 m flyby."""
     arr, cal4, cal_el = _make_helmet_array(measured=True)
     pose = HelmetPose()
     clock = SimClock(1.0)
@@ -613,16 +591,19 @@ def scen_adjacent_fpv_stress(dsp: PlutoDspC) -> ScenarioResult:
     tgt = DroneTarget("fpv_main", "fpv", 5806.0, PalFmSignal(seed=81),
                       make_flyby_trajectory(500.0, 35.0, -300.0, 30.0, 3.0),
                       tx_power_dbm=26.0, k_db=7.0, speed_mps=35.0)
-    adj = DroneTarget("fpv_adj", "fpv", 5826.0, PalFmSignal(seed=82),
-                      lambda t: (480.0, 175.0, 40.0),  # +20 deg left, equal power, +20 MHz away
+    adj = DroneTarget("fpv_adj", "fpv", 5818.0, PalFmSignal(seed=82),
+                      lambda t: (480.0, 175.0, 40.0),  # +20 deg left, equal power, +12 MHz away (hits +8 MHz noise win)
                       tx_power_dbm=26.0, k_db=7.0, speed_mps=20.0)
-    rx = VirtualPlutoSnrRx(dsp, arr, pose, [tgt, adj], clock, isolation_db=28.0, gain=56, seed=108)
+    rx = VirtualPlutoSnrRx(
+        dsp, arr, pose, [tgt, adj], clock, isolation_db=28.0,
+        iq_image_dbc=-28.0, lna_p1db_dbm_at56=-28.0, gain=56, seed=108,
+    )
     agc = head_app.AutoGain(rx, rx, top=56, bottom=20)
     m = run_lock_mission(rx, imu, pose, clock, cal4, cal_el, "fpv", 5806.0, tgt, duration_s=11.0, agc=agc)
     ok = (m["osd_wide_med"] < 4.5) and (m["osd_wide_p90"] < 11.5)
     return ScenarioResult(
         "adjacent_fpv_stress", ok,
-        f"adj=+20MHz | OSD -40..40={m['osd_wide_med']:.1f}/{m['osd_wide_p90']:.1f}° | -25..25={m['osd_in_med']:.1f}/{m['osd_in_p90']:.1f}°",
+        f"adj=+12MHz (lo={m['lo_off']:+.0f}MHz flips={m['lo_flips']}) | OSD -40..40={m['osd_wide_med']:.1f}/{m['osd_wide_p90']:.1f}° | -25..25={m['osd_in_med']:.1f}/{m['osd_in_p90']:.1f}°",
         m,
     )
 
@@ -680,13 +661,14 @@ def scen_high_el_and_360_map(dsp: PlutoDspC) -> ScenarioResult:
                         pass_both = False
                         continue
                     seen_snr = True
+                    d_rc = lvl_by["az0"] - lvl_by["c"]
+                    d_lc = lvl_by["az1"] - lvl_by["c"]
                     ang4, _, res = head_app.angle_from_4ant(
-                        cal4, lvl_by["az0"] - lvl_by["c"], lvl_by["az1"] - lvl_by["c"],
+                        cal4, d_rc, d_lc,
                         snr_by["az0"], snr_by["az1"], snr_by["c"], return_res=True,
                     )
                     last_res = res
-                    acq_thr = head_app.sidelobe_res_thr(snr_best) - head_app.ACQUIRE_RES_MARGIN_DB
-                    fit_ok = (res <= acq_thr and ang4 is not None and abs(ang4) <= head_app.ACQUIRE_MAX_AZ_DEG)
+                    fit_ok = head_app.acquire_fit_ok(ang4, res, snr_best, d_rc=d_rc, d_lc=d_lc)
                     if fit_ok and prev_ang is not None and abs(ang4 - prev_ang) > head_app.ACQUIRE_MAX_JUMP_DEG:
                         fit_ok = False
                     if not fit_ok:
@@ -825,7 +807,7 @@ def scen_agc_boundary_hunting(dsp: PlutoDspC) -> ScenarioResult:
         tgt_b = DroneTarget(
             "mav_hunt", "mav", 5780.0, mav_sig,
             lambda t: (195.0 + 15.0 * math.sin(0.8 * t), 10.0 * math.cos(0.7 * t), 30.0),
-            tx_power_dbm=25.0, k_db=5.5, speed_mps=18.0, prop_dip_db=0.5, bank_deg=20.0, sig_bw_cal_db=0.0,
+            tx_power_dbm=25.0, k_db=5.5, speed_mps=18.0, prop_dip_db=0.5, bank_deg=20.0,
         )
         rx_b = VirtualPlutoSnrRx(
             dsp, arr, pose_b, [tgt_b], clock_b, isolation_db=28.0,
@@ -859,7 +841,7 @@ def scen_offset_lo_iq_image_and_spurs(dsp: PlutoDspC) -> ScenarioResult:
     if DEFAULT_REAL_MAVIC.exists():
         mav_sig = RealIqReplay(DEFAULT_REAL_MAVIC, preload_s=1.0)
         targets_a.append(DroneTarget("mav_real", "mav", 5805.0, mav_sig, lambda t: (420.0, -40.0, 50.0),
-                                     tx_power_dbm=25.0, sig_bw_cal_db=0.0))
+                                     tx_power_dbm=25.0))
     # Two real 20 MHz UNII-3 Wi-Fi APs on ch 149 (5745) and ch 157 (5785)
     targets_a.append(DroneTarget("wifi149", "wide", 5745.0, WifiOfdmInterferer(duty_frac=0.45, seed=782),
                                  lambda t: (180.0, 30.0, 10.0), tx_power_dbm=20.0, k_db=10.0, speed_mps=0.0, prop_dip_db=0.0, bank_deg=0.0))
@@ -985,10 +967,22 @@ def scen_ground_bounce_and_front_reflector(dsp: PlutoDspC) -> ScenarioResult:
         dsp, arr, pose_b, [tgt_b], clock_b, isolation_db=26.0, asymmetric_iso=True,
         geometric=True, ground_bounce=True, reflectors=[bldg], gain=56, seed=798,
     )
-    # Pilot sweeps 360 deg slowly (60 dps left) regardless of lock to compare ghost lock vs real lock
-    pilot_b = PilotController(pose_b, lag_s=0.22, kp=0.0, search_rate_dps=60.0, search_dir=-1.0)
+    # Pilot sweeps full 360 deg steadily (-60 dps left) regardless of lock to compare ghost lock vs real lock
+    pilot_b = PilotController(
+        pose_b, lag_s=0.22, kp=0.0, max_rate_dps=90.0, max_accel_dps2=900.0,
+        flick_events=[(0.0, 6.0, -60.0)],
+    )
+    agc_b = head_app.AutoGain(rx_b, rx_b, top=56, bottom=20)
     mb = run_lock_mission(rx_b, imu_b, pose_b, clock_b, cal4, cal_el, "fpv", 5806.0, tgt_b,
-                          duration_s=6.0, pilot=pilot_b, search_when_weak=False)
+                          duration_s=6.0, agc=agc_b, pilot=pilot_b, search_when_weak=False)
+    real_snrs = [snr for _, az, sh, wk, _, snr in mb["timeline"] if not wk and sh is not None and abs(az) <= 20.0]
+    ghost_snrs = [snr for _, az, sh, wk, _, snr in mb["timeline"] if not wk and sh is not None and abs(az) >= 120.0]
+    real_errs = [abs(wrap180(sh - az)) for _, az, sh, wk, _, _ in mb["timeline"] if not wk and sh is not None and abs(az) <= 20.0]
+    real_snr_med = float(np.median(real_snrs)) if real_snrs else float("nan")
+    ghost_snr_med = float(np.median(ghost_snrs)) if ghost_snrs else float("nan")
+    real_vs_ghost_db = (real_snr_med - ghost_snr_med) if (real_snrs and ghost_snrs) else float("nan")
+    real_az_med = float(np.median(real_errs)) if real_errs else float("nan")
+
     # Also measure static facing building (heading=0, drone behind at +150): does front building spoof a clean lock?
     pose_s = HelmetPose(heading_deg=0.0, exact_3d=True)
     clock_s = SimClock(0.0)
@@ -1001,13 +995,19 @@ def scen_ground_bounce_and_front_reflector(dsp: PlutoDspC) -> ScenarioResult:
     bldg_spoof = sum(1 for _, _, sh, wk, _, _ in ms["timeline"] if not wk and sh is not None)
     bldg_tot = len(ms["timeline"])
 
-    # Pass criterion: ground-bounce low-el tracking stays accurate (Part B front-building mirror is reported as physical diagnostic)
-    ok = (ma["osd_in_med"] < 4.5) and (ma["osd_in_p90"] < 11.0) and (ma["el_med"] < 6.5)
+    # Pass criterion: ground-bounce low-el tracking stays accurate AND 360° sweep beats building ghost cleanly
+    sweep_ok = (len(real_snrs) >= 3) and (real_az_med < 6.0) and (
+        (real_vs_ghost_db >= 8.0) if ghost_snrs else (real_snr_med >= 15.0)
+    )
+    ok = (ma["osd_in_med"] < 4.5) and (ma["osd_in_p90"] < 11.0) and (ma["el_med"] < 6.5) and sweep_ok
     return ScenarioResult(
         "ground_bounce_and_front_refl", ok,
-        f"2-ray gnd(el 2-7°): az={ma['osd_in_med']:.1f}/{ma['osd_in_p90']:.1f}° el={ma['el_med']:.1f}/{ma['el_p90']:.1f}° | front_bldg(-14dB)_spoof={bldg_spoof}/{bldg_tot}",
+        f"2-ray gnd(el 2-7°): az={ma['osd_in_med']:.1f}/{ma['osd_in_p90']:.1f}° el={ma['el_med']:.1f}/{ma['el_p90']:.1f}° | "
+        f"360° real={real_snr_med:.1f}dB vs ghost={ghost_snr_med:.1f}dB (az={real_az_med:.1f}°) | spoof={bldg_spoof}/{bldg_tot}",
         dict(gnd_az_med=ma["osd_in_med"], gnd_az_p90=ma["osd_in_p90"], gnd_el_med=ma["el_med"],
-             gnd_el_p90=ma["el_p90"], bldg_spoof=bldg_spoof, bldg_tot=bldg_tot),
+             gnd_el_p90=ma["el_p90"], real_snr_med=real_snr_med, ghost_snr_med=ghost_snr_med,
+             real_vs_ghost_db=real_vs_ghost_db, real_az_med=real_az_med,
+             bldg_spoof=bldg_spoof, bldg_tot=bldg_tot),
     )
 
 

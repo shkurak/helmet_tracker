@@ -137,9 +137,10 @@ def _patch_gain_for_unit_vec(array: AntennaArray, port_name: str, u_h: np.ndarra
     port = array.ports[port_name]
     az_h = math.degrees(math.atan2(float(u_h[1]), float(u_h[0])))
     az_wrap = ((az_h + 180.0) % 360.0) - 180.0
+    rear_ang = math.degrees(math.acos(max(-1.0, min(1.0, float(u_h[0])))))
     rear_frac = 0.0
-    if array.head_shadow and abs(az_wrap) > 100.0:
-        rear_frac = min(1.0, (abs(az_wrap) - 100.0) / 40.0)
+    if array.head_shadow and rear_ang > 100.0:
+        rear_frac = min(1.0, (rear_ang - 100.0) / 40.0)
 
     f_scale = float(freq_mhz) / 5800.0
     df_100 = (float(freq_mhz) - 5800.0) / 100.0

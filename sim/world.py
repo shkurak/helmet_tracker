@@ -47,12 +47,12 @@ class SimClock:
 
 @dataclass
 class DroneTarget:
-    """One RF-emitting drone (or interferer) moving in 3D world coordinates."""
+    """One RF-emitting drone (or interferer) moving in 3D world coordinates (`z` = height above helmet in m)."""
     name: str
     kind: str                                   # "fpv", "mav", "burst", "wide"
     fc_mhz: float
     signal: object                              # PalFmSignal / RealIqReplay / WifiBurstInterferer
-    pos_fn: Callable[[float], tuple[float, float, float]]
+    pos_fn: Callable[[float], tuple[float, float, float]]  # returns (x_fwd, y_left, z_above_helmet) in m
     tx_power_dbm: float = 26.0                  # 400 mW default (+26 dBm)
     tx_ant_dbi: float = 2.0
     rx_ant_dbi: float = 14.0                    # Maple 14 dBi patch boresight
@@ -63,7 +63,6 @@ class DroneTarget:
     prop_dip_db: float = 1.5
     bank_deg: float = 25.0
     body_shadow_db: float = 0.0                 # carbon frame / LiPo shadowing dip during maneuvers
-    sig_bw_cal_db: float = -3.4                 # -3.4 for FM FPV, 0.0 for wideband/Mavic O3
 
     def state_at(self, t_s: float) -> dict:
         x, y, z = self.pos_fn(t_s)
@@ -107,7 +106,7 @@ class HelmetPose:
     roll_deg: float = 0.0        # + = right side down
     walk_bob_hz: float = 0.0     # >0 adds walking pitch/roll oscillation
     walk_bob_deg: float = 2.5
-    exact_3d: bool = False       # True: exact SO(3) 3D rotation (spherical pitch/roll coupling)
+    exact_3d: bool = True        # True: exact SO(3) 3D rotation (spherical pitch/roll coupling)
 
     def at(self, t_s: float) -> tuple[float, float, float]:
         pitch = self.pitch_deg
@@ -155,37 +154,70 @@ class SimBmi160:
         self.skew_s = float(skew_ms) * 1e-3
         self.rng = np.random.default_rng(seed)
         self._history: collections.deque[tuple[float, float, float, float]] = collections.deque(maxlen=4000)
+        self._h_unwrapped: float | None = None
         self.record(clock.t_s)
 
     def record(self, t_s: float):
         h, p, r = self.pose.at(t_s)
-        self._history.append((float(t_s), float(h), float(p), float(r)))
+        if self._h_unwrapped is None:
+            self._h_unwrapped = float(h)
+        else:
+            self._h_unwrapped += wrap180(float(h) - self._h_unwrapped)
+        self._history.append((float(t_s), float(self._h_unwrapped), float(p), float(r)))
 
-    def _pose_at_skewed(self, t_query: float) -> tuple[float, float, float]:
+    def _pose_and_rate_at_skewed(self, t_query: float) -> tuple[float, float, float, float]:
         t_want = t_query - self.skew_s
-        if not self._history or t_want >= self._history[-1][0]:
-            return self.pose.at(max(0.0, t_want))
+        if not self._history:
+            h, p, r = self.pose.at(max(0.0, t_want))
+            return float(h), float(p), float(r), 0.0
+        if t_want >= self._history[-1][0]:
+            t_last, h_last, _, _ = self._history[-1]
+            h_cur, p_cur, r_cur = self.pose.at(max(0.0, t_want))
+            dh_cur = wrap180(float(h_cur) - h_last)
+            h_u = h_last + dh_cur
+            dt_live = t_want - t_last
+            if dt_live > 1e-4:
+                rate = dh_cur / dt_live
+            else:
+                rate = 0.0
+                for i in range(len(self._history) - 2, -1, -1):
+                    dt = t_last - self._history[i][0]
+                    if dt > 1e-4:
+                        rate = (h_last - self._history[i][1]) / dt
+                        break
+            return h_u, float(p_cur), float(r_cur), float(rate)
         if t_want <= self._history[0][0]:
             _, h, p, r = self._history[0]
-            return h, p, r
+            return h, p, r, 0.0
         # Walk backwards from newest (typically within last 2-5 entries)
         for i in range(len(self._history) - 1, 0, -1):
             t1, h1, p1, r1 = self._history[i]
             t0, h0, p0, r0 = self._history[i - 1]
             if t0 <= t_want <= t1:
-                u = (t_want - t0) / max(t1 - t0, 1e-9)
-                dh = wrap180(h1 - h0)
-                return wrap180(h0 + u * dh), p0 + u * (p1 - p0), r0 + u * (r1 - r0)
-        return self.pose.at(max(0.0, t_want))
+                dt = t1 - t0
+                u = (t_want - t0) / max(dt, 1e-9)
+                h_interp = h0 + u * (h1 - h0)
+                if dt > 1e-4:
+                    rate = (h1 - h0) / dt
+                else:
+                    rate = 0.0
+                    for j in range(i - 1, -1, -1):
+                        dt2 = t1 - self._history[j][0]
+                        if dt2 > 1e-4:
+                            rate = (h1 - self._history[j][1]) / dt2
+                            break
+                return h_interp, p0 + u * (p1 - p0), r0 + u * (r1 - r0), float(rate)
+        h, p, r = self.pose.at(max(0.0, t_want))
+        return float(h), float(p), float(r), 0.0
 
     def read(self, t_s: float | None = None) -> dict:
-        """Return dict matching src/imu_pi.py PiImu.read() (`heading`, `pitch`, `roll`, `rate`, `ok`)."""
+        """Return dict matching src/imu_pi.py PiImu.state() (unwrapped `heading`, `pitch`, `roll`, `rate`, `ok`)."""
         t = self.clock.t_s if t_s is None else float(t_s)
-        h, p, r = self._pose_at_skewed(t)
-        h_meas = wrap180(h + self.drift_dps * t + float(self.rng.normal(0.0, self.noise_deg)))
+        h, p, r, rate = self._pose_and_rate_at_skewed(t)
+        h_meas = h + self.drift_dps * t + float(self.rng.normal(0.0, self.noise_deg))
         p_meas = p + self.pitch_bias_deg + float(self.rng.normal(0.0, self.noise_deg))
         r_meas = r + float(self.rng.normal(0.0, self.noise_deg))
-        return dict(heading=h_meas, pitch=p_meas, roll=r_meas, rate=0.0, ok=True)
+        return dict(heading=h_meas, pitch=p_meas, roll=r_meas, rate=rate + self.drift_dps, ok=True)
 
 
 class RealBmi160Sim:
@@ -226,9 +258,14 @@ class RealBmi160Sim:
         g_body0 = R0.T @ np.array([0.0, 0.0, 1.0])
         self.att.up = imu_pi.norm(self._body_to_chip(g_body0).tolist())
 
+        self._t0 = t0
         self._t_last = t0
         self._R_last = R0
+        self._R_sample = R0
         self._w_last = np.zeros(3, dtype=np.float64)
+        self._sample_idx = 0
+        self._t_next_sample = t0 + self.dt
+        self._drain_idx = 0
         self._t_next_drain = t0 + self.fifo_drain_s
         self._fifo: list[tuple[list[float], list[float]]] = []
         p0, r0 = self.att.angles()
@@ -257,60 +294,70 @@ class RealBmi160Sim:
         theta = math.atan2(sn, cs)
         return (theta / (max(dt, 1e-9) * sn)) * s
 
-    def record(self, t_s: float):
-        """Advance synthetic 200 Hz BMI160 samples up to `t_s` and drain FIFO every 20 ms."""
-        t_target = float(t_s)
-        if t_target <= self._t_last + 1e-9:
-            return
-        # Step through 5 ms (200 Hz) ticks linearly interpolating heading/pitch/roll from last pose to current pose
-        t_cur = self._t_last
-        R_end = self.pose.rot_wb(t_target)
-        w_avg = self._so3_omega(self._R_last, R_end, t_target - t_cur)
-        # Integrate in 5 ms substeps
-        n_steps = max(1, int(math.floor((t_target - t_cur) / self.dt + 1e-9)))
-        sub_dt = (t_target - t_cur) / n_steps
-        for s_i in range(n_steps):
-            t_next = t_cur + sub_dt
-            # Compute incremental rotation via Rodrigues formula
-            ang = float(np.linalg.norm(w_avg)) * sub_dt
-            if ang > 1e-9:
-                ax = w_avg / float(np.linalg.norm(w_avg))
-                K = np.array([[0.0, -ax[2], ax[1]], [ax[2], 0.0, -ax[0]], [-ax[1], ax[0], 0.0]])
-                R_step = np.eye(3) + math.sin(ang) * K + (1.0 - math.cos(ang)) * (K @ K)
-                R_next = self._R_last @ R_step
-            else:
-                R_next = self._R_last
+    @staticmethod
+    def _so3_exp(rotvec: np.ndarray) -> np.ndarray:
+        """Exact Rodrigues exponential map so(3) -> SO(3)."""
+        ang = float(np.linalg.norm(rotvec))
+        if ang < 1e-12:
+            return np.eye(3, dtype=np.float64)
+        ax = rotvec / ang
+        K = np.array([[0.0, -ax[2], ax[1]], [ax[2], 0.0, -ax[0]], [-ax[1], ax[0], 0.0]], dtype=np.float64)
+        return np.eye(3, dtype=np.float64) + math.sin(ang) * K + (1.0 - math.cos(ang)) * (K @ K)
 
-            alpha = (w_avg - self._w_last) / max(sub_dt, 1e-3)
+    def _drain_fifo(self, t_drain: float):
+        for gf, af in self._fifo:
+            self.att.step(gf, af, self.dt)
+        self._fifo.clear()
+        p_est, r_est = self.att.angles()
+        self._states.append((float(t_drain), float(self.att.heading), float(p_est), float(r_est), float(self.att.rate)))
+        while self._t_next_drain <= t_drain + 1e-9:
+            self._drain_idx += 1
+            self._t_next_drain = self._t0 + (self._drain_idx + 1) * self.fifo_drain_s
+
+    def record(self, t_s: float):
+        """Advance persistent 200 Hz BMI160 sample clock up to `t_s` and drain FIFO every `fifo_drain_s`."""
+        t_target = float(t_s)
+        if t_target <= self._t_last + 1e-12:
+            return
+        t_prev = self._t_last
+        R_prev = self._R_last
+        R_end = self.pose.rot_wb(t_target)
+        dt_seg = t_target - t_prev
+        w_seg = self._so3_omega(R_prev, R_end, dt_seg)
+
+        # Emit hardware FIFO frames strictly on exact 1/odr_hz ticks via SO(3) interpolation along [t_prev, t_target]
+        while self._t_next_sample <= t_target + 1e-9:
+            t_tick = self._t_next_sample
+            R_tick = R_prev @ self._so3_exp(w_seg * max(0.0, t_tick - t_prev))
+            w_tick = self._so3_omega(self._R_sample, R_tick, self.dt)
+            alpha = (w_tick - self._w_last) / self.dt
+
             # Specific force in body frame (in g): gravity + neck-pivot accel + walking impact
-            g_body = R_next.T @ np.array([0.0, 0.0, 1.0])
-            a_lin = np.cross(alpha, self.r_neck) + np.cross(w_avg, np.cross(w_avg, self.r_neck))
+            g_body = R_tick.T @ np.array([0.0, 0.0, 1.0])
+            a_lin = np.cross(alpha, self.r_neck) + np.cross(w_tick, np.cross(w_tick, self.r_neck))
             if self.pose.walk_bob_hz > 0.0:
-                # Realistic walking footstep vertical + lateral acceleration (~0.18 g)
                 wb = 2.0 * math.pi * self.pose.walk_bob_hz
-                a_lin = a_lin + np.array([0.0, 0.08 * 9.81 * math.cos(wb * t_next), 0.18 * 9.81 * math.sin(2.0 * wb * t_next)])
+                a_lin = a_lin + np.array([0.0, 0.08 * 9.81 * math.cos(wb * t_tick), 0.18 * 9.81 * math.sin(2.0 * wb * t_tick)])
             a_body = g_body + a_lin / 9.80665
 
             g_chip = (
-                self._body_to_chip(np.degrees(w_avg)) * self.gscale_err
+                self._body_to_chip(np.degrees(w_tick)) * self.gscale_err
                 + self.gyro_bias_dps
                 + self.rng.normal(0.0, self.gyro_noise_dps, size=3)
             )
             a_chip = self._body_to_chip(a_body) + self.rng.normal(0.0, self.acc_noise_g, size=3)
             self._fifo.append((g_chip.tolist(), a_chip.tolist()))
 
-            self._R_last = R_next
-            self._w_last = w_avg
-            t_cur = t_next
+            self._R_sample = R_tick
+            self._w_last = w_tick
+            self._sample_idx += 1
+            self._t_next_sample = self._t0 + (self._sample_idx + 1) * self.dt
 
-            if t_cur >= self._t_next_drain - 1e-9:
-                for gf, af in self._fifo:
-                    self.att.step(gf, af, self.dt)
-                self._fifo.clear()
-                p_est, r_est = self.att.angles()
-                self._states.append((t_cur, float(self.att.heading), float(p_est), float(r_est), float(self.att.rate)))
-                while self._t_next_drain <= t_cur + 1e-9:
-                    self._t_next_drain += self.fifo_drain_s
+            if t_tick >= self._t_next_drain - 1e-9:
+                self._drain_fifo(t_tick)
+
+        if self._fifo and t_target >= self._t_next_drain - 1e-9:
+            self._drain_fifo(t_target)
 
         self._t_last = t_target
         self._R_last = R_end

@@ -164,10 +164,73 @@ Compares simulated statistical signatures directly against our real 26 Nov field
 
 ---
 
-## 8. Verification Workflow (Run Before Hardware or Code Changes)
+## 8. 4-Antenna Array Topology, Optimal Angles & Spacing (5 Dec 2026)
+
+Evaluated 2D `(azimuth, elevation)` Fisher/CRLB resolution, full 2D Weighted-ML Monte-Carlo RMSE (including sidelobe collisions), peak boresight gain, and 360° passive rear-hemisphere rejection (`|az| = 100°..180°` vs front `±35°` lock box, unknown TX power) across Maple 14 dBi patterns (`MaplePatch2D.from_measured()` + smooth canonical) using C `pluto_snr` Offset-LO calibrated per-port noise (`0.60 dB` field floor, `1 ms × 3` reps):
+
+### 8.1 Inverted-T (`L, C, R, U`) vs. Classical 2×2 Quad (`LU, RU, LD, RD`) vs. Plus Cross (`L, R, D, U`)
+
+| Array Design (20 dB boresight SNR, Measured 2D Maple) | `G(0°,0°)` (canon / meas) | Core `±30°, 0..+30°` CRLB (`az / el`) | Core 2D ML RMSE (`az / el`) | High El `+30..55°` (`az / el`) | Long Range `12 dB` MC (`az / el`) | Rear Spoofs Front (`<1.5 dB` raw / med res) |
+|---|---|---|---|---|---|---|
+| **Inverted-T: `L, C, R, U` (`±30° az, +25° el`)** | **`0.0 / −1.0 dB`** | `1.28° / 1.74°` | **`1.96° / 3.10°`** | `3.5° / 1.3°` | **`2.22° / 3.50°`** | **`23.1%` (`1.69 dB`)** *(0.0% w/ `FrontLockGate`)* |
+| **Inverted-T: `L, C, R, U` (`±30° az, +30° el`)** | **`0.0 / −1.0 dB`** | `1.28° / 1.56°` | **`2.07° / 2.78°`** | `3.4° / 1.3°` | **`2.42° / 3.28°`** | **`26.6%` (`1.74 dB`)** |
+| Classical Quad: `LU, RU, LD, RD` (`±15°, ±15°`) | `−3.6 / −3.2 dB` | `1.42° / 1.33°` | `3.92° / 2.30°` | `2.9° / 1.3°` | `4.80° / 2.68°` | **`100.0%` (`0.46 dB`)** |
+| Classical Quad: `LU, RU, LD, RD` (`±20°, ±20°`) | `−6.7 / −4.8 dB` | `1.32° / 1.15°` | `5.28° / 2.97°` | **`2.7° / 1.8°`** | `6.37° / 3.64°` | **`100.0%` (`0.49 dB`)** |
+| Wide Quad: `LU, RU, LD, RD` (`±25°, ±20°`) | `−9.1 / −6.4 dB` | `1.29° / 1.19°` | `6.19° / 2.96°` | `2.6° / 1.9°` | `7.48° / 3.58°` | **`100.0%` (`0.63 dB`)** |
+| Sky-Biased Quad: `LU, RU, LD, RD` (`±22°, +25°/−10°`) | `−4.7 / −3.3 dB` | `1.20° / 1.20°` | `4.87° / 2.52°` | **`2.2° / 1.6°`** | `6.28° / 2.84°` | **`100.0%` (`0.52 dB`)** |
+| Plus Cross: `L, R, D, U` (`±25° az, +25°/−20° el`) | `−3.2 / −3.5 dB` | `1.33° / 1.05°` | `3.56° / 3.60°` | `3.9° / 1.3°` | `4.11° / 4.04°` | **`99.7%` (`0.67 dB`)** |
+
+- **Why Inverted-T (`L, C, R, U`) wins decisively for a passive helmet:**
+  1. **Passive rear rejection:** On both Classical Quad (`LU,RU,LD,RD`) and Plus Cross (`L,R,D,U`), all 4 beams squint equally off `(0°, 0°)` so straight ahead produces `[0, 0, 0, 0]` relative dB — identical to a drone's flat backlobe behind you (`100%` rear-to-front spoofing with unknown TX power). Inverted-T's boresight `C` peak (`+7.8 dB` above `L`/`R`) breaks that symmetry.
+  2. **Zero straight-ahead range hole:** Classical Quad loses `−3.6` to `−9.1 dB` dead ahead (`~35–55%` range loss); Inverted-T preserves full `14 dBi` (`0 dB` loss).
+  3. **Global 2D ML accuracy:** Lack of a center reference causes Quad front/sidelobe ambiguity (e.g., `(0°, +10°)` vs. `(0°, +45°)` differ by only `0.38 dB` RMS), making Quad's Core azimuth RMSE **2.7× worse** (`5.28°` vs. `1.96°`), even though Quad has slightly sharper local elevation (`1.15°` vs. `1.74°`) and high-el azimuth (`+30..55°`).
+
+### 8.2 Optimal Inverted-T Angles & Antenna Spacing (`mount/helmet_t_mount.scad`)
+- **Azimuth splay (`squint = 30°`):** Global optimum (`±30°` to `±32°`). Gives `+7.8 dB` center curvature (`6.37 dB` flat-rear residual, `>2×` above `3.2 dB` gate), full `±45°` monotonic FOV, `-2.0 dB` crossover dip, and best 500 m flyby accuracy (`±20°` drops flat-rear residual to `2.61 dB < 3.2 dB`; `±40°` puts `L/R` on the `45°` null cliff and degrades flyby p90 to `17.8°`). Keep `L, C, R` coplanar (`0°` el) to avoid az/el cross-coupling.
+- **Elevation tilt (`el_tilt = 25°` ready to print; `+28°..+30°` optional):** `25°` gives `~1.5°` (1σ) core elevation resolution (`3.5×` finer than the `±5.5°` OSD `U / - / D` threshold), keeps `U` `+2.4 dB` stronger at low grazing (`+2°`) and `+4.7 dB` stronger below horizon (`−10°`, `10°` clear of the `45°` null), and gives `+15 dB` overhead `UP` margin at `+40°`. Bumping to `28°–30°` tightens `0..+30°` sky elevation ~15–20% (`1.56° → 1.27°` smooth; flyby `4.2° → 3.2°`) at the cost of weaker below-horizon `U`.
+- **Spacing (`side_gap = 1 mm`, centers `~70–80 mm ≈ 1.4–1.5 λ` at 5.8 GHz):** For **amplitude DF**, pack antennas **as close as mechanically possible without front-face shadowing** (plus rear SMA/RG316 bend clearance). Tighter spacing maximizes common-mode multipath/ground-bounce cancellation (`λ/2 ≈ 26 mm`), minimizes 1.0–1.5 m bench parallax, and keeps inertia low, while recessed `60 × 68 mm` splayed Maple patches stay well outside the `λ/(2π) ≈ 8 mm` reactive near-field (`≤ −25..−35 dB` mutual air coupling).
+
+---
+
+## 9. Adversarial Simulator Audit (19 Fixes) & 3 Production / Hardware Fixes (5 Dec 2026)
+
+### 9.1 19 Verified Simulator Bugs Fixed (`sim/` & `tests/test_sim*.py`)
+A read-only code & physics audit of `sim/` uncovered 19 verified bugs (1 Critical, 4 High, 9 Medium, 5 Low), all fixed with 12 new regression tests (`78 → 90` unit tests):
+- **Critical `[C-1]` (`sim/world.py`):** `RealBmi160Sim.record()` integrated variable `sub_dt` frames (`3.1 ms` FPV slots) with fixed `self.dt = 0.005 s`, over-integrating all turns by **`+61.3%` (`+64%` on head flicks)** → replaced with exact persistent integer-indexed 200 Hz hardware clock + SO(3) Rodrigues interpolation.
+- **High `[H-1]..[H-4]`:** Fixed wideband Mavic/Wi-Fi Nyquist wrap-around aliasing (`21,419%` phantom spectrum in `band_scan`) via bandwidth-aware pre-brickwall anti-alias shifting (`sim/virtual_rx.py`); removed duplicate AD9363 3rd-order Butterworth LPF (`H²`, `-3.50` vs `-1.74 dB` at `8 MHz`, `sim/virtual_rx.py`, `sim/signals.py`); fixed `_on_step()` OSD/pose timestamp mismatch (`69.3°` false error during 350 ms stalls, `sim/runner.py`, `sim/missions_p3b.py`); replaced vacuous `+20 MHz` `scen_adjacent_fpv_stress` with genuine `+12 MHz` + `iq_image` + `lna_p1db` stress (`sim/runner.py`).
+- **Medium `[M-1]..[M-9]` & Low `[L-1]..[L-5]`:** Continuous 3D forward-angle skull shadow removing `8–9.6 dB` zenith jump (`sim/antennas.py`, `sim/room_cal.py`); HMC7992 QFN port order alignment; exact P1dB coefficient (`0.2589`) + active-slot burst gating removing `-5.83 dB` OFF-burst LNA desense; `HelmetPose.exact_3d=True` default; constant-PSD normalization under clipping; `float64` modulo-`2π` phase accumulation (`159 dB` SFDR on 12 ms captures); `sweeps.py` clutter `f5725` filter; `validate_real.py` alternating `0.16 s` / `1.0 m` alignment; active 360° Part B sweep in `ground_bounce_and_front_refl`; `MaplePatch2D.from_measured()` `0.0 dB` boresight & upright azimuth fix; consistent `z` above-helmet height reference; `slot_ms` / `float64` `spec` / `PlutoDspC` thread lock / `udp_loopback` default FPV `ns=40000`.
+- **Notable accuracy gains after removing simulator artifacts:** `head_flick_roll_and_real_imu` **`3.8/9.8° → 2.2/5.9°`** az & `5.1/11.1° → 3.7/7.5°` el; `room_cal_to_outdoor_transfer` **`4.0/6.1° → 1.7/3.3°`** az; `fast_flyby_stationary` **`2.3/5.3° → 1.5/3.8°`** az.
+
+### 9.2 3 Real Production & Hardware Bugs Exposed & Fixed (`src/head_app.py`)
+Tightening the simulator (`[M-1]` zenith shadow & `[M-2]` real HMC7992 QFN pin adjacency) surfaced 3 real issues (causing `19/19 → 16/19` before fixing, now back to **19/19 PASS** with **zero weakened thresholds**):
+
+1. **Optimal HMC7992 QFN Wiring (`DEFAULT_SP4T_MAP = 'R,U,C,L'`):**
+   - Verified directly against `docs/HMC7992.pdf` (Figs. 4, 8, 9, 11, 12, 23) at 5.8 GHz: same-edge `(RF3, RF4)` is **`30.5 dB`** (worst on chip) and `(RF1, RF2)` is `33.5 dB`, while opposite bottom corners **`(RF2, RF3)` = `43.5 / 50 dB`** (**best pair on chip, +13 dB**!) and opposite top corners **`(RF1, RF4)` = `36.0 / 40.5 dB`**.
+   - Old `R,L,C,U` put `(C, U)` on the worst `RF3–RF4` edge (causing `C → U` grazing elevation bias `7.3°`) and `(R, L)` on adjacent `RF1–RF2` (causing `L → R` leakage false `SIDE`).
+   - New default **`R,U,C,L`** (`RF1=R, RF2=U, RF3=C, RF4=L`) puts `(U, C)` on `RF2–RF3` and `(R, L)` on `RF1–RF4` (`ground_bounce_and_front_refl` back to **PASS** `el = 6.2/10.4°`, **`8/10` seeds `790..799` PASS**, mean `5.98°`).
+2. **RF-Power-Aware Leakage Weighting & C-Deficit Dual (`src/head_app.py:angle_from_4ant`):**
+   - Smoothly down-weights any port sitting `14–20 dB` below peak RF power (`min(peak_snr - s, p_max - p_rel)`) down to `0.05` so close-range shadowed front ports inside the switch isolation floor don't trigger false `SIDE`, while flat rear backlobes (`0–7 dB` spread) keep full weight `1.0`.
+   - Added the **C-deficit residual dual** when `e_rc > 0` and `e_lc > 0` (center patch shadowed relative to both `R` and `L`, the rear/high-el backlobe signature), preventing `e_rl ≈ 0` from diluting the residual by `√(2/3)`.
+3. **Shared Tightened `SIDE → LOCK` Gate (`FrontLockGate`) + Spike/Fading Hardening (`src/head_app.py`):**
+   - Unified `FrontLockGate` across `head_app.scan_lock()`, `sim/runner.py`, and `sim/missions_p3b.py` with `acquire_res_thr()` (`2.70 dB` base, capped `≤ +0.25 dB` slack below `8 dB`), `ACQUIRE_MIN_SPREAD_DB = 4.0 dB` (rejects flat high-el rear backlobes), `ACQUIRE_STREAK = 3` FPV / `2` Mavic, and `ACQUIRE_MAX_JUMP_DEG = 15°`.
+   - Hardened `WorldTracker.update_az()` (2 consecutive same-sign jumps before fast-tracking; `mavic_o3_full_pipeline` p90 **`18.1° → 9.0°`**) and `AutoGain.adjust()` (tolerates an isolated minor constructive Rician crest `< 1.35 * RAISE_BELOW` during quiet hold without stalling gain recovery).
+
+### 9.3 Updated Final Verification Scorecard (5 Dec 2026)
+- **`python3 -m unittest discover -s tests -v`:** **90 / 90 OK** (`27.0 s`)
+- **`python3 -m sim.runner --suite all`:** **19 / 19 PASS** (`445.4 s`, zero weakened thresholds):
+  - `rear_hemisphere_acq`: **`0/26`** rear false locks (**`5/5` seeds `100..104` PASS**, all `0/26`, centered `2.75–3.27 s`, final `0.0–1.0°`)
+  - `high_el_and_360_map`: **`rear = 0/84 (0.0%)`**, `front_SIDE = 5.6%`, **`hi_el UP = 100% / SIDE = 0%`**, `ovh SIDE = 0%`
+  - `ground_bounce_and_front_refl`: **`el = 6.2/10.4°`**, **`az = 1.5/3.2°`**, 360° real `41.5 dB` (`az 1.1°`) vs ghost `24.6 dB` (**`8/10` seeds `790..799` PASS**)
+  - `mavic_o3_full_pipeline`: **`OSD = 2.8/9.0°`** (head `3.9°`); `close_flyby_autogain`: **`0.9/2.5°`** (`56→26→36 dB`); `adjacent_fpv_stress` (`+12 MHz`, `lo=-4 MHz`): **`1.7/3.7°`**
+- **`python3 -m sim.validate_real`:** **PASS** (0.5 ms spread `1.79/7.01/9.86 dB`, moving `|ΔdDB|` p90 `6.14` vs real `6.21 dB`, `0.0` listed spurs, A8 `steady=1.00` vs bursts `0.17`)
+- **`python3 -m sim.sweeps --only offset`:** **PASS** (Offset `+4 MHz` beats zero-IF at every drift & adjacent channel)
+
+---
+
+## 10. Verification Workflow (Run Before Hardware or Code Changes)
 
 ```bash
-# Fast unit tests (~13 s; includes bit-for-bit C DSP bridge, canonical signs, UDP chaos & scan_lock injection)
+# Fast unit tests (~27 s; 90 tests covering C DSP bridge, canonical signs, leakage/rear gates, UDP chaos & scan_lock)
 python3 -m unittest discover -s tests -v
 
 # Hardware & RF design sweeps (geometry, isolation, Offset-LO edge cases, real IQ, noisy cal)

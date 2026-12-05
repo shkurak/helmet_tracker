@@ -318,6 +318,8 @@ def sweep_real_iq(dsp: PlutoDspC):
             z = np.load(path)
             snrs, steadys = [], []
             for k in sorted(z.keys()):
+                if path == DEFAULT_REAL_CLUTTER and k.startswith("f5725"):
+                    continue  # skip true A8 reference captures inside the clutter archive
                 iq = z[k]
                 if iq.shape[0] > 400000:
                     iq = iq[:400000]
