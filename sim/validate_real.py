@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""Sim-to-Real Validation Scorecard (`python3 -m sim.validate_real`).
+
+Loads real 26 Nov 2026 field logs (`logs/head_scan_20261126_1314/1324/1335.jsonl`),
+real indoor upside-down room calibration (`cal/head_grid_20261126_0921.json`), and real IQ
+captures (`E3_500mW_2m_rotA.cs8`, `a8_ref/raw_first4.npz`, `false_fpv_2026-11-25/raw_first4.npz`),
+runs matched simulated scenarios, and prints a side-by-side Sim vs Real comparison table:
+  1. 0.5 ms intra-capture block SNR spread (p50 / p90 / p99, dB)
+  2. Consecutive |d(dDB)| distribution (stationary vs moving, p50 / p90, dB)
+  3. Blind band-scan residual excess (%) & Pluto internal spur false-hump count
+  4. 1.5 m room cal grid vs `cal/head_grid_20261126_0921.json` azimuth slope & elevation residual
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import time
+from pathlib import Path
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+import band_scan as bs
+import df_live
+import head_app
+from sim.antennas import MaplePatch2D, inverted_t_array, legacy_3ant_array
+from sim.dsp_bridge import CMD_FPV, CMD_SPEC, PlutoDspC
+from sim.frontend import FlightChannel, quantize_pluto_i16
+from sim.room_cal import RoomCalConfig, run_real_head_app_cal, simulate_room_cal
+from sim.signals import (
+    DEFAULT_REAL_A8,
+    DEFAULT_REAL_CLUTTER,
+    DEFAULT_REAL_FPV_ROT,
+    FS_HZ,
+    PalFmSignal,
+    RealIqReplay,
+)
+from sim.virtual_rx import DEFAULT_PLUTO_SPURS, VirtualPlutoSnrRx
+from sim.world import DroneTarget, HelmetPose, SimClock
+
+DEFAULT_FIELD_LOGS: tuple[Path, ...] = (
+    ROOT / "logs" / "head_scan_20261126_1314.jsonl",
+    ROOT / "logs" / "head_scan_20261126_1324.jsonl",
+    ROOT / "logs" / "head_scan_20261126_1335.jsonl",
+)
+DEFAULT_REAL_GRID = ROOT / "cal" / "head_grid_20261126_0921.json"
+
+
+def _pcts(vals: list[float], qs=(50, 90, 99)) -> dict[str, float]:
+    if not vals:
+        return {f"p{q}": float("nan") for q in qs}
+    arr = np.asarray(vals, dtype=np.float64)
+    return {f"p{q}": float(np.percentile(arr, q)) for q in qs}
+
+
+def _cal_grid_summary(pts: list[dict], cfg: RoomCalConfig | None = None, **cal_kw) -> dict:
+    """Extract azimuth slope, monotonic span, elevation slope/linear RMS residual, and tilt sag."""
+    _, cal_el, cal2, meta = run_real_head_app_cal(pts, cfg=cfg, quiet=True, **cal_kw)
+    az_slope = float("nan")
+    az_span = float("nan")
+    if cal2 is not None:
+        ang, ddb = np.asarray(cal2[0], float), np.asarray(cal2[1], float)
+        o = np.argsort(ang)
+        ang, ddb = ang[o], ddb[o]
+        az_span = float(ang[-1] - ang[0])
+        m = np.abs(ang) <= 20.0
+        if np.sum(m) >= 3:
+            az_slope = float(np.polyfit(ang[m], ddb[m], 1)[0])
+
+    el_slope = float("nan")
+    el_lin_rms = float("nan")
+    el_doc = meta.get("el_doc")
+    if el_doc and len(el_doc.get("angle_deg", [])) >= 2:
+        ea = np.asarray(el_doc["angle_deg"], float)
+        ed = np.asarray(el_doc["delta_db"], float)
+        p_lin = np.polyfit(ea, ed, 1)
+        el_slope = float(p_lin[0])
+        el_lin_rms = float(np.sqrt(np.mean((ed - np.polyval(p_lin, ea)) ** 2)))
+
+    tilts = sorted({float(p["tilt"]) for p in pts})
+    sags = []
+    for tl in tilts:
+        ps = [float(p["pitch"]) for p in pts if float(p["tilt"]) == tl and p.get("pitch") is not None]
+        if ps:
+            sags.append(abs(float(np.median(ps)) - tl))
+    max_sag = float(max(sags)) if sags else 0.0
+
+    return dict(
+        az_slope_db_per_deg=az_slope,
+        az_span_deg=az_span,
+        el_slope_db_per_deg=el_slope,
+        el_lin_rms_db=el_lin_rms,
+        max_tilt_sag_deg=max_sag,
+        chosen_row=meta.get("chosen_row"),
+        chosen_tilt=meta.get("chosen_tilt"),
+        el_monotonic=cal_el is not None,
+    )
+
+
+def load_real_field_logs(log_paths: tuple[Path, ...] | list[Path] = DEFAULT_FIELD_LOGS) -> dict:
+    """Aggregate Sim-to-Real metrics from the real 26 Nov 2026 field logs."""
+    block_spreads: list[float] = []
+    ddb_stat: list[float] = []
+    ddb_move: list[float] = []
+    resids_pct: list[float] = []
+    spur_humps_per_sweep: list[int] = []
+    listed_false_per_sweep: list[int] = []
+    loaded_files: list[str] = []
+
+    for path in log_paths:
+        p = Path(path)
+        if not p.exists():
+            continue
+        loaded_files.append(p.name)
+        prev_ddb = None
+        prev_t = None
+        with p.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                r = json.loads(line)
+                m = r.get("mode")
+                if m == "scan_sweep":
+                    resids_pct.append(float(r.get("residual_pct", 0.0)))
+                    srcs = r.get("sources") or []
+                    weak_fpvs = [
+                        s for s in srcs
+                        if s.get("kind") == "fpv" and float(s.get("band_snr", 99.0)) < 3.0
+                    ]
+                    spur_humps_per_sweep.append(len(weak_fpvs))
+                    listed = r.get("listed") or []
+                    # Real field tests had A8 (5725) or R1 (5658) active; weak spurs never enter listed
+                    bad_listed = [q for q in listed if q.get("kind") == "fpv" and float(q.get("level", 99.0)) < 3.0]
+                    listed_false_per_sweep.append(len(bad_listed))
+                elif m == "scan_lock":
+                    cap = r.get("cap")
+                    if isinstance(cap, dict) and "blocks" in cap and float(cap.get("snr", -99.0)) >= 8.0:
+                        bl = cap["blocks"]
+                        if len(bl) >= 4:
+                            block_spreads.append(float(max(bl) - min(bl)))
+                    if (not r.get("wait")) and (not r.get("weak")) and r.get("ant") in ("az0", "az1") and r.get("ddb") is not None:
+                        ddb = float(r["ddb"])
+                        t = float(r["t"])
+                        imu = r.get("imu") or {}
+                        rate = abs(float(imu.get("rate") or 0.0))
+                        if prev_ddb is not None and (t - prev_t) < 0.8:
+                            dd = abs(ddb - prev_ddb)
+                            if rate < 5.0:
+                                ddb_stat.append(dd)
+                            else:
+                                ddb_move.append(dd)
+                        prev_ddb, prev_t = ddb, t
+                    elif r.get("weak"):
+                        prev_ddb = None
+
+    return dict(
+        files=loaded_files,
+        n_blocks=len(block_spreads),
+        block_spread=_pcts(block_spreads, (50, 90, 99)),
+        n_ddb_stat=len(ddb_stat),
+        ddb_stat=_pcts(ddb_stat, (50, 90)),
+        n_ddb_move=len(ddb_move),
+        ddb_move=_pcts(ddb_move, (50, 90)),
+        n_sweeps=len(resids_pct),
+        resid_pct=_pcts(resids_pct, (50, 90)),
+        spur_humps_mean=float(np.mean(spur_humps_per_sweep)) if spur_humps_per_sweep else float("nan"),
+        spur_humps_max=int(max(spur_humps_per_sweep)) if spur_humps_per_sweep else 0,
+        listed_false_mean=float(np.mean(listed_false_per_sweep)) if listed_false_per_sweep else float("nan"),
+    )
+
+
+def load_real_room_cal(grid_path: Path = DEFAULT_REAL_GRID) -> dict | None:
+    """Analyze the real 26 Nov indoor upside-down cal grid using exact `head_app` curve builders."""
+    p = Path(grid_path)
+    if not p.exists():
+        return None
+    g = json.loads(p.read_text())
+    s = _cal_grid_summary(
+        g["points"],
+        src_az=float(g["src_az"]),
+        src_dist=float(g["src_dist"]),
+        src_dh=float(g["src_dh"]),
+        upside_down=bool(g.get("upside_down", False)),
+        fc=float(g.get("fc", 5725.0)),
+        tone=float(g.get("tone", 0.25)),
+        gain=int(g.get("gain", 40)),
+        el_az=10.0,
+    )
+    s["file"] = p.name
+    s["src_dist_m"] = float(g["src_dist"])
+    return s
+
+
+def run_real_npz_steady_check(dsp: PlutoDspC) -> dict:
+    """Validate real Pluto A8 FPV vs real room burst clutter `.npz` captures through C `CMD_SPEC`."""
+    out: dict = dict(a8_present=DEFAULT_REAL_A8.exists(), clutter_present=DEFAULT_REAL_CLUTTER.exists())
+    if DEFAULT_REAL_A8.exists():
+        z = np.load(DEFAULT_REAL_A8)
+        st_vals, sp_vals = [], []
+        for k in z.files:
+            iq = z[k]
+            rep = dsp.run(iq, CMD_SPEC, nfft=512)
+            st_vals.append(float(rep["contrast"]))
+            xc = (iq[:120000, 0].astype(np.float32) + 1j * iq[:120000, 1].astype(np.float32)) / 2048.0
+            _, blks, _ = df_live.band_detail(xc, FS_HZ, nblk=12)
+            sp_vals.append(float(max(blks) - min(blks)))
+        out["a8_steady_med"] = float(np.median(st_vals))
+        out["a8_spread_p50"] = float(np.percentile(sp_vals, 50))
+        out["a8_spread_p90"] = float(np.percentile(sp_vals, 90))
+    if DEFAULT_REAL_CLUTTER.exists():
+        z = np.load(DEFAULT_REAL_CLUTTER)
+        burst_st = []
+        for k in z.files:
+            if k.startswith("f5725"):
+                continue  # skip the A8 reference inside the clutter file
+            rep = dsp.run(z[k], CMD_SPEC, nfft=512)
+            burst_st.append(float(rep["contrast"]))
+        out["clutter_steady_med"] = float(np.median(burst_st)) if burst_st else float("nan")
+        out["clutter_steady_max"] = float(np.max(burst_st)) if burst_st else float("nan")
+    return out
+
+
+def run_sim_block_spread(dsp: PlutoDspC, n_caps: int = 36) -> dict:
+    """Simulate 6 ms (12 x 0.5 ms block) FPV captures matching 26 Nov open-field A8 walk tests.
+
+    Combines realistic PAL FM scene/VSYNC variation, real `E3_500mW_2m_rotA.cs8` IQ (if present),
+    and mild open-field walking Rician fading (`k_db=11`, `speed_mps=3.5`) across 0.5 ms sub-blocks.
+    """
+    rng = np.random.default_rng(601)
+    n_samp = 120_000   # 6 ms at 20 MS/s -> 12 blocks of 0.5 ms
+    sub_n = n_samp // 12
+    f_mhz = np.abs(np.fft.fftfreq(n_samp, 1.0 / FS_HZ)) / 1e6
+    H_lpf = (1.0 / np.sqrt(1.0 + (f_mhz / 9.0) ** 6)).astype(np.float32)
+    H_n = np.sqrt(0.85 * H_lpf * H_lpf + 0.15).astype(np.float32)
+
+    sig_pal = PalFmSignal(realistic_pal=True, vtx_ripple_db=1.0, seed=602)
+    sig_rot = RealIqReplay(DEFAULT_REAL_FPV_ROT, preload_s=1.5) if DEFAULT_REAL_FPV_ROT.exists() else None
+    ch = FlightChannel(k_db=11.0, speed_mps=3.5, prop_dip_db=0.0, bank_deg=8.0, seed=603)
+
+    def _measure_sig(sig, n_run: int) -> list[float]:
+        spreads = []
+        for i in range(n_run):
+            t0 = 0.05 + i * 0.053
+            x = sig.sample(t0, n_samp, lo_offset_mhz=0.0)
+            # Apply intra-capture time-varying channel envelope across 12 x 0.5 ms blocks
+            env = np.empty(n_samp, dtype=np.complex64)
+            for b in range(12):
+                tb = t0 + (b + 0.5) * 0.5e-3
+                env[b * sub_n:(b + 1) * sub_n] = np.complex64(ch.complex_gain(tb, "az0", off_axis_deg=10.0))
+            snr_db = 22.0 + float(rng.uniform(-4.0, 5.0))
+            amp = np.float32(10.0 ** ((snr_db - 3.4) / 20.0))
+            y = amp * env * x
+            y = np.fft.ifft(np.fft.fft(y) * H_lpf).astype(np.complex64)
+            noise = (rng.standard_normal(n_samp) + 1j * rng.standard_normal(n_samp)).astype(np.complex64) / np.float32(math.sqrt(2.0))
+            noise = np.fft.ifft(np.fft.fft(noise) * H_n).astype(np.complex64)
+            iq = quantize_pluto_i16(y + noise, noise_dbfs=-38.0)
+            xc = (iq[:, 0].astype(np.float32) + 1j * iq[:, 1].astype(np.float32)) / 2048.0
+            _, blks, _ = df_live.band_detail(xc, FS_HZ, nblk=12)
+            spreads.append(float(max(blks) - min(blks)))
+        return spreads
+
+    pal_spreads = _measure_sig(sig_pal, n_caps)
+    rot_spreads = _measure_sig(sig_rot, min(24, n_caps)) if sig_rot is not None else []
+    combined = pal_spreads + rot_spreads
+    return dict(
+        pal=_pcts(pal_spreads, (50, 90, 99)),
+        rotA=_pcts(rot_spreads, (50, 90, 99)) if rot_spreads else None,
+        combined=_pcts(combined, (50, 90, 99)),
+        used_rotA=sig_rot is not None,
+    )
+
+
+def run_sim_ddb_steps(dsp: PlutoDspC) -> dict:
+    """Matched 3-antenna helmet zero-IF 6 ms lock (26 Nov field walk): stationary vs moving |d(dDB)|."""
+    pat = MaplePatch2D.canonical()
+    arr = legacy_3ant_array(splay_deg=18.0, el_tilt_deg=20.0, pattern=pat)
+    sig = RealIqReplay(DEFAULT_REAL_FPV_ROT, preload_s=1.5) if DEFAULT_REAL_FPV_ROT.exists() else PalFmSignal(realistic_pal=True, seed=611)
+
+    def _run_case(moving: bool, n_pairs: int, seed: int) -> list[float]:
+        pose = HelmetPose(heading_deg=0.0, pitch_deg=2.0, exact_3d=True)
+        clock = SimClock(0.1)
+        tgt = DroneTarget(
+            "fpv", "fpv", 5725.0, sig,
+            lambda t: (220.0, 6.0 * math.sin(0.25 * t), 15.0),
+            tx_power_dbm=20.0, k_db=11.0, speed_mps=3.0, prop_dip_db=0.0, bank_deg=8.0,
+        )
+        rx = VirtualPlutoSnrRx(
+            dsp, arr, pose, [tgt], clock, sweep_ants=("az0", "az1"),
+            isolation_db=25.0, geometric=True, ground_bounce=True, gain=56, seed=seed,
+        )
+        ddbs = []
+        n_samp = 120_000  # 6 ms zero-IF capture matching 26 Nov --lock-ms 6
+        for _ in range(n_pairs):
+            if moving:
+                # Head turning at ~15-25 deg/s between sequential 0.16 s captures (matching 26 Nov field)
+                pose.heading_deg = 16.0 * math.sin(1.2 * clock.t_s)
+            r0 = rx._capture_slot("az0", 5725.0, n_samp, CMD_FPV, 512, slot_dur_s=0.16)
+            if moving:
+                pose.heading_deg = 16.0 * math.sin(1.2 * clock.t_s)
+            r1 = rx._capture_slot("az1", 5725.0, n_samp, CMD_FPV, 512, slot_dur_s=0.16)
+            if max(r0["snr_db"], r1["snr_db"]) >= 6.0:
+                ddbs.append(float(r0["band_db"] - r1["band_db"]))
+        return [abs(b - a) for a, b in zip(ddbs, ddbs[1:])]
+
+    stat_d = _run_case(moving=False, n_pairs=35, seed=612)
+    move_d = _run_case(moving=True, n_pairs=35, seed=613)
+    return dict(
+        stat=_pcts(stat_d, (50, 90)),
+        move=_pcts(move_d, (50, 90)),
+        n_stat=len(stat_d),
+        n_move=len(move_d),
+    )
+
+
+def run_sim_band_scan(dsp: PlutoDspC, n_sweeps: int = 2) -> dict:
+    """Matched 18-step 5.64-5.93 GHz band scan with Pluto 40 MHz XO spurs + A8 FPV at 5725 MHz."""
+    pat = MaplePatch2D.from_measured()
+    arr = legacy_3ant_array(splay_deg=20.0, el_tilt_deg=20.0, pattern=pat)
+    pose = HelmetPose(exact_3d=True)
+    clock = SimClock(0.0)
+    if DEFAULT_REAL_A8.exists():
+        sig = RealIqReplay(DEFAULT_REAL_A8, preload_s=1.0)
+    else:
+        sig = PalFmSignal(realistic_pal=True, seed=621)
+    tgt = DroneTarget(
+        "a8", "fpv", 5725.0, sig, lambda t: (220.0, 15.0, 20.0),
+        tx_power_dbm=18.0, k_db=8.0, speed_mps=10.0,
+    )
+    rx = VirtualPlutoSnrRx(
+        dsp, arr, pose, [tgt], clock, sweep_ants=("az0", "az1"),
+        isolation_db=25.0, geometric=True, ground_bounce=False,
+        iq_image_dbc=-30.0, pluto_spurs=DEFAULT_PLUTO_SPURS, lo_tilt_db=0.15,
+        gain=56, seed=622,
+    )
+    sa = argparse.Namespace(
+        gain=56, fs=FS_HZ, rfbw=18e6, n=rx.n_sweep, settle=0.0,
+        start=5640.0, step=16.0, thr=0.03, peaky=2.5, cp_thr=5.0, max_src=8, fc=None,
+    )
+    steps = sa.start + sa.step / 2.0 + sa.step * np.arange(int(math.ceil((5925.0 - sa.start) / sa.step)))
+    bins = bs.Bins(sa.step / 2.0)
+
+    resids_pct = []
+    spurs_after_fix = []
+    spurs_before_fix = []
+    listed_false = []
+
+    for _ in range(n_sweeps):
+        P = [rx.sweep_step(float(fc), bins) for fc in steps]
+        f, s, floor, e1, e, _ = bs.analyse(np.array(P), steps, bins)
+        found, resid = bs.find(rx, sa, f, s, e1, e, floor, bins)
+        resids_pct.append(100.0 * float(resid))
+
+        # Count raw CW spur humps that existed in spectrum before is_cw_spur() rejection
+        s_tmp = s.copy()
+        n_cw = 0
+        for _ in range(24):
+            idx = int(np.argmax(s_tmp))
+            if s_tmp[idx] < sa.thr:
+                break
+            c0, w = bs.hump(f, s_tmp, idx)
+            h = float(s_tmp[idx])
+            if w < 3.0:
+                s_tmp[np.abs(f - c0) < 2.0] = -1
+                continue
+            near = np.abs(f - c0) < 5.0
+            peaky = float(e1[near].max() / max(e[near].mean(), 1e-9))
+            if w < 10.0 and peaky > sa.peaky and peaky > bs.SPUR_PEAKY and h < bs.SPUR_MAX_EXCESS and bs.is_cw_spur(f, e, near):
+                n_cw += 1
+                ii = np.flatnonzero(near)
+                fpk = f[ii[int(np.argmax(e[ii]))]]
+                s_tmp[np.abs(f - fpk) < 3.0] = -1
+            else:
+                s_tmp[np.abs(f - c0) < 10.0] = -1
+        spurs_before_fix.append(n_cw)
+
+        weak_fpv = [q for q in found if q["kind"] == "fpv" and float(q.get("band_snr", 99.0)) < 3.0]
+        spurs_after_fix.append(len(weak_fpv))
+        bad_listed = [
+            q for q in found
+            if q["kind"] == "fpv" and float(q.get("band_snr", -99.0)) >= 6.0 and abs(float(q["mhz"]) - 5725.0) > 4.0
+        ]
+        listed_false.append(len(bad_listed))
+
+    return dict(
+        resid_pct=_pcts(resids_pct, (50, 90)),
+        spur_humps_before_fix=float(np.mean(spurs_before_fix)),
+        spur_humps_after_fix=float(np.mean(spurs_after_fix)),
+        listed_false_mean=float(np.mean(listed_false)),
+        n_sweeps=n_sweeps,
+    )
+
+
+def run_sim_room_cal() -> dict:
+    """Simulate 1.5 m reflective room upside-down cal (3-ant matched + 4-ant Inverted-T)."""
+    arr3 = legacy_3ant_array(splay_deg=18.0, el_tilt_deg=20.0, pattern=MaplePatch2D.canonical())
+    cfg3 = RoomCalConfig(
+        src_dist_m=1.5, src_dh_m=0.07, upside_down=True,
+        tilts=(0.0, 5.0, 10.0, 15.0, 20.0, 25.0),
+        pan_span=60.0, pan_step=2.0, fc_mhz=5725.0,
+        room_refl_db=-16.0, isolation_db=25.0, asymmetric_iso=False,
+        tilt_sag_deg=-5.0, tilt_scale=1.18, tilt_backlash_deg=0.8,
+        snr_noise_db=0.45, seed=631,
+    )
+    pts3, sim3 = simulate_room_cal(arr3, cfg3)
+    sum3 = _cal_grid_summary(pts3, cfg=cfg3)
+    sum3["near_field_parallax_deg"] = sim3["near_field_parallax_deg"]
+    sum3["lever_arm_swing_db"] = sim3["lever_arm_swing_db"]
+
+    arr4 = inverted_t_array(splay_deg=30.0, el_tilt_deg=25.0, pattern=MaplePatch2D.from_measured())
+    cfg4 = RoomCalConfig(src_dist_m=1.5, room_refl_db=-16.0, seed=632)
+    pts4, sim4 = simulate_room_cal(arr4, cfg4)
+    sum4 = _cal_grid_summary(pts4, cfg=cfg4)
+    sum4["near_field_parallax_deg"] = sim4["near_field_parallax_deg"]
+    sum4["lever_arm_swing_db"] = sim4["lever_arm_swing_db"]
+
+    return dict(sim_3ant_1p5m=sum3, sim_4ant_1p5m=sum4)
+
+
+def run_validation(dsp: PlutoDspC | None = None) -> dict:
+    """Run the complete Sim-to-Real validation suite and return structured results."""
+    t0 = time.monotonic()
+    dsp = dsp or PlutoDspC()
+    real_logs = load_real_field_logs()
+    real_cal = load_real_room_cal()
+    real_npz = run_real_npz_steady_check(dsp)
+    sim_blocks = run_sim_block_spread(dsp)
+    sim_ddb = run_sim_ddb_steps(dsp)
+    sim_scan = run_sim_band_scan(dsp)
+    sim_cal = run_sim_room_cal()
+    elapsed_s = time.monotonic() - t0
+    return dict(
+        elapsed_s=elapsed_s,
+        real_logs=real_logs,
+        real_cal=real_cal,
+        real_npz=real_npz,
+        sim_blocks=sim_blocks,
+        sim_ddb=sim_ddb,
+        sim_scan=sim_scan,
+        sim_cal=sim_cal,
+    )
+
+
+def _fmt(v: float, fmt: str = ".2f") -> str:
+    return "N/A" if (v is None or (isinstance(v, float) and not math.isfinite(v))) else format(v, fmt)
+
+
+def format_scorecard(rep: dict) -> str:
+    """Format a clean side-by-side Sim vs Real validation scorecard table."""
+    rl = rep["real_logs"]
+    rc = rep["real_cal"]
+    rn = rep["real_npz"]
+    sb = rep["sim_blocks"]
+    sd = rep["sim_ddb"]
+    ss = rep["sim_scan"]
+    sc3 = rep["sim_cal"]["sim_3ant_1p5m"]
+    sc4 = rep["sim_cal"]["sim_4ant_1p5m"]
+
+    rows = [
+        (
+            "1. 0.5 ms block SNR spread (p50/p90/p99 dB)",
+            f"{_fmt(rl['block_spread']['p50'])} / {_fmt(rl['block_spread']['p90'])} / {_fmt(rl['block_spread']['p99'])}",
+            f"{_fmt(sb['combined']['p50'])} / {_fmt(sb['combined']['p90'])} / {_fmt(sb['combined']['p99'])}",
+            f"n_real={rl['n_blocks']} | rotA={'yes' if sb['used_rotA'] else 'no'}",
+        ),
+        (
+            "2a. Consecutive |d(dDB)| stationary (p50/p90 dB)",
+            f"{_fmt(rl['ddb_stat']['p50'])} / {_fmt(rl['ddb_stat']['p90'])}",
+            f"{_fmt(sd['stat']['p50'])} / {_fmt(sd['stat']['p90'])}",
+            f"n_real={rl['n_ddb_stat']} | rate<5dps",
+        ),
+        (
+            "2b. Consecutive |d(dDB)| moving (p50/p90 dB)",
+            f"{_fmt(rl['ddb_move']['p50'])} / {_fmt(rl['ddb_move']['p90'])}",
+            f"{_fmt(sd['move']['p50'])} / {_fmt(sd['move']['p90'])}",
+            f"n_real={rl['n_ddb_move']} | rate>=5dps",
+        ),
+        (
+            "3a. Band-scan residual excess (p50/p90 %)",
+            f"{_fmt(rl['resid_pct']['p50'])}% / {_fmt(rl['resid_pct']['p90'])}%",
+            f"{_fmt(ss['resid_pct']['p50'])}% / {_fmt(ss['resid_pct']['p90'])}%",
+            f"real_sweeps={rl['n_sweeps']} sim={ss['n_sweeps']}",
+        ),
+        (
+            "3b. Pluto spur humps/sweep (pre->post fix)",
+            f"{_fmt(rl['spur_humps_mean'], '.1f')} (max {rl['spur_humps_max']}), listed={_fmt(rl['listed_false_mean'], '.1f')}",
+            f"{_fmt(ss['spur_humps_before_fix'], '.1f')} -> {_fmt(ss['spur_humps_after_fix'], '.1f')}, listed={_fmt(ss['listed_false_mean'], '.1f')}",
+            "is_cw_spur rejects XO spurs",
+        ),
+        (
+            "4a. Room cal az slope (-20..+20, dB/deg)",
+            f"{_fmt(rc['az_slope_db_per_deg'], '+.3f')} (span {_fmt(rc['az_span_deg'], '.0f')}°)" if rc else "N/A",
+            f"3a:{_fmt(sc3['az_slope_db_per_deg'], '+.3f')} | 4a:{_fmt(sc4['az_slope_db_per_deg'], '+.3f')}",
+            f"parallax={sc3['near_field_parallax_deg']:.2f}°",
+        ),
+        (
+            "4b. Room cal el slope / lin-fit RMS (dB)",
+            f"{_fmt(rc['el_slope_db_per_deg'], '+.3f')}/° | RMS {_fmt(rc['el_lin_rms_db'])} dB" if rc else "N/A",
+            f"3a:{_fmt(sc3['el_slope_db_per_deg'], '+.3f')}/° RMS {_fmt(sc3['el_lin_rms_db'])} | 4a:{_fmt(sc4['el_lin_rms_db'])}",
+            f"sag real={_fmt(rc['max_tilt_sag_deg'], '.1f') if rc else 'N/A'}° sim={sc3['max_tilt_sag_deg']:.1f}°",
+        ),
+        (
+            "5. Real Pluto NPZ steady() (A8 vs bursts)",
+            f"A8={_fmt(rn.get('a8_steady_med'))} vs bursts={_fmt(rn.get('clutter_steady_med'))}",
+            "C DSP CMD_SPEC (threshold 0.75)",
+            f"A8 0.5ms spread={_fmt(rn.get('a8_spread_p50'))}dB",
+        ),
+    ]
+
+    w0 = max(len(r[0]) for r in rows)
+    w1 = max(len(r[1]) for r in rows + [("", "Real (26 Nov)", "", "")])
+    w2 = max(len(r[2]) for r in rows + [("", "", "Sim (Matched)", "")])
+    lines = [
+        f"Sim-to-Real Validation Scorecard (completed in {rep['elapsed_s']:.1f}s)",
+        f"Real logs: {', '.join(rl['files']) or 'NONE'} | Real cal: {rc['file'] if rc else 'NONE'}",
+        "",
+        f"{'Metric':<{w0}} | {'Real (26 Nov)':<{w1}} | {'Sim (Matched)':<{w2}} | Notes",
+        f"{'-'*w0}-+-{'-'*w1}-+-{'-'*w2}-+-{'-'*28}",
+    ]
+    for m, rv, sv, note in rows:
+        lines.append(f"{m:<{w0}} | {rv:<{w1}} | {sv:<{w2}} | {note}")
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Sim-to-Real validation scorecard against 26 Nov field logs & room cal")
+    ap.add_argument("--json", action="store_true", help="Print JSON summary instead of formatted table")
+    args = ap.parse_args()
+    rep = run_validation()
+    if args.json:
+        print(json.dumps(rep, indent=2, default=str))
+    else:
+        print(format_scorecard(rep))
+
+
+if __name__ == "__main__":
+    main()
