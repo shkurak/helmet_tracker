@@ -487,6 +487,11 @@ class TestSp4tAndWorldFusion(unittest.TestCase):
                 pass
 
         # HMC7992 datasheet: (A=0,B=0)=RF1, (A=1,B=0)=RF2, (A=0,B=1)=RF3, (A=1,B=1)=RF4
+        self.assertEqual(head_app.DEFAULT_SP4T_MAP, "R,U,C,L")
+        self.assertEqual(
+            head_app.parse_sp4t_map(head_app.DEFAULT_SP4T_MAP),
+            {"az0": (0, 0), "el": (1, 0), "c": (0, 1), "az1": (1, 1)},
+        )
         bits = head_app.parse_sp4t_map("L,C,R,U")
         self.assertEqual(bits, {"az1": (0, 0), "c": (1, 0), "az0": (0, 1), "el": (1, 1)})
 
@@ -814,6 +819,117 @@ class TestSp4tAndWorldFusion(unittest.TestCase):
         # After reset (e.g., dropping straight from LOCK on a real overhead pass), UP enters immediately
         su.reset()
         self.assertEqual(su.update(True, strong_up), "UP")
+
+    def test_4ant_relative_to_peak_leakage_weighting_and_rear_rejection(self):
+        """Relative-to-peak weighting protects shadowed far-side ports from switch leakage without blinding rear rejection."""
+        def beam_db(off_deg):
+            a = abs(off_deg)
+            main = 10.0 ** (-1.8 * (a / 42.0) ** 2)
+            return 10.0 * np.log10(main + 0.002)
+
+        angs = np.arange(-45.0, 45.5, 0.5)
+        f_rc = np.array([beam_db(a + 30.0) - beam_db(a) for a in angs])
+        f_lc = np.array([beam_db(a - 30.0) - beam_db(a) for a in angs])
+        cal4 = (angs, f_rc, f_lc)
+
+        # Valid close/mid-range front target at +20 deg LEFT: L is peak (38 dB), C is strong (35.5 dB),
+        # R sits deep in its off-axis null (~22 dB below L) — high absolute SNR (~16 dB), yet inside the RF switch floor.
+        # Exact 25 dB HMC7992 switch leakage envelope at a -22 dB null: +4.5 dB constructive lift / -9 dB destructive dip.
+        true_ang = +20.0
+        true_rc = float(np.interp(true_ang, angs, f_rc))
+        true_lc = float(np.interp(true_ang, angs, f_lc))
+        for delta_r in (-9.0, +4.0):
+            meas_rc = true_rc + delta_r
+            snr_r = 35.5 + meas_rc
+            est_leak, side_leak, res_leak = head_app.angle_from_4ant(
+                cal4, meas_rc, true_lc, snr_r=snr_r, snr_l=38.0, snr_c=35.5, return_res=True,
+            )
+            self.assertIsNone(side_leak)
+            self.assertAlmostEqual(est_leak, true_ang, delta=3.5)
+            self.assertLess(res_leak, head_app.acquire_res_thr(38.0))
+
+        # Verify flat rear [0, 0, 0] keeps full weights and still rejects far above SIDELOBE_RES_DB
+        _, _, res_rear_flat = head_app.angle_from_4ant(
+            cal4, 0.0, 0.0, snr_r=10.0, snr_l=10.0, snr_c=10.0, return_res=True,
+        )
+        self.assertGreater(res_rear_flat, head_app.SIDELOBE_RES_DB + 2.0)
+
+        # Verify realistic rear backlobe (L 5 dB above C, R 1.5 dB below C, snr=8..10 dB) still rejects
+        _, _, res_rear_skew = head_app.angle_from_4ant(
+            cal4, -1.5, +4.8, snr_r=2.5, snr_l=8.8, snr_c=4.0, return_res=True,
+        )
+        self.assertGreater(res_rear_skew, head_app.acquire_res_thr(8.8))
+
+    def test_front_lock_gate_rear_rejection_and_coast_hysteresis(self):
+        """Tightened SIDE -> LOCK acquisition gate rejects low-SNR rear bursts while preserving weak front hold."""
+        # acquire_res_thr is strictly tighter than sidelobe_res_thr across low/mid/high SNR
+        self.assertAlmostEqual(head_app.acquire_res_thr(25.0), head_app.SIDELOBE_RES_DB - head_app.ACQUIRE_RES_MARGIN_DB, places=5)
+        self.assertAlmostEqual(head_app.acquire_res_thr(8.0), head_app.SIDELOBE_RES_DB - head_app.ACQUIRE_RES_MARGIN_DB, places=5)
+        self.assertLess(head_app.acquire_res_thr(8.5), 2.85)
+        self.assertLess(head_app.acquire_res_thr(6.0), head_app.sidelobe_res_thr(6.0) - 0.5)
+        self.assertLessEqual(head_app.acquire_res_thr(2.0), head_app.SIDELOBE_RES_DB)
+
+        # Flat high-el rear backlobe (low 3-port spread < ACQUIRE_MIN_SPREAD_DB) rejected by acquire_fit_ok
+        self.assertFalse(head_app.acquire_fit_ok(-10.0, 1.2, 20.0, d_rc=+0.8, d_lc=-1.8))
+        # Genuine front main-lobe spread passes acquire_fit_ok
+        self.assertTrue(head_app.acquire_fit_ok(+18.0, 1.2, 20.0, d_rc=-9.5, d_lc=+2.0))
+
+        gate = head_app.FrontLockGate()
+        self.assertFalse(gate.has_front_lock)
+        self.assertEqual(gate.acquire_streak, head_app.ACQUIRE_STREAK)
+
+        # Noisy rear burst at 8.5 dB SNR with res=2.95 dB (would have passed old 3.22 dB gate) -> SIDE
+        st = gate.step(+25.0, 2.95, 8.5)
+        self.assertFalse(st["locked"])
+        self.assertTrue(st["sidelobe"])
+
+        # Two lucky rear frames followed by a bad frame NEVER acquire (needs ACQUIRE_STREAK=3)
+        st1 = gate.step(+25.0, 2.1, 9.0)
+        st2 = gate.step(+25.2, 2.3, 9.0)
+        self.assertTrue(st1["acquiring"] and st2["acquiring"] and not gate.has_front_lock)
+        st3 = gate.step(+25.0, 3.6, 9.0)
+        self.assertTrue(st3["sidelobe"] and not gate.has_front_lock)
+
+        # Large inter-frame azimuth jump (> ACQUIRE_MAX_JUMP_DEG) resets acquisition streak
+        gate.step(+20.0, 1.0, 15.0)
+        gate.step(+21.0, 1.0, 15.0)
+        st_jmp = gate.step(-5.0, 1.0, 15.0)  # 26 deg jump resets streak to 1
+        self.assertTrue(st_jmp["acquiring"] and not gate.has_front_lock)
+
+        # Three clean consistent front frames acquire lock cleanly
+        gate.reset()
+        for a_deg in (+18.0, +19.0):
+            s = gate.step(a_deg, 1.1, 18.0)
+            self.assertTrue(s["acquiring"] and not s["locked"])
+        s_lock = gate.step(+20.0, 1.2, 18.0)
+        self.assertTrue(s_lock["locked"] and not s_lock["coast"] and gate.has_front_lock)
+
+        # While locked, weak front target at SNR=6 dB with res=3.5 dB (> acquire_thr, <= hold thr 3.8) holds cleanly
+        s_weak_hold = gate.step(+19.5, 3.5, 6.0)
+        self.assertTrue(s_weak_hold["locked"] and not s_weak_hold["coast"])
+
+        # Brief 2-frame fade coasts on IMU; 3rd bad frame drops to UP when overhead probe says overhead
+        self.assertTrue(gate.step(+20.0, 5.0, 18.0)["coast"])
+        self.assertTrue(gate.step(+20.0, 5.0, 18.0)["coast"])
+        s_drop = gate.step(+20.0, 5.0, 18.0, check_ovh_fn=lambda: (True, dict(el=-10.0, c=-18.0, az0=-16.0, az1=-16.0)))
+        self.assertFalse(s_drop["locked"])
+        self.assertTrue(s_drop["overhead"] and not gate.has_front_lock)
+
+        # Mavic (12 ms coherent CP bursts, fpv=False) acquires in ACQUIRE_STREAK_MAVIC (2) consistent frames
+        gate.reset()
+        self.assertTrue(gate.step(+10.0, 1.0, 20.0, fpv=False)["acquiring"])
+        self.assertTrue(gate.step(+11.0, 1.1, 20.0, fpv=False)["locked"])
+
+        # WorldTracker requires 2 consecutive same-sign jumps before accelerating tau (suppresses 1-frame spikes)
+        wt = head_app.WorldTracker(tau_az=0.15, jump_deg=15.0)
+        wt.update_az(0.0, 0.0, now=1.0)
+        one_spike = wt.update_az(-24.0, 0.0, now=1.10)  # single 100 ms spike -> normal tau (alpha~0.49), NOT 0.85
+        self.assertGreater(one_spike, -14.0)
+        wt.update_az(0.0, 0.0, now=1.20)
+        # Sustained 2-frame jump in same direction accelerates on frame 2
+        wt.update_az(+25.0, 0.0, now=1.30)
+        sustained = wt.update_az(+25.0, 0.0, now=1.40)
+        self.assertGreater(sustained, 20.0)
 
 
 if __name__ == "__main__":

@@ -1135,18 +1135,52 @@ def load_cal_4ant(path):
 
 
 SIDELOBE_RES_DB = 3.2       # 4-ant ML weighted RMS fit residual above which (R, C, L) is off the front curve (sidelobe/backlobe)
-SIDELOBE_STREAK = 3         # consecutive off-curve bursts before dropping an existing lock to WEAK (coasts over 1-2 frame fades)
+SIDELOBE_STREAK = 3         # consecutive off-curve bursts before dropping an existing lock to SIDE/UP (coasts over 1-2 frame fades)
+ACQUIRE_STREAK = 3          # consecutive clean front-curve bursts required to acquire FPV lock from SIDE/WEAK (~95 ms)
+ACQUIRE_STREAK_MAVIC = 2    # consecutive clean bursts for Mavic O3 lock (~240 ms across two 12 ms coherent CP bursts)
 ACQUIRE_MAX_AZ_DEG = 42.0   # initial front-lock acquisition must lie inside C's main lobe (before +-45 deg first null)
-ACQUIRE_MAX_JUMP_DEG = 25.0 # max azimuth jump between 2 consecutive acquisition bursts (rejects rear multipath hopping)
-ACQUIRE_RES_MARGIN_DB = 0.20 # Schmitt hysteresis: 3.0 dB to acquire front lock vs 3.2 dB to hold lock
+ACQUIRE_MAX_JUMP_DEG = 15.0 # max azimuth jump between consecutive acquisition bursts (rejects rear multipath hopping)
+ACQUIRE_RES_MARGIN_DB = 0.50 # Schmitt hysteresis: 2.70 dB to acquire front lock vs 3.20 dB to hold lock
+ACQUIRE_MIN_SPREAD_DB = 4.0 # min horizontal (R, C, L) dynamic range (dB) to acquire from SIDE (rejects flat high-el rear backlobes)
+ANT4_REL_DROP_LO_DB = 14.0  # start down-weighting any 4-ant port sitting >14 dB below peak (RF switch isolation floor)
+ANT4_REL_DROP_HI_DB = 20.0  # reach floor weight at >=20 dB below peak
+ANT4_REL_FLOOR = 0.05       # floor weight for deep-null far-side splayed ports inside switch isolation floor
 OVERHEAD_EL_C_DB = 2.5      # U - C threshold (dB) proving target is overhead across +35..+55 deg el (2D Maple null/sidelobe)
 OVERHEAD_EL_AZ_DB = 1.8     # U - max(R, L) threshold (dB) separating overhead (+2.2..+10 dB) from rear backlobes (<= +1.1 dB)
 
 
 def sidelobe_res_thr(snr_best):
-    """4-ant fit residual gate (dB): adds slight thermal-noise slack below 10 dB peak SNR."""
+    """4-ant fit residual gate (dB) while holding lock: adds slight thermal-noise slack below 10 dB peak SNR."""
     slack = max(0.0, (10.0 - float(snr_best)) * 0.15) if np.isfinite(snr_best) else 0.0
     return SIDELOBE_RES_DB + min(1.0, slack)
+
+
+def acquire_res_thr(snr_best):
+    """Stricter 4-ant fit residual gate (dB) during initial SIDE/WEAK -> LOCK acquisition.
+
+    Uses `SIDELOBE_RES_DB - ACQUIRE_RES_MARGIN_DB` (2.70 dB) with minimal capped thermal slack only
+    below 8 dB SNR so noisy 7-12 dB rear backlobes cannot falsely acquire lock while locked weak
+    front targets still retain the full `sidelobe_res_thr()` hold margin.
+    """
+    base = SIDELOBE_RES_DB - ACQUIRE_RES_MARGIN_DB
+    slack = max(0.0, (8.0 - float(snr_best)) * 0.05) if np.isfinite(snr_best) else 0.0
+    return base + min(0.25, slack)
+
+
+def acquire_fit_ok(ang4, res_db, snr_best, d_rc=None, d_lc=None):
+    """Single-burst front-curve acquisition check from SIDE/WEAK (shared by scan_lock and sim).
+
+    Requires fit residual `<= acquire_res_thr(snr_best)`, azimuth inside `+-ACQUIRE_MAX_AZ_DEG`,
+    and (when `d_rc`/`d_lc` are provided) horizontal 3-port contrast `>= ACQUIRE_MIN_SPREAD_DB`
+    (real front main-lobe targets have 8-18 dB spread; flat high-el rear backlobes sit at 2-4 dB).
+    """
+    if ang4 is None or abs(ang4) > ACQUIRE_MAX_AZ_DEG or res_db > acquire_res_thr(snr_best):
+        return False
+    if d_rc is not None and d_lc is not None:
+        spread = max(0.0, float(d_rc), float(d_lc)) - min(0.0, float(d_rc), float(d_lc))
+        if spread < ACQUIRE_MIN_SPREAD_DB:
+            return False
+    return True
 
 
 def is_overhead_4ant(lvl_by):
@@ -1236,6 +1270,72 @@ class SideUpHysteresis:
             else:
                 self._streak = 0
         return self.state
+
+
+class FrontLockGate:
+    """Shared 4-antenna front-curve acquisition, coast, and SIDE-vs-UP hysteresis gate.
+
+    - Acquiring (`not has_front_lock`): requires `acquire_streak` (default `ACQUIRE_STREAK = 3`)
+      consecutive bursts with `res_db <= acquire_res_thr(snr_best)`, `|ang4| <= ACQUIRE_MAX_AZ_DEG`,
+      and inter-frame azimuth jump `<= ACQUIRE_MAX_JUMP_DEG`.
+    - Locked (`has_front_lock`): holds when `res_db <= sidelobe_res_thr(snr_best)`, coasting up to
+      `sidelobe_streak - 1` consecutive bad bursts before dropping to `SIDE` or `UP`.
+    """
+
+    def __init__(self, acquire_streak=ACQUIRE_STREAK, sidelobe_streak=SIDELOBE_STREAK):
+        self.acquire_streak = max(1, int(acquire_streak))
+        self.sidelobe_streak = max(1, int(sidelobe_streak))
+        self.side_up = SideUpHysteresis()
+        self.reset()
+
+    def reset(self, keep_side_up=False):
+        self.has_front_lock = False
+        self.bad_fit = 0
+        self.good_fit = 0
+        self.prev_acq_ang = None
+        if not keep_side_up:
+            self.side_up.reset()
+
+    def step(self, ang4, res_db, snr_best, check_ovh_fn=None, d_rc=None, d_lc=None, fpv=True):
+        """Process one non-weak 4-ant burst -> dict(locked, coast, acquiring, overhead, sidelobe)."""
+        if not self.has_front_lock:
+            fit_ok = acquire_fit_ok(ang4, res_db, snr_best, d_rc=d_rc, d_lc=d_lc)
+            if (fit_ok and self.good_fit > 0 and self.prev_acq_ang is not None
+                    and abs(ang4 - self.prev_acq_ang) > ACQUIRE_MAX_JUMP_DEG):
+                self.good_fit = 0
+            if fit_ok:
+                self.bad_fit = 0
+                self.good_fit += 1
+                self.prev_acq_ang = ang4
+                need = self.acquire_streak if fpv else min(self.acquire_streak, ACQUIRE_STREAK_MAVIC)
+                if self.good_fit >= need:
+                    self.has_front_lock = True
+                    self.side_up.reset()
+                    return dict(locked=True, coast=False, acquiring=False, overhead=False, sidelobe=False)
+                return dict(locked=False, coast=False, acquiring=True, overhead=False, sidelobe=False)
+            self.bad_fit += 1
+            self.good_fit = 0
+            self.prev_acq_ang = None
+            ovh_raw, ovh_lvl = check_ovh_fn() if check_ovh_fn is not None else (False, None)
+            mode_su = self.side_up.update(ovh_raw, ovh_lvl)
+            return dict(locked=False, coast=False, acquiring=False,
+                        overhead=(mode_su == 'UP'), sidelobe=(mode_su == 'SIDE'))
+        res_thr = sidelobe_res_thr(snr_best)
+        if res_db > res_thr:
+            self.bad_fit += 1
+            self.good_fit = 0
+            if self.bad_fit >= self.sidelobe_streak:
+                self.has_front_lock = False
+                self.bad_fit = 0
+                ovh_raw, ovh_lvl = check_ovh_fn() if check_ovh_fn is not None else (False, None)
+                mode_su = self.side_up.update(ovh_raw, ovh_lvl)
+                return dict(locked=False, coast=False, acquiring=False,
+                            overhead=(mode_su == 'UP'), sidelobe=(mode_su == 'SIDE'))
+            return dict(locked=True, coast=True, acquiring=False, overhead=False, sidelobe=False)
+        self.bad_fit = 0
+        self.good_fit += 1
+        self.side_up.reset()
+        return dict(locked=True, coast=False, acquiring=False, overhead=False, sidelobe=False)
 
 
 class LoSideSelector:
@@ -1453,15 +1553,36 @@ def angle_from_4ant(cal4, d_rc, d_lc, snr_r=20.0, snr_l=20.0, snr_c=20.0, return
     Minimizes the symmetric common-mode-invariant weighted residual across all three pairs (R-C, L-C, R-L):
         E(theta) = (w_r*w_c*(e_rc)^2 + w_l*w_c*(e_lc)^2 + w_r*w_l*(e_rl)^2) / (w_r + w_l + w_c)
     where e_rl = (d_rc - d_lc) - (f_rc - f_lc). Including the R-L term prevents a single multipath fade on C
-    from spoofing a wide off-axis angle, while SNR weights down-weight any back-facing antenna in a deep null.
+    from spoofing a wide off-axis angle, while each port weight combines absolute SNR (thermal floor) and
+    relative-to-peak dynamic range (down-weighting any far-side splayed port >10 dB below peak so RF switch
+    isolation leakage on a shadowed port cannot blow up fit residual; rear/sidelobes stay within 0-6 dB of
+    peak so their rejection is unaffected).
     Returns (angle_deg, side) matching `df_live.angle_from` conventions (+ = source to the LEFT), or
     (angle_deg, side, rms_res_db) when `return_res=True` (the weighted RMS residual in dB distinguishes the
     front main-lobe arc ~0.5-2.0 dB from +-65..180 deg sidelobes/backlobes ~3.5-5.5 dB).
     """
     ang, f_rc, f_lc = cal4
-    w_r = float(np.clip(snr_r / 10.0, 0.15, 1.0)) if np.isfinite(snr_r) else 0.15
-    w_l = float(np.clip(snr_l / 10.0, 0.15, 1.0)) if np.isfinite(snr_l) else 0.15
-    w_c = float(np.clip(snr_c / 10.0, 0.15, 1.0)) if np.isfinite(snr_c) else 0.15
+    snrs = (snr_r, snr_l, snr_c)
+    fin = [float(s) for s in snrs if np.isfinite(s)]
+    peak_snr = max(fin) if fin else 20.0
+    p_max = max(0.0, float(d_rc), float(d_lc))
+    drop_span = max(ANT4_REL_DROP_HI_DB - ANT4_REL_DROP_LO_DB, 1e-6)
+
+    def _port_w(s, p_rel):
+        if not np.isfinite(s):
+            return ANT4_REL_FLOOR
+        sf = float(s)
+        w_abs = float(np.clip(sf / 10.0, 0.15, 1.0))
+        # min(snr_drop, rf_power_drop) protects deep-null FPV ports from switch leakage without
+        # penalizing healthy Mavic O3 ports whose CP-SNR spread exceeds their true RF power drop.
+        rel_drop = min(peak_snr - sf, p_max - p_rel)
+        w_rel = float(np.clip(
+            1.0 - (1.0 - ANT4_REL_FLOOR) * (rel_drop - ANT4_REL_DROP_LO_DB) / drop_span,
+            ANT4_REL_FLOOR, 1.0,
+        ))
+        return min(w_abs, w_rel)
+
+    w_r, w_l, w_c = _port_w(snr_r, float(d_rc)), _port_w(snr_l, float(d_lc)), _port_w(snr_c, 0.0)
     e_rc = d_rc - f_rc
     e_lc = d_lc - f_lc
     e_rl = (d_rc - d_lc) - (f_rc - f_lc)
@@ -1479,6 +1600,13 @@ def angle_from_4ant(cal4, d_rc, d_lc, snr_r=20.0, snr_l=20.0, snr_c=20.0, return
         rms_res = math.sqrt(max(0.0, num / max(w_sum, 1e-9)))
     else:
         rms_res = math.sqrt(max(0.0, float(err[idx]) * (w_r + w_l + w_c) / max(w_sum, 1e-9)))
+        if erc_i > 0.0 and elc_i > 0.0:
+            # Dual of dead-ahead C boost: when C is weaker than calibrated relative to BOTH R and L
+            # (rear/overhead/sidelobe shadow), e_rl ~= 0 dilutes 3-pair RMS by sqrt(2/3); restore C-anchor residual.
+            w_c_pair = w_r * w_c + w_l * w_c
+            if w_c_pair > 1e-9:
+                c_res = math.sqrt((w_r * w_c * erc_i ** 2 + w_l * w_c * elc_i ** 2) / w_c_pair)
+                rms_res = max(rms_res, c_res)
     if idx == 0:
         out = (None, ('R' if ang[0] > 0 else 'L'))
         return (*out, rms_res) if return_res else out
@@ -1712,10 +1840,16 @@ def lock(a, c3, df, oled, log, curves, pan, tl):
 
 SP4T_ALIASES = {'r': 'az0', 'az0': 'az0', 'l': 'az1', 'az1': 'az1', 'c': 'c', 'u': 'el', 'el': 'el'}
 SP4T_BITS = ((0, 0), (1, 0), (0, 1), (1, 1))   # HMC7992 truth table: RF1=(0,0), RF2=(1,0), RF3=(0,1), RF4=(1,1)
+# Optimal HMC7992 QFN-16 pin mapping (docs/HMC7992.pdf Fig. 4, 8-12, 23):
+#   Right QFN edge: RF1 (pin 12) = R (az0), RF2 (pin 9) = U (el)
+#   Left  QFN edge: RF3 (pin 4)  = C (c),   RF4 (pin 1) = L (az1)
+# Separates both (R, L) onto opposite top corners (RF1-RF4) and (U, C) onto opposite bottom corners (RF2-RF3,
+# 43.5/50 dB measured at 5.8 GHz — +13 dB over adjacent RF3-RF4) with zero L/R coax crossover on the helmet.
+DEFAULT_SP4T_MAP = 'R,U,C,L'
 
 
 def parse_sp4t_map(spec):
-    """Parse '--sp4t-map R,L,C,U' -> dict(canonical_name -> (A_bit, B_bit)) for HMC7992 RF1..RF4."""
+    """Parse '--sp4t-map R,U,C,L' -> dict(canonical_name -> (A_bit, B_bit)) for HMC7992 RF1..RF4."""
     parts = [p.strip().lower() for p in spec.split(',') if p.strip()]
     if len(parts) != 4:
         raise ValueError(f'--sp4t-map must have 4 comma-separated roles for RF1..RF4, got {spec!r}')
@@ -1733,8 +1867,8 @@ class Antennas:
     """RF switches in front of RX1 (RX2 input dead since 22 Nov), controlled by Pi GPIOs:
     - HMC849A single (--switch-rx1): az0 = CTRL 0, az1 = CTRL 1.
     - HMC849A cascaded (--switch-rx1 + --switch-az + --el-ctrl): SW1 picks el or SW2; SW2 picks az0 or az1.
-    - HMC7992 SP4T (--switch-sp4t A_GPIO B_GPIO, --sp4t-map R,L,C,U): single SP4T feeding R (az0), L (az1),
-      C (c), and U (el) directly into RX1 with 1.0 dB insertion loss."""
+    - HMC7992 SP4T (--switch-sp4t A_GPIO B_GPIO, --sp4t-map R,U,C,L): single SP4T feeding R (az0), U (el),
+      C (c), and L (az1) directly into RX1 with 1.0 dB insertion loss."""
 
     def __init__(self, a):
         sp4t = getattr(a, 'switch_sp4t', None)
@@ -1743,7 +1877,7 @@ class Antennas:
             self.sw1 = df_live.RfSwitch(sp4t[0], '0')   # HMC7992 A
             self.sw2 = df_live.RfSwitch(sp4t[1], '0')   # HMC7992 B
             self.el_ctrl = None
-            self.bits = parse_sp4t_map(getattr(a, 'sp4t_map', 'R,L,C,U'))
+            self.bits = parse_sp4t_map(getattr(a, 'sp4t_map', DEFAULT_SP4T_MAP))
             self.names = ('az0', 'az1', 'c', 'el')
         else:
             self.sp4t = False
@@ -1876,6 +2010,7 @@ class WorldTracker:
         self.t_el = None
         self.last_rf_az = None
         self.last_rf_el = None
+        self._jump_sign = 0
 
     def reset(self):
         with self._lock:
@@ -1883,6 +2018,7 @@ class WorldTracker:
             self._est_world_el = 0.0
             self.t_az = self.t_el = None
             self.last_rf_az = self.last_rf_el = None
+            self._jump_sign = 0
 
     def _el_w(self):
         return self.world_el if self.world_el is not None else self._est_world_el
@@ -1912,10 +2048,19 @@ class WorldTracker:
                 self._est_world_el = obs_el
             if self.world_az is None or self.t_az is None:
                 self.world_az = obs
+                self._jump_sign = 0
             else:
                 dt = max(1e-3, min(1.0, now - self.t_az))
                 err = wrap180(obs - self.world_az)
-                tau = self.tau_az * 0.35 if abs(err) > self.jump_deg else self.tau_az
+                if abs(err) > self.jump_deg:
+                    sgn = 1 if err > 0 else -1
+                    # Require 2 consecutive same-sign jumps before accelerating tau so single-frame
+                    # Mavic TDD / multipath spikes do not snap world_az by 90% in one burst.
+                    tau = self.tau_az * 0.35 if self._jump_sign == sgn else self.tau_az
+                    self._jump_sign = sgn
+                else:
+                    tau = self.tau_az
+                    self._jump_sign = 0
                 alpha = 1.0 - math.exp(-dt / max(tau, 1e-3))
                 self.world_az = wrap180(self.world_az + alpha * err)
             self.t_az = now
@@ -2204,6 +2349,7 @@ class AutoGain:
         self.gain, self.peak = top, 0.0
         self._quiet_since = None
         self._quiet_n = 0
+        self._quiet_blip = 0
         self._last_t = None
         base.set_gain(top)
 
@@ -2230,6 +2376,7 @@ class AutoGain:
             self.rx.peak = 0.0
         self._quiet_since = None
         self._quiet_n = 0
+        self._quiet_blip = 0
         self._last_t = None if now is None else float(now)
 
     def adjust(self, now=None):
@@ -2247,18 +2394,26 @@ class AutoGain:
             g = self.gain - self.STEP
             self._quiet_since = None
             self._quiet_n = 0
+            self._quiet_blip = 0
         elif p < self.RAISE_BELOW and self.gain < self.top:
             if self._quiet_since is None:
                 self._quiet_since = t
             self._quiet_n += 1
+            self._quiet_blip = 0
             quiet_s = t - self._quiet_since
             if (quiet_s >= self.RAISE_HOLD_S and self._quiet_n >= self.RAISE_MIN_N) or win_dt >= self.RAISE_HOLD_S:
                 g = self.gain + self.STEP
                 self._quiet_since = None
                 self._quiet_n = 0
+                self._quiet_blip = 0
+        elif (self._quiet_since is not None and p < self.RAISE_BELOW * 1.35 and self._quiet_blip == 0):
+            # Ignore a single isolated +2.5 dB constructive Rician fade crest (<0.107, still -4 dB below DROP_AT
+            # after +10 dB step-up) so one 31 ms fade blip cannot stall gain recovery indefinitely.
+            self._quiet_blip = 1
         else:
             self._quiet_since = None
             self._quiet_n = 0
+            self._quiet_blip = 0
 
         g = max(self.bottom, min(self.top, g))
         r = dict(gain=self.gain, peak=round(p, 3), new=g)
@@ -2376,9 +2531,8 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
     srcs, sel = [], None                    # sel: the selected source (a dict in srcs)
     P, sweeps = [], 0
     tgt, brgs, was_weak = None, [], False
-    bad_fit, good_fit, has_front_lock, prev_acq_ang = 0, 0, False, None  # 4-ant front-curve hysteresis (2 good to acquire, 3 bad to drop)
+    gate = FrontLockGate()                  # 4-ant front-curve acquisition / coast / SIDE-vs-UP hysteresis
     els, last_el, last_el_cue, n_upd = [], None, None, 0       # lock elevation: recent deg, last shown, Schmitt cue, update count
-    side_up = SideUpHysteresis()
     lo_sel = LoSideSelector(getattr(a, 'fpv_lo_offset', 4.0))
     last_cap = {}                           # lock: antenna -> (gain, its measurement) of its latest capture
     switched = has_switch
@@ -2463,10 +2617,10 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
             sel = None
 
     def start_lock(s):
-        nonlocal tgt, brgs, was_weak, bad_fit, good_fit, has_front_lock, prev_acq_ang, P, els, last_el, last_el_cue, n_upd, last_cap
-        tgt, brgs, was_weak, bad_fit, good_fit, has_front_lock, prev_acq_ang, P = s, [], False, 0, 0, False, None, []
+        nonlocal tgt, brgs, was_weak, P, els, last_el, last_el_cue, n_upd, last_cap
+        tgt, brgs, was_weak, P = s, [], False, []
         els, last_el, last_el_cue, n_upd, last_cap = [], None, None, 0, {}
-        side_up.reset()
+        gate.reset()
         lo_sel.reset(fc_mhz=s['mhz'] if s['kind'] == 'fpv' else None, srcs=srcs, now=_now())
         if tracker:
             tracker.reset()
@@ -2504,7 +2658,7 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
     while stop_fn is None or not stop_fn():
         if on_tick is not None:
             on_tick(dict(t=_now(), tgt=tgt, srcs=srcs, sel=sel, sweeps=sweeps,
-                         was_weak=was_weak, n_upd=n_upd, has_front_lock=has_front_lock,
+                         was_weak=was_weak, n_upd=n_upd, has_front_lock=gate.has_front_lock,
                          line_until=line.until))
         n1, b2, ok = panel.buttons()
         if tgt is None:                                         # ---- search
@@ -2623,7 +2777,7 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
                 bad, q = weak('mav', contrast=best_r['contrast']), f"c {best_r['contrast']:.0f}"
                 extra.update(contrast=round(best_r['contrast'], 2), cfo_hz=round(best_r['cfo_hz']))
             h_mid, p_mid, r_mid = burst_imu_pose(reps_out, fpv=fpv)
-            if has_front_lock and tracker is not None and tracker.world_az is not None and burst_imu_torn(reps_out, fpv=fpv):
+            if gate.has_front_lock and tracker is not None and tracker.world_az is not None and burst_imu_torn(reps_out, fpv=fpv):
                 log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], snr1=round(s1, 2), snr2=round(s2, 2),
                     ddb=round(d, 2), coast=True, torn_burst=True, **extra)
                 continue
@@ -2650,7 +2804,6 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
             coast = False
             if not bad and cal4 is not None and 'c' in lvl_by:
                 ang4, side4, res_db = angle_from_4ant(cal4, d_rc, d_lc, s1, s2, snr_by['c'], return_res=True)
-                res_thr = sidelobe_res_thr(snr_best)
                 extra['res_db'] = round(res_db, 2)
 
                 def _check_ovh():
@@ -2667,57 +2820,26 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
                     except Exception:
                         return False, None
 
-                if not has_front_lock:
-                    acq_thr = res_thr - ACQUIRE_RES_MARGIN_DB
-                    fit_ok = (res_db <= acq_thr and ang4 is not None and abs(ang4) <= ACQUIRE_MAX_AZ_DEG)
-                    if fit_ok and good_fit > 0 and prev_acq_ang is not None and abs(ang4 - prev_acq_ang) > ACQUIRE_MAX_JUMP_DEG:
-                        good_fit = 0
-                    if fit_ok:
-                        bad_fit = 0
-                        good_fit += 1
-                        prev_acq_ang = ang4
-                        if good_fit >= 2:
-                            has_front_lock = True
-                            side_up.reset()
-                        else:
-                            bad = True      # require 2 consecutive front-curve frames to acquire lock
-                            extra['acquiring'] = True
-                    else:
-                        bad_fit += 1
-                        good_fit = 0
-                        prev_acq_ang = None
-                        bad = True
-                        ovh_raw, ovh_lvl = _check_ovh()
-                        mode_su = side_up.update(ovh_raw, ovh_lvl)
-                        extra['overhead' if mode_su == 'UP' else 'sidelobe'] = True
-                else:
-                    if res_db > res_thr:
-                        bad_fit += 1
-                        good_fit = 0
-                        if bad_fit >= SIDELOBE_STREAK:
-                            bad = True
-                            ovh_raw, ovh_lvl = _check_ovh()
-                            mode_su = side_up.update(ovh_raw, ovh_lvl)
-                            extra['overhead' if mode_su == 'UP' else 'sidelobe'] = True
-                        else:
-                            coast = True    # brief 1-2 frame multipath fade while locked: coast on IMU
-                    else:
-                        bad_fit = 0
-                        good_fit += 1
-                        side_up.reset()
+                gst = gate.step(ang4, res_db, snr_best, check_ovh_fn=_check_ovh, d_rc=d_rc, d_lc=d_lc, fpv=fpv)
+                coast = gst['coast']
+                if not gst['locked']:
+                    bad = True
+                    if gst['acquiring']:
+                        extra['acquiring'] = True
+                    elif gst['overhead']:
+                        extra['overhead'] = True
+                    elif gst['sidelobe']:
+                        extra['sidelobe'] = True
                 ang = ang4 if ang4 is not None else (edge if side4 == 'R' else -edge)
             elif not bad:
                 ang = angle(d)
-                side_up.reset()
+                gate.side_up.reset()
             was_weak = bad
             if bad:
                 panel.live_fn = None
                 brgs, els, last_el, last_el_cue = [], [], None, None
-                bad_fit, has_front_lock = 0, False
                 if not extra.get('sidelobe') and not extra.get('overhead') and not extra.get('acquiring'):
-                    good_fit = 0
-                    prev_acq_ang = None
-                    side_up.reset()
+                    gate.reset()
                 if tracker:
                     tracker.reset()
                 log(mode='scan_lock', kind=tgt['kind'], mhz=tgt['mhz'], snr1=round(s1, 2), snr2=round(s2, 2),
@@ -2866,7 +2988,7 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
         line.lock(show, f"{L} {tgt['mhz']:.0f} {q}" + ('' if last_el is None else f' E{last_el:+.0f}'), ew)
     if on_tick is not None:
         on_tick(dict(t=_now(), tgt=tgt, srcs=srcs, sel=sel, sweeps=sweeps,
-                     was_weak=was_weak, n_upd=n_upd, has_front_lock=has_front_lock,
+                     was_weak=was_weak, n_upd=n_upd, has_front_lock=gate.has_front_lock,
                      line_until=line.until))
     return dict(sweeps=sweeps, n_upd=n_upd, srcs=srcs, sel=sel, tgt=tgt)
 
@@ -2885,8 +3007,9 @@ def main():
                     help='--switch-az: CTRL level of the first switch that selects the elevation antenna')
     ap.add_argument('--switch-sp4t', type=int, nargs=2, metavar=('A_GPIO', 'B_GPIO'),
                     help='fixed / cal / scan: HMC7992 SP4T switch on RX1 (BCM GPIOs for A, B; e.g. 17 24)')
-    ap.add_argument('--sp4t-map', default='R,L,C,U',
-                    help='--switch-sp4t: antenna roles on RF1,RF2,RF3,RF4 (R=az0, L=az1, C=centre, U=elevation)')
+    ap.add_argument('--sp4t-map', default=DEFAULT_SP4T_MAP,
+                    help=f'--switch-sp4t: antenna roles on RF1,RF2,RF3,RF4 (R=az0, L=az1, C=centre, U=elevation; '
+                         f'default {DEFAULT_SP4T_MAP} separates R-L & U-C onto opposite HMC7992 QFN edges)')
     ap.add_argument('--pluto-snr', default=None, metavar='HOST[:PORT]',
                     help='scan: offload capture & NEON DSP to pluto_snr UDP daemon on PlutoSky R2 (e.g. 192.168.2.1:5800)')
     ap.add_argument('--lock-reps', type=int, default=3,
