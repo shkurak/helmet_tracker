@@ -184,6 +184,57 @@ def run_verify(binary, ssh_prefix=None, nffts=(512, 256, 4096)):
                   f"cfo ref={ref_cp['cfo_hz']:.1f} c={c_cp['cfo_hz']:.1f} Hz")
 
 
+def run_client_bench(host, port, fc_mhz, gain_db, nfft):
+    """Benchmark PlutoSnrClient (CMD_FLAG_DMA_ACK pipelined batches + 18-step CMD_SPEC 5.8 GHz sweep)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    import band_scan as bs
+    from pluto_snr.client import CMD_FPV, CMD_FPV_OFF, CMD_MAVIC, PlutoSnrClient, PlutoSnrScanRx
+
+    cli = PlutoSnrClient(host, port, timeout=2.0)
+    try:
+        rtt = cli.ping()
+        print(f"=== PlutoSnrClient live bench ({host}:{port}, ping {rtt:.2f} ms, nfft={nfft}) ===")
+
+        # 1. Pipelined DMA_DONE lock bursts (simulated GPIO switch callback)
+        cases = [
+            ("fpv_off_3ant_1ms_x3", ["az0", "c", "az1"] * 3,       CMD_FPV_OFF, 20000, 30),
+            ("fpv_off_4ant_1ms_x3", ["az0", "c", "az1", "el"] * 3, CMD_FPV_OFF, 20000, 25),
+            ("fpv_4ant_1ms_x2",     ["az0", "c", "az1", "el"] * 2, CMD_FPV,     20000, 30),
+            ("mav_4ant_12ms",       ["az0", "c", "az1", "el"],     CMD_MAVIC,  240000, 10),
+        ]
+        print(f"{'burst':<20} {'caps':>4} {'med_ms':>8} {'p90_ms':>8} {'upd_Hz':>8} {'cap_ms':>8} {'dsp_ms':>8}")
+        for name, ants, cmd, ns, iters in cases:
+            tune_fc = fc_mhz + 4.0 if cmd == CMD_FPV_OFF else fc_mhz
+            cli.capture_batch(ants, lambda _: None, cmd, fc_mhz=tune_fc, gain_db=gain_db, n_samples=ns, nfft=nfft, pipelined=True)
+            wall_ms, cap_us, dsp_us = [], [], []
+            for _ in range(iters):
+                t0 = time.monotonic()
+                reps = cli.capture_batch(ants, lambda _: None, cmd, fc_mhz=tune_fc, gain_db=gain_db, n_samples=ns, nfft=nfft, pipelined=True)
+                wall_ms.append((time.monotonic() - t0) * 1e3)
+                cap_us.extend(r["cap_us"] for r in reps)
+                dsp_us.extend(r["dsp_us"] for r in reps)
+            med = float(np.median(wall_ms))
+            p90 = float(np.percentile(wall_ms, 90))
+            print(f"{name:<20} {len(ants):>4} {med:>8.2f} {p90:>8.2f} {1000.0/med:>8.1f} "
+                  f"{np.median(cap_us)/1e3:>8.2f} {np.median(dsp_us)/1e3:>8.2f}")
+
+        # 2. Full 18-step 5.8 GHz blind band sweep via CMD_SPEC (2-ant and 3-ant)
+        steps = 5640 + 8 + 16 * np.arange(18)
+        bins = bs.Bins(8.0)
+        for sw_ants in (("az0", "az1"), ("az0", "az1", "c")):
+            srx = PlutoSnrScanRx(cli, ants=None, n_sweep=240000, nfft_sweep=nfft, sweep_ants=sw_ants, gain=gain_db)
+            srx.sweep_step(float(steps[0]), bins)  # warmup
+            ts = []
+            for _ in range(3):
+                t0 = time.monotonic()
+                f, s, floor, e1, e, P = bs.sweep(srx, steps, bins)
+                ts.append(time.monotonic() - t0)
+            print(f"band_sweep_18x{len(sw_ants)}ant (CMD_SPEC 12 ms, nfft={nfft}): "
+                  f"med {np.median(ts):.2f} s ({[round(v, 2) for v in ts]}), P.shape={P.shape}")
+    finally:
+        cli.close()
+
+
 def main():
     ap = argparse.ArgumentParser(description="pluto_snr UDP benchmark & offline accuracy verifier")
     ap.add_argument("--host", default="192.168.2.1")
@@ -193,12 +244,15 @@ def main():
     ap.add_argument("--gain", type=int, default=50)
     ap.add_argument("--nfft", type=int, default=512)
     ap.add_argument("--pipe", action="store_true", help="2-in-flight pipelined UDP requests")
+    ap.add_argument("--client-bench", action="store_true", help="Benchmark PlutoSnrClient DMA_ACK bursts + 18-step CMD_SPEC sweep")
     ap.add_argument("--verify", metavar="BINARY", help="Run offline accuracy verification against df_live.py")
     ap.add_argument("--ssh", help="Optional SSH prefix to run --verify binary remotely (e.g. on Pluto)")
     args = ap.parse_args()
 
     if args.verify:
         run_verify(args.verify, ssh_prefix=args.ssh)
+    elif args.client_bench:
+        run_client_bench(args.host, args.port, args.fc, args.gain, args.nfft)
     else:
         run_udp_bench(args.host, args.port, args.iters, args.fc, args.gain, args.nfft, args.pipe)
 

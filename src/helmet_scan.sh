@@ -1,5 +1,5 @@
 #!/bin/sh
-# Helmet boot service (user, 25 Nov 2026): scan mode with the radio buttons on the OSD flight controller, started by
+# Helmet boot service (user, 25 Nov 2026): scan mode with the radio buttons on the OSD, started by
 # systemd (src/helmet-scan.service) when the Pi powers up, so a replug needs nothing else. Waits for the Pluto, takes
 # its usb: address from iio_info (it can change after a replug) and the newest azimuth curve, then runs head_app scan.
 #   install:  sudo cp src/helmet-scan.service /etc/systemd/system/ && sudo systemctl daemon-reload
@@ -22,6 +22,26 @@ ELARGS=""
 # helmet_scan.args (optional, next to src/, not in git): more head_app options, one line, after these ones so they win,
 # e.g. "--brg-avg 1 --el-avg 1" for no smoothing. Change it, then: sudo systemctl restart helmet-scan
 EXTRA=$(cat helmet_scan.args 2>/dev/null)
+# If --pluto-snr is configured in helmet_scan.args, ensure pluto_snr_arm is running on the PlutoSky R2 (192.168.2.1)
+case " $EXTRA " in
+    *" --pluto-snr "*)
+        PLUTO_HOST=$(echo "$EXTRA" | sed -n 's/.*--pluto-snr[[:space:]]\+\([^[:space:]:]*\).*/\1/p')
+        PLUTO_HOST=${PLUTO_HOST:-192.168.2.1}
+        if [ -x src/pluto_snr/pluto_snr_arm ] && command -v sshpass >/dev/null 2>&1; then
+            echo "deploying/starting pluto_snr on $PLUTO_HOST"
+            sshpass -p analog scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                src/pluto_snr/pluto_snr_arm "root@${PLUTO_HOST}:/tmp/pluto_snr" 2>/dev/null || true
+            sshpass -p analog ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                "root@${PLUTO_HOST}" 'killall pluto_snr 2>/dev/null || true; nohup /tmp/pluto_snr --port 5800 --pipe >/tmp/pluto_snr.log 2>&1 </dev/null &' 2>/dev/null || true
+            sleep 0.5
+        fi
+        ;;
+esac
+# If --switch-sp4t is set in helmet_scan.args, drop the legacy 3-antenna cascaded switch flags
+SWARGS="--switch-rx1 17 --switch-az 24 --el-ctrl 0"
+case " $EXTRA " in
+    *" --switch-sp4t "*) SWARGS="" ;;
+esac
 echo "Pluto $URI, curve $CAL, elevation $EL, extra: ${EXTRA:-none}"
 exec python3 -u src/head_app.py scan --uri "$URI" --cal "$CAL" $ELARGS --panel /dev/serial0 \
-    --switch-rx1 17 --switch-az 24 --el-ctrl 0 --gain 56 --brg-avg 3 --imu $EXTRA
+    $SWARGS --gain 56 --brg-avg 3 --imu $EXTRA

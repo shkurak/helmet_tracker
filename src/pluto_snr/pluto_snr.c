@@ -41,6 +41,12 @@
 #define BAND_HI_MHZ     5.0
 #define NOISE_LO_MHZ    7.5
 #define NOISE_HI_MHZ    9.5
+/* Offset-LO FPV mode (LO = fc + 4.0 MHz -> carrier sits at -4.0 MHz, dodging Pluto DC!) */
+#define OFF_BAND_LO_MHZ  -8.5
+#define OFF_BAND_HI_MHZ   0.5
+#define OFF_DC_NOTCH_MHZ  0.12
+#define OFF_NOISE_LO_MHZ  3.5
+#define OFF_NOISE_HI_MHZ  9.0
 #define REF_NFFT        4096
 #define MAX_NFFT        4096
 #define MIN_NFFT        64
@@ -55,11 +61,21 @@
 #define MAX_SAMPLES     400000  /* 20 ms at 20 MS/s */
 
 /* ---- UDP Binary Protocol (little-endian) ---- */
-#define PSNR_MAGIC      0x50534E52u /* 'PSNR' */
-#define CMD_FPV         1
-#define CMD_MAVIC       2
-#define CMD_PING        3
-#define CMD_SET_ONLY    4
+#define PSNR_MAGIC       0x50534E52u /* 'PSNR' */
+#define CMD_FPV          1
+#define CMD_MAVIC        2
+#define CMD_PING         3
+#define CMD_SET_ONLY     4
+#define CMD_DMA_DONE     5   /* reply-only: Core 0 finished DMA refill (safe to flip RF switch) */
+#define CMD_SPEC         6   /* FPV band + 72-bin 250 kHz spectrum (-9..+9 MHz) + steady_frac */
+#define CMD_FPV_OFF      7   /* Offset-LO FPV (LO = fc + 4 MHz -> band -8.5..+0.5 MHz, noise +3.5..+9.0 MHz) */
+#define CMD_FPV_OFF_NEG  8   /* Mirror Offset-LO FPV (LO = fc - 4 MHz -> band -0.5..+8.5 MHz, noise -9.0..-3.5 MHz) */
+#define CMD_FLAG_DMA_ACK 0x80 /* OR into req.cmd to request immediate CMD_DMA_DONE reply after DMA */
+
+#define SPEC_BINS        72
+#define SPEC_HALF_MHZ    9.0
+#define SPEC_BW_MHZ      0.25
+#define STEADY_BLOCKS    12
 
 typedef struct __attribute__((packed)) {
     uint32_t magic;
@@ -84,10 +100,15 @@ typedef struct __attribute__((packed)) {
     float    peak;
     uint32_t cap_us;
     uint32_t dsp_us;
-    float    contrast;
+    float    contrast;   /* CMD_MAVIC: CP contrast; CMD_SPEC: steady fraction (0..1) */
     float    cfo_hz;
     float    cp_p1;
 } psnr_rep_t;
+
+typedef struct __attribute__((packed)) {
+    psnr_rep_t hdr;
+    float      spec[SPEC_BINS]; /* 250 kHz linear mean PSD bins covering [-9, +9] MHz */
+} psnr_spec_rep_t;
 
 /* ---- Timing Helpers ---- */
 static inline uint64_t now_us(void) {
@@ -183,11 +204,22 @@ typedef struct {
     int n_band;
     int noise_bins[MAX_NFFT];
     int n_noise;
+    int off_band_bins[MAX_NFFT];
+    int n_off_band;
+    int off_noise_bins[MAX_NFFT];
+    int n_off_noise;
+    int off_neg_band_bins[MAX_NFFT];
+    int n_off_neg_band;
+    int off_neg_noise_bins[MAX_NFFT];
+    int n_off_neg_noise;
+    int16_t spec_bin_of[MAX_NFFT]; /* 0..SPEC_BINS-1 or -1 if outside [-9, +9] MHz */
+    int spec_cnt[SPEC_BINS];
     double norm_to_ref; /* scales PSD to match df_live 4096-pt unnormalized PSD */
     /* Aligned working buffers for 4-way batched FFT (SoA: [nfft][4]) */
     float re[MAX_NFFT * 4] __attribute__((aligned(16)));
     float im[MAX_NFFT * 4] __attribute__((aligned(16)));
     double psd[MAX_NFFT];
+    double block_psd[MAX_NFFT];
     float noise_vals[MAX_NFFT];
 } fft_plan_t;
 
@@ -235,6 +267,11 @@ static void fft_plan_init(fft_plan_t *p, int nfft, double fs_hz) {
     /* Frequency bin selection matching np.abs(np.fft.fftfreq(nfft, 1/fs)) / 1e6 */
     p->n_band = 0;
     p->n_noise = 0;
+    p->n_off_band = 0;
+    p->n_off_noise = 0;
+    p->n_off_neg_band = 0;
+    p->n_off_neg_noise = 0;
+    memset(p->spec_cnt, 0, sizeof(p->spec_cnt));
     for (int i = 0; i < nfft; i++) {
         int k = (i <= nfft / 2) ? i : (nfft - i);
         double f_mhz = (double)k * (fs_hz / (double)nfft) / 1e6;
@@ -243,6 +280,31 @@ static void fft_plan_init(fft_plan_t *p, int nfft, double fs_hz) {
         }
         if (f_mhz >= NOISE_LO_MHZ && f_mhz <= NOISE_HI_MHZ) {
             p->noise_bins[p->n_noise++] = i;
+        }
+        int ks = (i < nfft / 2) ? i : (i - nfft);
+        double fsgn = (double)ks * (fs_hz / (double)nfft) / 1e6;
+        if (fsgn >= OFF_BAND_LO_MHZ && fsgn <= OFF_BAND_HI_MHZ && fabs(fsgn) >= OFF_DC_NOTCH_MHZ) {
+            p->off_band_bins[p->n_off_band++] = i;
+        }
+        if (fsgn >= OFF_NOISE_LO_MHZ && fsgn <= OFF_NOISE_HI_MHZ) {
+            p->off_noise_bins[p->n_off_noise++] = i;
+        }
+        if (fsgn >= -OFF_BAND_HI_MHZ && fsgn <= -OFF_BAND_LO_MHZ && fabs(fsgn) >= OFF_DC_NOTCH_MHZ) {
+            p->off_neg_band_bins[p->n_off_neg_band++] = i;
+        }
+        if (fsgn >= -OFF_NOISE_HI_MHZ && fsgn <= -OFF_NOISE_LO_MHZ) {
+            p->off_neg_noise_bins[p->n_off_neg_noise++] = i;
+        }
+        if (fsgn > -SPEC_HALF_MHZ && fsgn < SPEC_HALF_MHZ) {
+            int b = (int)floor((fsgn + SPEC_HALF_MHZ) / SPEC_BW_MHZ);
+            if (b >= 0 && b < SPEC_BINS) {
+                p->spec_bin_of[i] = (int16_t)b;
+                p->spec_cnt[b]++;
+            } else {
+                p->spec_bin_of[i] = -1;
+            }
+        } else {
+            p->spec_bin_of[i] = -1;
         }
     }
 }
@@ -379,21 +441,10 @@ typedef struct {
     float peak;
 } fpv_res_t;
 
-static void compute_fpv_band(fft_plan_t *p, const int16_t *iq, size_t n_samples, float inv_scale, fpv_res_t *out) {
+static void accumulate_psd_frames(fft_plan_t *p, const int16_t *iq, size_t n_frames,
+                                  const float *hann_s, double *psd_out) {
     const int N = p->nfft;
-    const size_t n_frames = n_samples / (size_t)N;
-    out->peak = compute_peak_i16(iq, n_samples, inv_scale);
-    if (n_frames == 0) {
-        out->band_db = -150.0f;
-        out->noise_db = -150.0f;
-        out->snr_db = 0.0f;
-        return;
-    }
-
-    float hann_s[MAX_NFFT] __attribute__((aligned(16)));
-    for (int i = 0; i < N; i++) hann_s[i] = p->hann[i] * inv_scale;
-
-    memset(p->psd, 0, sizeof(double) * (size_t)N);
+    memset(psd_out, 0, sizeof(double) * (size_t)N);
 
     for (size_t f = 0; f < n_frames; f += 4) {
         size_t rem = n_frames - f;
@@ -492,7 +543,7 @@ static void compute_fpv_band(fft_plan_t *p, const int16_t *iq, size_t n_samples,
             float32x4_t vp = vmlaq_f32(vmulq_f32(vr, vr), vi, vi);
             float32x2_t sum2 = vadd_f32(vget_low_f32(vp), vget_high_f32(vp));
             float32x2_t sum1 = vpadd_f32(sum2, sum2);
-            p->psd[k] += (double)vget_lane_f32(sum1, 0);
+            psd_out[k] += (double)vget_lane_f32(sum1, 0);
         }
 #else
         for (int k = 0; k < N; k++) {
@@ -501,33 +552,142 @@ static void compute_fpv_band(fft_plan_t *p, const int16_t *iq, size_t n_samples,
                     + (p->re[o + 1] * p->re[o + 1] + p->im[o + 1] * p->im[o + 1])
                     + (p->re[o + 2] * p->re[o + 2] + p->im[o + 2] * p->im[o + 2])
                     + (p->re[o + 3] * p->re[o + 3] + p->im[o + 3] * p->im[o + 3]);
-            p->psd[k] += (double)s;
+            psd_out[k] += (double)s;
         }
 #endif
     }
+}
 
-    double scale = p->norm_to_ref / (double)n_frames;
-
+static void summarize_psd_bins(fft_plan_t *p, const double *psd, double scale,
+                               const int *b_bins, int n_b, const int *n_bins, int n_n,
+                               double *band_p_out, double *noise_p_out) {
     double band_sum = 0.0;
-    for (int i = 0; i < p->n_band; i++) {
-        band_sum += p->psd[p->band_bins[i]];
+    for (int i = 0; i < n_b; i++) {
+        band_sum += psd[b_bins[i]];
     }
-    double band_p = (band_sum / (double)p->n_band) * scale;
+    *band_p_out = (n_b > 0) ? (band_sum / (double)n_b) * scale : 0.0;
 
-    for (int i = 0; i < p->n_noise; i++) {
-        p->noise_vals[i] = (float)(p->psd[p->noise_bins[i]] * scale);
+    for (int i = 0; i < n_n; i++) {
+        p->noise_vals[i] = (float)(psd[n_bins[i]] * scale);
     }
-    qsort(p->noise_vals, (size_t)p->n_noise, sizeof(float), cmp_float);
-    double noise_p;
-    if (p->n_noise & 1) {
-        noise_p = (double)p->noise_vals[p->n_noise / 2];
+    qsort(p->noise_vals, (size_t)n_n, sizeof(float), cmp_float);
+    if (n_n == 0) {
+        *noise_p_out = 1e-15;
+    } else if (n_n & 1) {
+        *noise_p_out = (double)p->noise_vals[n_n / 2];
     } else {
-        noise_p = 0.5 * ((double)p->noise_vals[p->n_noise / 2 - 1] + (double)p->noise_vals[p->n_noise / 2]);
+        *noise_p_out = 0.5 * ((double)p->noise_vals[n_n / 2 - 1] + (double)p->noise_vals[n_n / 2]);
+    }
+}
+
+static void summarize_psd_band(fft_plan_t *p, const double *psd, double scale,
+                               double *band_p_out, double *noise_p_out) {
+    summarize_psd_bins(p, psd, scale, p->band_bins, p->n_band, p->noise_bins, p->n_noise, band_p_out, noise_p_out);
+}
+
+static void compute_fpv_band(fft_plan_t *p, const int16_t *iq, size_t n_samples, float inv_scale,
+                             int offset_mode, fpv_res_t *out) {
+    const int N = p->nfft;
+    const size_t n_frames = n_samples / (size_t)N;
+    out->peak = compute_peak_i16(iq, n_samples, inv_scale);
+    if (n_frames == 0) {
+        out->band_db = -150.0f;
+        out->noise_db = -150.0f;
+        out->snr_db = 0.0f;
+        return;
     }
 
+    float hann_s[MAX_NFFT] __attribute__((aligned(16)));
+    for (int i = 0; i < N; i++) hann_s[i] = p->hann[i] * inv_scale;
+
+    accumulate_psd_frames(p, iq, n_frames, hann_s, p->psd);
+
+    double band_p = 0.0, noise_p = 0.0;
+    if (offset_mode > 0) {
+        summarize_psd_bins(p, p->psd, p->norm_to_ref / (double)n_frames,
+                           p->off_band_bins, p->n_off_band, p->off_noise_bins, p->n_off_noise,
+                           &band_p, &noise_p);
+    } else if (offset_mode < 0) {
+        summarize_psd_bins(p, p->psd, p->norm_to_ref / (double)n_frames,
+                           p->off_neg_band_bins, p->n_off_neg_band, p->off_neg_noise_bins, p->n_off_neg_noise,
+                           &band_p, &noise_p);
+    } else {
+        summarize_psd_band(p, p->psd, p->norm_to_ref / (double)n_frames, &band_p, &noise_p);
+    }
     out->band_db  = (float)to_db(band_p);
     out->noise_db = (float)to_db(noise_p);
     out->snr_db   = (float)to_db(band_p / (noise_p > 1e-15 ? noise_p : 1e-15));
+}
+
+static void compute_fpv_spec(fft_plan_t *p, const int16_t *iq, size_t n_samples, float inv_scale,
+                             fpv_res_t *out, float *spec_out, float *steady_out) {
+    const int N = p->nfft;
+    memset(spec_out, 0, sizeof(float) * SPEC_BINS);
+    *steady_out = 0.0f;
+    out->peak = compute_peak_i16(iq, n_samples, inv_scale);
+    if (n_samples < (size_t)N) {
+        out->band_db = -150.0f;
+        out->noise_db = -150.0f;
+        out->snr_db = 0.0f;
+        return;
+    }
+
+    float hann_s[MAX_NFFT] __attribute__((aligned(16)));
+    for (int i = 0; i < N; i++) hann_s[i] = p->hann[i] * inv_scale;
+
+    memset(p->psd, 0, sizeof(double) * (size_t)N);
+    double blk_snrs[STEADY_BLOCKS];
+    size_t total_frames = 0;
+    int n_blocks = (n_samples >= (size_t)STEADY_BLOCKS * (size_t)N) ? STEADY_BLOCKS : 1;
+
+    if (n_blocks == STEADY_BLOCKS) {
+        size_t base_len = n_samples / STEADY_BLOCKS;
+        size_t rem_len  = n_samples % STEADY_BLOCKS;
+        size_t off = 0;
+        for (int b = 0; b < STEADY_BLOCKS; b++) {
+            size_t blen = base_len + ((size_t)b < rem_len ? 1 : 0);
+            size_t bf = blen / (size_t)N;
+            accumulate_psd_frames(p, iq + off * 2, bf, hann_s, p->block_psd);
+            for (int k = 0; k < N; k++) p->psd[k] += p->block_psd[k];
+            total_frames += bf;
+            double bp = 0.0, np_v = 0.0;
+            summarize_psd_band(p, p->block_psd, p->norm_to_ref / (double)bf, &bp, &np_v);
+            blk_snrs[b] = to_db(bp / (np_v > 1e-15 ? np_v : 1e-15));
+            off += blen;
+        }
+    } else {
+        total_frames = n_samples / (size_t)N;
+        accumulate_psd_frames(p, iq, total_frames, hann_s, p->psd);
+    }
+
+    double scale = p->norm_to_ref / (double)total_frames;
+    double band_p = 0.0, noise_p = 0.0;
+    summarize_psd_band(p, p->psd, scale, &band_p, &noise_p);
+    double total_snr = to_db(band_p / (noise_p > 1e-15 ? noise_p : 1e-15));
+
+    out->band_db  = (float)to_db(band_p);
+    out->noise_db = (float)to_db(noise_p);
+    out->snr_db   = (float)total_snr;
+
+    if (n_blocks == STEADY_BLOCKS) {
+        int lit = 0;
+        for (int b = 0; b < STEADY_BLOCKS; b++) {
+            if (blk_snrs[b] >= total_snr - 3.0) lit++;
+        }
+        *steady_out = (float)lit / (float)STEADY_BLOCKS;
+    } else {
+        *steady_out = 1.0f;
+    }
+
+    double bin_acc[SPEC_BINS];
+    memset(bin_acc, 0, sizeof(bin_acc));
+    for (int i = 0; i < N; i++) {
+        int b = p->spec_bin_of[i];
+        if (b >= 0) bin_acc[b] += p->psd[i] * scale;
+    }
+    for (int b = 0; b < SPEC_BINS; b++) {
+        spec_out[b] = (p->spec_cnt[b] > 0) ? (float)(bin_acc[b] / (double)p->spec_cnt[b]) : 0.0f;
+    }
 }
 
 /* ---- Mavic O3 Cyclic Prefix (CP) Detector matching df_live.measure_cp(x, x, 20e6) ---- */
@@ -972,9 +1132,10 @@ static void dsp_ctx_free(dsp_ctx_t *ctx) {
 }
 
 static void dsp_run_job(dsp_ctx_t *ctx, uint8_t cmd, int nfft, const int16_t *iq, size_t n_samples,
-                        float inv_scale, psnr_rep_t *rep) {
+                        float inv_scale, psnr_rep_t *rep, float *spec_out) {
     uint64_t t0 = now_us();
-    if (cmd == CMD_MAVIC) {
+    uint8_t base_cmd = cmd & 0x7F;
+    if (base_cmd == CMD_MAVIC) {
         cp_res_t r;
         compute_mavic_cp(&ctx->cp, iq, n_samples, inv_scale, FS_HZ, &r);
         rep->band_db  = 0.0f;
@@ -984,12 +1145,28 @@ static void dsp_run_job(dsp_ctx_t *ctx, uint8_t cmd, int nfft, const int16_t *iq
         rep->contrast = r.contrast;
         rep->cfo_hz   = r.cfo_hz;
         rep->cp_p1    = r.cp_p1;
+    } else if (base_cmd == CMD_SPEC) {
+        if (nfft > 0 && nfft != ctx->fft.nfft && is_valid_nfft(nfft)) {
+            fft_plan_init(&ctx->fft, nfft, FS_HZ);
+        }
+        fpv_res_t r;
+        float steady_frac = 0.0f;
+        float local_spec[SPEC_BINS];
+        compute_fpv_spec(&ctx->fft, iq, n_samples, inv_scale, &r, spec_out ? spec_out : local_spec, &steady_frac);
+        rep->band_db  = r.band_db;
+        rep->noise_db = r.noise_db;
+        rep->snr_db   = r.snr_db;
+        rep->peak     = r.peak;
+        rep->contrast = steady_frac;
+        rep->cfo_hz   = 0.0f;
+        rep->cp_p1    = 0.0f;
     } else {
         if (nfft > 0 && nfft != ctx->fft.nfft && is_valid_nfft(nfft)) {
             fft_plan_init(&ctx->fft, nfft, FS_HZ);
         }
         fpv_res_t r;
-        compute_fpv_band(&ctx->fft, iq, n_samples, inv_scale, &r);
+        int off_mode = (base_cmd == CMD_FPV_OFF) ? 1 : (base_cmd == CMD_FPV_OFF_NEG) ? -1 : 0;
+        compute_fpv_band(&ctx->fft, iq, n_samples, inv_scale, off_mode, &r);
         rep->band_db  = r.band_db;
         rep->noise_db = r.noise_db;
         rep->snr_db   = r.snr_db;
@@ -1049,27 +1226,34 @@ static void *pipeline_worker(void *arg) {
         pipe_slot_t *s = &pl->slots[idx];
         pthread_mutex_unlock(&pl->mu);
 
-        psnr_rep_t rep;
-        memset(&rep, 0, sizeof(rep));
-        rep.magic  = PSNR_MAGIC;
-        rep.seq    = s->req.seq;
-        rep.cmd    = s->req.cmd;
-        rep.ant_id = s->req.ant_id;
-        rep.status = s->status;
-        rep.cap_us = s->cap_us;
+        psnr_spec_rep_t srep;
+        memset(&srep, 0, sizeof(srep));
+        uint8_t base_cmd = s->req.cmd & 0x7F;
+        srep.hdr.magic  = PSNR_MAGIC;
+        srep.hdr.seq    = s->req.seq;
+        srep.hdr.cmd    = base_cmd;
+        srep.hdr.ant_id = s->req.ant_id;
+        srep.hdr.status = s->status;
+        srep.hdr.cap_us = s->cap_us;
 
         if (s->status == 0) {
             int nfft = s->req.nfft ? (int)s->req.nfft : pl->default_nfft;
-            dsp_run_job(&pl->dsp, s->req.cmd, nfft, s->iq, s->n_samples, 1.0f / 2048.0f, &rep);
+            float spec_buf[SPEC_BINS];
+            psnr_rep_t hdr = srep.hdr;
+            dsp_run_job(&pl->dsp, base_cmd, nfft, s->iq, s->n_samples, 1.0f / 2048.0f, &hdr,
+                        base_cmd == CMD_SPEC ? spec_buf : NULL);
+            srep.hdr = hdr;
+            if (base_cmd == CMD_SPEC) memcpy(srep.spec, spec_buf, sizeof(spec_buf));
         }
 
         if (s->send_udp && pl->udp_fd >= 0) {
-            (void)sendto(pl->udp_fd, &rep, sizeof(rep), 0, (struct sockaddr *)&s->peer, s->peer_len);
+            size_t pkt_len = (base_cmd == CMD_SPEC) ? sizeof(srep) : sizeof(srep.hdr);
+            (void)sendto(pl->udp_fd, &srep, pkt_len, 0, (struct sockaddr *)&s->peer, s->peer_len);
         }
 
         pthread_mutex_lock(&pl->mu);
         if (pl->dsp_us_log && pl->dsp_log_idx < pl->dsp_log_cap) {
-            pl->dsp_us_log[pl->dsp_log_idx++] = rep.dsp_us;
+            pl->dsp_us_log[pl->dsp_log_idx++] = srep.hdr.dsp_us;
         }
         pl->head = (pl->head + 1) & 1;
         pl->count--;
@@ -1208,13 +1392,27 @@ static int run_test_raw(const char *path, const char *mode, int nfft, size_t max
 
     psnr_rep_t rep;
     memset(&rep, 0, sizeof(rep));
-    uint8_t cmd = (strcmp(mode, "mavic") == 0) ? CMD_MAVIC : CMD_FPV;
-    dsp_run_job(&dsp, cmd, nfft, iq, got, inv_scale, &rep);
+    float spec_buf[SPEC_BINS];
+    memset(spec_buf, 0, sizeof(spec_buf));
+    uint8_t cmd = (strcmp(mode, "mavic") == 0)       ? CMD_MAVIC
+                : (strcmp(mode, "spec") == 0)        ? CMD_SPEC
+                : (strcmp(mode, "fpv_off") == 0)     ? CMD_FPV_OFF
+                : (strcmp(mode, "fpv_off_neg") == 0) ? CMD_FPV_OFF_NEG
+                : CMD_FPV;
+    dsp_run_job(&dsp, cmd, nfft, iq, got, inv_scale, &rep, cmd == CMD_SPEC ? spec_buf : NULL);
 
     printf("{\"mode\":\"%s\",\"n_samples\":%zu,\"nfft\":%d,\"band_db\":%.4f,\"noise_db\":%.4f,"
-           "\"snr_db\":%.4f,\"peak\":%.5f,\"contrast\":%.4f,\"cfo_hz\":%.2f,\"cp_p1\":%.4f,\"dsp_us\":%u}\n",
+           "\"snr_db\":%.4f,\"peak\":%.5f,\"contrast\":%.4f,\"cfo_hz\":%.2f,\"cp_p1\":%.4f,\"dsp_us\":%u",
            mode, got, nfft, rep.band_db, rep.noise_db, rep.snr_db, rep.peak,
            rep.contrast, rep.cfo_hz, rep.cp_p1, rep.dsp_us);
+    if (cmd == CMD_SPEC) {
+        printf(",\"spec\":[");
+        for (int b = 0; b < SPEC_BINS; b++) {
+            printf("%s%.6e", b ? "," : "", spec_buf[b]);
+        }
+        printf("]");
+    }
+    printf("}\n");
 
     dsp_ctx_free(&dsp);
     free(iq);
@@ -1244,9 +1442,9 @@ static int run_bench_dsp(int iters) {
         for (int m_i = 0; m_i < 4; m_i++) {
             size_t ns = (size_t)fpv_ms[m_i] * 20000;
             /* warmup */
-            dsp_run_job(&dsp, CMD_FPV, nffts[nf_i], iq, ns, 1.0f / 2048.0f, &rep);
+            dsp_run_job(&dsp, CMD_FPV, nffts[nf_i], iq, ns, 1.0f / 2048.0f, &rep, NULL);
             for (int k = 0; k < iters; k++) {
-                dsp_run_job(&dsp, CMD_FPV, nffts[nf_i], iq, ns, 1.0f / 2048.0f, &rep);
+                dsp_run_job(&dsp, CMD_FPV, nffts[nf_i], iq, ns, 1.0f / 2048.0f, &rep, NULL);
                 ts[k] = rep.dsp_us;
             }
             double med, p90, mx;
@@ -1254,13 +1452,23 @@ static int run_bench_dsp(int iters) {
             printf("%-14s %7d %6d %8.3f %8.3f %8.3f\n", "fpv_dsp", fpv_ms[m_i], nffts[nf_i], med / 1e3, p90 / 1e3, mx / 1e3);
         }
     }
-    /* Mavic 12 ms */
-    dsp_run_job(&dsp, CMD_MAVIC, 512, iq, 240000, 1.0f / 2048.0f, &rep);
+    /* Spec 12 ms (512-pt) */
+    float tmp_spec[SPEC_BINS];
+    dsp_run_job(&dsp, CMD_SPEC, 512, iq, 240000, 1.0f / 2048.0f, &rep, tmp_spec);
     for (int k = 0; k < iters; k++) {
-        dsp_run_job(&dsp, CMD_MAVIC, 512, iq, 240000, 1.0f / 2048.0f, &rep);
+        dsp_run_job(&dsp, CMD_SPEC, 512, iq, 240000, 1.0f / 2048.0f, &rep, tmp_spec);
         ts[k] = rep.dsp_us;
     }
     double med, p90, mx;
+    summarize_u32(ts, iters, &med, &p90, &mx);
+    printf("%-14s %7d %6d %8.3f %8.3f %8.3f\n", "spec_dsp", 12, 512, med / 1e3, p90 / 1e3, mx / 1e3);
+
+    /* Mavic 12 ms */
+    dsp_run_job(&dsp, CMD_MAVIC, 512, iq, 240000, 1.0f / 2048.0f, &rep, NULL);
+    for (int k = 0; k < iters; k++) {
+        dsp_run_job(&dsp, CMD_MAVIC, 512, iq, 240000, 1.0f / 2048.0f, &rep, NULL);
+        ts[k] = rep.dsp_us;
+    }
     summarize_u32(ts, iters, &med, &p90, &mx);
     printf("%-14s %7d %6d %8.3f %8.3f %8.3f\n", "mavic_cp_dsp", 12, 0, med / 1e3, p90 / 1e3, mx / 1e3);
 
@@ -1339,7 +1547,7 @@ static int run_bench_pluto(const char *uri, uint64_t freq_hz, int32_t gain_db, i
             uint64_t t0 = now_us();
             pluto_rx_refill(&rx, &cap_ts[k]);
             const int16_t *iq = (const int16_t *)rx.api.buffer_start(rx.buf);
-            dsp_run_job(&dsp, cases[c].cmd, cases[c].nfft, iq, ns, 1.0f / 2048.0f, &rep);
+            dsp_run_job(&dsp, cases[c].cmd, cases[c].nfft, iq, ns, 1.0f / 2048.0f, &rep, NULL);
             dsp_ts[k] = rep.dsp_us;
             tot_ts[k] = (uint32_t)(now_us() - t0);
         }
@@ -1472,9 +1680,12 @@ static int run_udp_server(const char *uri, int port, int default_nfft, uint64_t 
         }
         if ((size_t)n < sizeof(req) || req.magic != PSNR_MAGIC) continue;
 
-        if (req.cmd == CMD_PING || req.cmd == CMD_SET_ONLY) {
+        uint8_t base_cmd = req.cmd & 0x7F;
+        bool want_dma_ack = (req.cmd & CMD_FLAG_DMA_ACK) != 0;
+
+        if (base_cmd == CMD_PING || base_cmd == CMD_SET_ONLY) {
             int16_t st = 0;
-            if (req.cmd == CMD_SET_ONLY) {
+            if (base_cmd == CMD_SET_ONLY) {
                 int rc = pluto_rx_config(&rx, req.freq_hz, req.gain_db, req.n_samples);
                 if (rc < 0) st = (int16_t)rc;
             }
@@ -1482,7 +1693,7 @@ static int run_udp_server(const char *uri, int port, int default_nfft, uint64_t 
             memset(&rep, 0, sizeof(rep));
             rep.magic  = PSNR_MAGIC;
             rep.seq    = req.seq;
-            rep.cmd    = req.cmd;
+            rep.cmd    = base_cmd;
             rep.ant_id = req.ant_id;
             rep.status = st;
             (void)sendto(fd, &rep, sizeof(rep), 0, (struct sockaddr *)&peer, peer_len);
@@ -1490,7 +1701,7 @@ static int run_udp_server(const char *uri, int port, int default_nfft, uint64_t 
         }
 
         size_t ns = req.n_samples;
-        if (ns == 0) ns = (req.cmd == CMD_MAVIC) ? 240000 : 40000;
+        if (ns == 0) ns = (base_cmd == CMD_MAVIC || base_cmd == CMD_SPEC) ? 240000 : 40000;
         if (ns > MAX_SAMPLES) ns = MAX_SAMPLES;
 
         uint32_t cap_us = 0;
@@ -1503,24 +1714,43 @@ static int run_udp_server(const char *uri, int port, int default_nfft, uint64_t 
             if (nb < 0) status = (int16_t)nb;
         }
 
+        /* Immediately notify client that DMA is complete so it can flip the RF switch safely */
+        if (want_dma_ack) {
+            psnr_rep_t ack;
+            memset(&ack, 0, sizeof(ack));
+            ack.magic  = PSNR_MAGIC;
+            ack.seq    = req.seq;
+            ack.cmd    = CMD_DMA_DONE;
+            ack.ant_id = req.ant_id;
+            ack.status = status;
+            ack.cap_us = cap_us;
+            (void)sendto(fd, &ack, sizeof(ack), 0, (struct sockaddr *)&peer, peer_len);
+        }
+
         const int16_t *iq = (status == 0) ? (const int16_t *)rx.api.buffer_start(rx.buf) : NULL;
 
         if (use_pipe) {
             pipeline_submit(&pl, &req, iq, ns, cap_us, status, &peer, peer_len, true);
         } else {
-            psnr_rep_t rep;
-            memset(&rep, 0, sizeof(rep));
-            rep.magic  = PSNR_MAGIC;
-            rep.seq    = req.seq;
-            rep.cmd    = req.cmd;
-            rep.ant_id = req.ant_id;
-            rep.status = status;
-            rep.cap_us = cap_us;
+            psnr_spec_rep_t srep;
+            memset(&srep, 0, sizeof(srep));
+            srep.hdr.magic  = PSNR_MAGIC;
+            srep.hdr.seq    = req.seq;
+            srep.hdr.cmd    = base_cmd;
+            srep.hdr.ant_id = req.ant_id;
+            srep.hdr.status = status;
+            srep.hdr.cap_us = cap_us;
             if (status == 0) {
                 int nfft = req.nfft ? (int)req.nfft : default_nfft;
-                dsp_run_job(&seq_dsp, req.cmd, nfft, iq, ns, 1.0f / 2048.0f, &rep);
+                float spec_buf[SPEC_BINS];
+                psnr_rep_t hdr = srep.hdr;
+                dsp_run_job(&seq_dsp, base_cmd, nfft, iq, ns, 1.0f / 2048.0f, &hdr,
+                            base_cmd == CMD_SPEC ? spec_buf : NULL);
+                srep.hdr = hdr;
+                if (base_cmd == CMD_SPEC) memcpy(srep.spec, spec_buf, sizeof(spec_buf));
             }
-            (void)sendto(fd, &rep, sizeof(rep), 0, (struct sockaddr *)&peer, peer_len);
+            size_t pkt_len = (base_cmd == CMD_SPEC) ? sizeof(srep) : sizeof(srep.hdr);
+            (void)sendto(fd, &srep, pkt_len, 0, (struct sockaddr *)&peer, peer_len);
         }
     }
 
@@ -1552,13 +1782,41 @@ static void usage(const char *prog) {
         "    --iters N            Iterations per bench case (default 50)\n"
         "  Offline verification mode:\n"
         "    --test-raw PATH|-    Read raw int16 I/Q (or --cs8 for int8) and print JSON\n"
-        "    --mode fpv|mavic     DSP mode for --test-raw (default fpv)\n"
+        "    --mode fpv|fpv_off|fpv_off_neg|spec|mavic  DSP mode for --test-raw (default fpv)\n"
         "    --nsamp N            Sample count for --test-raw (default up to 400000)\n"
         "    --offset N           Sample offset for --test-raw (default 0)\n"
         "    --cs8                Input is interleaved int8 I/Q (HackRF .cs8)\n",
         prog);
 }
 
+#ifdef PSNR_SHARED_LIB
+/* Direct C ABI bridge for offline simulator / tests (calls exact dsp_run_job). */
+static dsp_ctx_t g_lib_dsp;
+static bool g_lib_inited = false;
+
+int psnr_lib_run(uint8_t cmd, int nfft, const int16_t *iq, int n_samples,
+                 float inv_scale, float *out_8, float *spec_72) {
+    if (!iq || n_samples <= 0 || n_samples > MAX_SAMPLES || !out_8) return -1;
+    if (!g_lib_inited) {
+        dsp_ctx_init(&g_lib_dsp, is_valid_nfft(nfft) ? nfft : 512);
+        g_lib_inited = true;
+    }
+    psnr_rep_t rep;
+    memset(&rep, 0, sizeof(rep));
+    uint8_t base = cmd & 0x7F;
+    dsp_run_job(&g_lib_dsp, base, nfft, iq, (size_t)n_samples, inv_scale, &rep,
+                base == CMD_SPEC ? spec_72 : NULL);
+    out_8[0] = rep.band_db;
+    out_8[1] = rep.noise_db;
+    out_8[2] = rep.snr_db;
+    out_8[3] = rep.peak;
+    out_8[4] = rep.contrast;
+    out_8[5] = rep.cfo_hz;
+    out_8[6] = rep.cp_p1;
+    out_8[7] = (float)rep.dsp_us;
+    return 0;
+}
+#else
 int main(int argc, char **argv) {
     int port = 5800;
     const char *uri = NULL;
@@ -1611,3 +1869,4 @@ int main(int argc, char **argv) {
     }
     return run_udp_server(uri, port, nfft, (uint64_t)llround(fc_mhz * 1e6), gain_db, use_pipe);
 }
+#endif

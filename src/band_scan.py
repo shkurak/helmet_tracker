@@ -69,12 +69,15 @@ class Pluto:
         self.fc = args.fc
 
     def get(self, fc):
+        self.tune(fc)
+        return df_live.capture(self.a, self.n)
+
+    def tune(self, fc):
         if fc != self.fc:                     # a lock dwells on one frequency: no retune per capture
             df_live.attr(self.a.uri, "-c", "ad9361-phy", "altvoltage0", "frequency", str(int(round(fc * 1e6))))
             self.fc = fc
             if self.a.settle:
                 time.sleep(self.a.settle)
-        return df_live.capture(self.a, self.n)
 
     def set_gain(self, g):
         """head_app scan's auto gain: manual RX gain g dB on both channels, from the next capture on."""
@@ -159,6 +162,8 @@ def smooth(e, n):
 
 def sweep(rx, steps, bins):
     """-> f (MHz), smoothed excess s, floor (ch, bin), 1 MHz-smoothed and raw excess, raw spectra P (step, ch, bin)."""
+    if hasattr(rx, "sweep_step"):
+        return analyse(np.array([rx.sweep_step(float(fc), bins) for fc in steps]), steps, bins)
     return analyse(np.array([[bins.spec(x) for x in rx.get(fc)] for fc in steps]), steps, bins)
 
 
@@ -227,12 +232,35 @@ def steady(x, snr):
     return lit / STEADY_BLOCKS
 
 
+SPUR_SIDE_FRAC = 0.08     # CW spur (Pluto 40 MHz XO harmonic): <8% of local excess lies outside +-0.4 MHz of peak bin
+SPUR_PEAKY = 6.0          # minimum peakiness for pre-dwell narrowband CW spur rejection
+SPUR_MAX_EXCESS = 3.0     # only reject weak/moderate CW spurs (<300% 4 MHz excess) before dwelling
+MAVIC_3ANT_CP_SCALE = 1.3 # max-of-3 antennas raises 99% noise/Wi-Fi CP contrast tail from 4.6 -> ~5.5 (5.0 -> 6.5)
+
+
+def is_cw_spur(f, e, near):
+    """True when a narrow hump's local excess sits almost entirely within +-0.4 MHz of one raw 250 kHz bin
+    (a 0-BW internal CW spur like Pluto's 40 MHz XO harmonics, unlike analog FM FPV which has +-2..4 MHz sidebands)."""
+    idx = np.flatnonzero(near)
+    if len(idx) == 0:
+        return False
+    f_pk = f[idx[int(np.argmax(e[idx]))]]
+    outer = near & (np.abs(f - f_pk) >= 2.5)
+    base = float(np.median(e[outer])) if np.any(outer) else 0.0
+    core = near & (np.abs(f - f_pk) <= 0.4)
+    side = near & (np.abs(f - f_pk) > 0.4) & (np.abs(f - f_pk) <= 2.5)
+    e_core = float(np.maximum(e[core] - base, 0.0).sum())
+    e_side = float(np.maximum(e[side] - base, 0.0).sum())
+    return (e_side / max(e_core + e_side, 1e-9)) < SPUR_SIDE_FRAC
+
+
 def find(rx, args, f, s, e1, e, floor, bins):
     s = s.copy()
     out, mavs = [], []
-    for _ in range(args.max_src * 3):
+    n_lockable = 0
+    for _ in range(args.max_src * 4):
         i = int(np.argmax(s))
-        if s[i] < args.thr or len(out) >= args.max_src:
+        if s[i] < args.thr or n_lockable >= args.max_src:
             break
         c0, w = hump(f, s, i)
         h = float(s[i])
@@ -243,36 +271,64 @@ def find(rx, args, f, s, e1, e, floor, bins):
         peaky = float(e1[near].max() / max(e[near].mean(), 1e-9))
         r = dict(hump_mhz=round(c0, 2), width_mhz=round(w, 1), excess_pct=round(100 * h, 1), peaky=round(peaky, 2))
         if w < 10 and peaky > args.peaky:
+            if peaky > SPUR_PEAKY and h < SPUR_MAX_EXCESS and is_cw_spur(f, e, near):
+                idx = np.flatnonzero(near)
+                f_pk = f[idx[int(np.argmax(e[idx]))]]
+                s[np.abs(f - f_pk) < 3.0] = -1    # narrowband CW spur: mask locally without dwelling or burning a slot
+                continue
             s[np.abs(f - c0) < 10] = -1           # FPV with its FM tails
             est = c0 - BIAS["fpv"]
             ch, name = snap(est)
             fc = ch if ch else round(est, 1)
-            x1, x2 = rx.get(fc)
-            mb = df_live.measure_band(x1, x2, FS)     # what a lock on it measures (head_app scan lists only lockable)
-            r.update(band_snr=round(max(mb["snr1"], mb["snr2"]), 2))
-            p1, p2 = bins.spec(x1)[bins.sig].mean(), bins.spec(x2)[bins.sig].mean()
-            f1, f2 = floor[0][bins.sig].mean(), floor[1][bins.sig].mean()
+            if hasattr(rx, "dwell_fpv"):
+                d = rx.dwell_fpv(fc, bins)
+                best_i = int(np.argmax([q["band_snr"] for q in d]))
+                r.update(band_snr=round(d[best_i]["band_snr"], 2))
+                ps = [q["spec"][bins.sig].mean() for q in d]
+                st = d[best_i]["steady"]
+            else:
+                x1, x2 = rx.get(fc)
+                mb = df_live.measure_band(x1, x2, FS)     # what a lock on it measures (head_app scan lists only lockable)
+                r.update(band_snr=round(max(mb["snr1"], mb["snr2"]), 2))
+                ps = [bins.spec(x1)[bins.sig].mean(), bins.spec(x2)[bins.sig].mean()]
+                st = steady(x1 if mb["snr1"] >= mb["snr2"] else x2, max(mb["snr1"], mb["snr2"]))
+            p1, p2 = ps[0], ps[1]
+            fs_fl = [floor[k][bins.sig].mean() for k in range(len(ps))]
+            f1, f2 = fs_fl[0], fs_fl[1]
             ddb = df_live.db(p1 - f1) - df_live.db(p2 - f2) if p1 > f1 and p2 > f2 else float("nan")
-            r.update(level=round(df_live.db(max(p1 / f1, p2 / f2)), 1))   # dB over the sweep floor, any kind
+            r.update(level=round(df_live.db(max(p / fl for p, fl in zip(ps, fs_fl))), 1))   # dB over the sweep floor
             r.update(kind="fpv", mhz=fc, channel=name, snr1=round(df_live.db(p1 / f1), 2),
                      snr2=round(df_live.db(p2 / f2), 2), ddb=round(ddb, 2))
-            st = steady(x1 if mb["snr1"] >= mb["snr2"] else x2, max(mb["snr1"], mb["snr2"]))
             r.update(steady=round(st, 2))
             if st < STEADY:
                 r["kind"] = "burst"               # not on all the time: not an analog FPV (head_app scan won't list it)
+            elif r["level"] >= 1.5 or r.get("band_snr", 0.0) >= 4.0:
+                n_lockable += 1
         else:
             span, skirt = np.abs(f - c0) < 8, np.abs(f - c0) < 13   # flat top: an FPV on top of it stays
             s[span] -= np.median(s[span])
             s[skirt] = np.minimum(s[skirt], 0)
-            x1, x2 = rx.get(round(c0, 1))
-            c = cp(rx, x1, x2)
-            p1, p2 = bins.spec(x1)[bins.sig].mean(), bins.spec(x2)[bins.sig].mean()
-            r.update(level=round(df_live.db(max(p1 / floor[0][bins.sig].mean(), p2 / floor[1][bins.sig].mean())), 1))
-            kind = "mav" if c["contrast"] > args.cp_thr else "wide"
+            n_cp_ants = 1
+            if hasattr(rx, "dwell_mavic"):
+                d = rx.dwell_mavic(round(c0, 1), bins)
+                n_cp_ants = len(d)
+                c = cp_pair(d[0], d[1])
+                if len(d) > 2:
+                    c["contrast"] = max(q["contrast"] for q in d)
+                ps = [q["spec"][bins.sig].mean() for q in d]
+            else:
+                x1, x2 = rx.get(round(c0, 1))
+                c = cp(rx, x1, x2)
+                ps = [bins.spec(x1)[bins.sig].mean(), bins.spec(x2)[bins.sig].mean()]
+            fs_fl = [floor[k][bins.sig].mean() for k in range(len(ps))]
+            r.update(level=round(df_live.db(max(p / fl for p, fl in zip(ps, fs_fl))), 1))
+            cp_thr_eff = args.cp_thr * (MAVIC_3ANT_CP_SCALE if n_cp_ants > 2 else 1.0)
+            kind = "mav" if c["contrast"] > cp_thr_eff else "wide"
             if kind == "mav" and any(abs(c0 - m) < 20 for m in mavs):
                 continue                          # a piece of a Mavic already found (its plateau is lumpy)
             if kind == "mav":
                 mavs.append(c0)
+                n_lockable += 1
             r.update(kind=kind, mhz=round(c0 - BIAS[kind], 1), contrast=round(c["contrast"], 1))
             if kind == "mav":
                 r.update(snr1=round(c["snr1"], 2), snr2=round(c["snr2"], 2), ddb=round(c["ddb"], 2),

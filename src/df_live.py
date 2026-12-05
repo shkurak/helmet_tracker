@@ -99,6 +99,18 @@ class FastCapture:
         x1 = d[:, 0] + 1j * d[:, 1]
         return x1, (d[:, 2] + 1j * d[:, 3] if len(self.chans) == 4 else None)
 
+    def set_attr(self, dev, chan, attr, value, output=False):
+        """An attribute through this context (e.g. the RX gain), while the buffer holds the Pluto."""
+        self.ctx.find_device(dev).find_channel(chan, output).attrs[attr].value = str(value)
+
+    def close(self):
+        """Free the buffer, then the context (the Buffer holds the device, so it goes first); the Pluto is free for
+        iio_readdev / iio_attr again."""
+        import gc
+        self.buf = self.dev = None
+        self.ctx = None
+        gc.collect()
+
 
 def db(p):
     return float(10 * np.log10(max(p, 1e-15)))
@@ -389,10 +401,62 @@ class RfSwitch:
         self.req.release()
 
 
-def load_cal(path):
-    """Monotonic stretch of the curve around 0 deg -> (angles, deltas) with deltas increasing, for np.interp."""
+def _pava_nondec(y):
+    """Pool Adjacent Violators Algorithm (PAVA): exact L2 projection onto non-decreasing sequences."""
+    blocks = []  # [sum_y, count]
+    for v in y:
+        blocks.append([float(v), 1])
+        while len(blocks) >= 2 and blocks[-2][0] / blocks[-2][1] >= blocks[-1][0] / blocks[-1][1]:
+            b = blocks.pop()
+            blocks[-1][0] += b[0]
+            blocks[-1][1] += b[1]
+    out = np.empty(len(y), float)
+    idx = 0
+    for s, c in blocks:
+        out[idx:idx + c] = s / c
+        idx += c
+    return out
+
+
+def monotonic_increasing(ang, dd, name="curve", min_slope=0.02):
+    """Isotonic (PAVA non-decreasing) projection for elevation curves -> (angles, deltas) with deltas strictly increasing.
+
+    An elevation curve (`head_el_*.json`, angle_deg + = source above helmet front) is physically non-decreasing
+    across the front elevation span. Unlike `monotonic()` (which stops at the first dip for azimuth sidelobe
+    fold-back), PAVA pools indoor standing-wave dips without truncating the span or inverting sign. Clean
+    strictly increasing curves are returned untouched.
+    """
+    ang, dd = np.asarray(ang, float), np.asarray(dd, float)
+    u = np.unique(ang)
+    dd = np.array([np.mean(dd[ang == a]) for a in u])
+    if len(u) < 2:
+        raise SystemExit(f"{name}: need at least 2 distinct angles")
+    if np.all(np.diff(dd) > 0):
+        return u, dd
+    iso0 = _pava_nondec(dd)
+    if iso0[-1] <= iso0[0]:
+        raise SystemExit(f"{name}: no increasing elevation curve")
+    s_min = min(float(min_slope), 0.2 * (iso0[-1] - iso0[0]) / (u[-1] - u[0]))
+    if s_min <= 0.0:
+        raise SystemExit(f"{name}: no increasing elevation curve")
+    d_proj = _pava_nondec(dd - s_min * u) + s_min * u
+    return u, d_proj
+
+
+def load_cal(path, increasing=None):
+    """Monotonic stretch of the curve around 0 deg -> (angles, deltas) with deltas increasing, for np.interp.
+    Elevation curves (`el_ref` or `d_el` in `ddb_def`, or `increasing=True`) use isotonic PAVA (`monotonic_increasing`)."""
     c = json.loads(Path(path).read_text())
+    if increasing is None:
+        increasing = bool(c.get("el_ref") or "d_el" in str(c.get("ddb_def", "")))
+    if increasing:
+        return monotonic_increasing(c["angle_deg"], c["delta_db"], path)
     return monotonic(c["angle_deg"], c["delta_db"], path)
+
+
+def load_el_cal(path):
+    """Load an elevation calibration curve (`head_el_*.json`) with isotonic non-decreasing PAVA."""
+    return load_cal(path, increasing=True)
 
 
 def monotonic(ang, dd, name="curve"):
