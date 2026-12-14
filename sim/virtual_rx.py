@@ -22,6 +22,7 @@ from pluto_snr.client import FPV_LO_OFFSET_MHZ, slice_spec_for_bins
 from sim.antennas import AntennaArray
 from sim.dsp_bridge import CMD_FPV, CMD_FPV_OFF, CMD_FPV_OFF_NEG, CMD_MAVIC, CMD_SPEC, PlutoDspC
 from sim.frontend import (
+    CHANNEL_PRESETS,
     FlightChannel,
     GeometricChannel,
     SpecularReflector,
@@ -29,7 +30,7 @@ from sim.frontend import (
     quantize_pluto_i16,
 )
 from sim.signals import FS_HZ, cw_tone, shift_anti_alias_2x
-from sim.world import DroneTarget, HelmetPose, SimClock
+from sim.world import PLUTOSKY_R2_5658_LINK, DroneTarget, HelmetPose, SimClock
 
 _P1DB_K = 10.0 ** 0.1 - 1.0  # exact 1 dB gain compression factor (~0.2589254)
 
@@ -62,6 +63,20 @@ DEFAULT_PLUTO_SPURS: tuple[tuple[float, float], ...] = (
     (5920.0, -9.5),   # 40 MHz x 148
 )
 
+# Measured 6 Dec 2026 PlutoSky R2 bare-AD9363 receiver profile (52 in-flight AutoGain transitions
+# + bench logs/snr_test.jsonl): NF = 10.9 dB at gain=56 dB, empty-band floor -39.5 dBFS, and
+# piecewise-linear gain-step NF degradation relative to gain=56 dB while ADC peak steps exact 1:1.
+PLUTOSKY_R2_NF_AT56_DB: float = 10.9
+PLUTOSKY_R2_NOISE_DBFS_AT56: float = -39.5
+PLUTOSKY_R2_GAIN_NF_TABLE: dict[float, float] = {
+    16.0: +25.5,
+    26.0: +16.68,
+    36.0: +8.62,
+    46.0: +4.26,
+    56.0: 0.0,
+    62.0: -3.57,
+}
+
 
 class VirtualPlutoSnrRx:
     """Drop-in `PlutoSnrScanRx` replacement running exact C `pluto_snr` DSP over a 3D physics world.
@@ -81,6 +96,10 @@ class VirtualPlutoSnrRx:
       - `lo_tilt_db`: LO-frequency-dependent passband gain tilt across 5.64-5.96 GHz
       - `lna_p1db_dbm_at56`: out-of-band AD9363 LNA soft compression / desense (before baseband LPF)
       - `jitter_ms`, `stall_prob`, `stall_ms`: realistic Pi/USB/UDP capture timing jitter & stalls
+      - `hw_profile="plutosky_r2"` (+ optional `gain_nf_table`, `noise_dbfs_at56`): measured 6 Dec 2026
+        bare-AD9363 NF (10.9 dB @ g=56, -39.5 dBFS floor, piecewise-linear gain-step NF degradation)
+      - `channel_preset`: named `CHANNEL_PRESETS` site profile (`"suburban"`, `"open_field_worn"`,
+        `"open_field_road_tripod"`)
     """
     apart = True
 
@@ -89,18 +108,54 @@ class VirtualPlutoSnrRx:
                  sweep_ants: tuple[str, ...] = ("az0", "az1", "c"),
                  gain: int = 56, n_sweep: int = 240000, nfft_sweep: int = 512,
                  isolation_db: float = 28.0, asymmetric_iso: bool = False,
-                 rf_bw_mhz: float = 18.0, noise_figure_db: float = 5.0,
+                 rf_bw_mhz: float = 18.0, noise_figure_db: float | None = None,
                  dc_lsb: complex = 15.0 - 11.0j,
-                 geometric: bool = False, ground_bounce: bool = True,
-                 ground_eps_r: float = 12.0, ground_roughness_m: float = 0.035,
-                 rx_height_m: float = 1.75,
+                 geometric: bool | None = None, ground_bounce: bool = True,
+                 ground_eps_r: float | None = None, ground_roughness_m: float | None = None,
+                 rx_height_m: float | None = None,
                  reflectors: list[SpecularReflector] | None = None,
                  iq_image_dbc: float = -100.0,
                  pluto_spurs: tuple[tuple[float, float], ...] | list[tuple[float, float]] | None = None,
                  lo_tilt_db: float = 0.0,
                  lna_p1db_dbm_at56: float | None = None,
                  jitter_ms: float = 0.0, stall_prob: float = 0.0, stall_ms: float = 350.0,
-                 on_step: callable | None = None, seed: int = 404):
+                 on_step: callable | None = None, seed: int = 404,
+                 hw_profile: str = "ideal",
+                 gain_nf_table: dict[float, float] | None = None,
+                 noise_dbfs_at56: float | None = None,
+                 channel_preset: str | None = None):
+        if hw_profile not in ("ideal", "plutosky_r2"):
+            raise ValueError(f"Unknown hw_profile: {hw_profile!r} (expected 'ideal' or 'plutosky_r2')")
+        self.hw_profile = str(hw_profile)
+        self.channel_preset = channel_preset
+        preset_cfg = None
+        if channel_preset is not None:
+            if channel_preset not in CHANNEL_PRESETS:
+                raise ValueError(
+                    f"Unknown channel_preset: {channel_preset!r} "
+                    f"(expected one of {sorted(CHANNEL_PRESETS)})"
+                )
+            preset_cfg = CHANNEL_PRESETS[channel_preset]
+
+        if noise_figure_db is None:
+            nf_db = PLUTOSKY_R2_NF_AT56_DB if self.hw_profile == "plutosky_r2" else 5.0
+        else:
+            nf_db = float(noise_figure_db)
+
+        if noise_dbfs_at56 is None:
+            ndbfs_56 = PLUTOSKY_R2_NOISE_DBFS_AT56 if self.hw_profile == "plutosky_r2" else -38.0
+        else:
+            ndbfs_56 = float(noise_dbfs_at56)
+
+        if gain_nf_table is not None:
+            if not gain_nf_table:
+                raise ValueError("gain_nf_table must not be empty")
+            nf_tbl = {float(k): float(v) for k, v in gain_nf_table.items()}
+        elif self.hw_profile == "plutosky_r2":
+            nf_tbl = dict(PLUTOSKY_R2_GAIN_NF_TABLE)
+        else:
+            nf_tbl = None
+
         self.dsp = dsp
         self.array = array
         self.pose = pose
@@ -113,9 +168,31 @@ class VirtualPlutoSnrRx:
         self.isolation_db = float(isolation_db)
         self.asymmetric_iso = bool(asymmetric_iso)
         self.rf_bw_mhz = float(rf_bw_mhz)
-        self.noise_dbm = -174.0 + 10.0 * math.log10(FS_HZ) + float(noise_figure_db)  # ~ -96 dBm in 20 MHz
+        self.noise_figure_db = nf_db
+        self.noise_dbfs_at56 = ndbfs_56
+        self.gain_nf_table = nf_tbl
+        if nf_tbl is not None:
+            items = sorted(nf_tbl.items())
+            self._gain_nf_keys = np.array([k for k, _ in items], dtype=np.float64)
+            self._gain_nf_vals = np.array([v for _, v in items], dtype=np.float64)
+        else:
+            self._gain_nf_keys = None
+            self._gain_nf_vals = None
+        self.noise_dbm = -174.0 + 10.0 * math.log10(FS_HZ) + nf_db  # ~ -96 dBm (ideal) or -90.1 dBm (plutosky_r2)
         self.dc_lsb = dc_lsb
-        self.geometric = bool(geometric)
+        self.geometric = (preset_cfg is not None) if geometric is None else bool(geometric)
+        self.ground_eps_r = (
+            float(ground_eps_r) if ground_eps_r is not None
+            else float(preset_cfg["ground_eps_r"] if preset_cfg is not None else 12.0)
+        )
+        self.ground_roughness_m = (
+            float(ground_roughness_m) if ground_roughness_m is not None
+            else float(preset_cfg["ground_roughness_m"] if preset_cfg is not None else 0.035)
+        )
+        self.rx_height_m = (
+            float(rx_height_m) if rx_height_m is not None
+            else float(preset_cfg["rx_height_m"] if preset_cfg is not None else 1.75)
+        )
         self.iq_image_dbc = float(iq_image_dbc)
         self.pluto_spurs = list(pluto_spurs) if pluto_spurs else []
         self.lo_tilt_db = float(lo_tilt_db)
@@ -134,13 +211,17 @@ class VirtualPlutoSnrRx:
         self._leak_mat = make_hmc7992_isolation_matrix(
             array.port_order, self.isolation_db, asymmetric=self.asymmetric_iso, rng=self.rng,
         )
+        sub_def = CHANNEL_PRESETS["suburban"]
         if self.geometric:
             self._channels = {
                 t.name: GeometricChannel(
-                    k_db=t.k_db, speed_mps=t.speed_mps, prop_dip_db=t.prop_dip_db,
-                    bank_deg=t.bank_deg, body_shadow_db=t.body_shadow_db,
-                    ground_bounce=ground_bounce, ground_eps_r=ground_eps_r,
-                    ground_roughness_m=ground_roughness_m, rx_height_m=rx_height_m,
+                    k_db=(preset_cfg["k_db"] if (preset_cfg is not None and t.k_db == sub_def["k_db"]) else t.k_db),
+                    speed_mps=t.speed_mps,
+                    prop_dip_db=(preset_cfg["prop_dip_db"] if (preset_cfg is not None and t.prop_dip_db == sub_def["prop_dip_db"]) else t.prop_dip_db),
+                    bank_deg=(preset_cfg["bank_deg"] if (preset_cfg is not None and t.bank_deg == sub_def["bank_deg"]) else t.bank_deg),
+                    body_shadow_db=t.body_shadow_db,
+                    ground_bounce=ground_bounce, ground_eps_r=self.ground_eps_r,
+                    ground_roughness_m=self.ground_roughness_m, rx_height_m=self.rx_height_m,
                     reflectors=reflectors, seed=seed + 17 * (i + 1),
                 )
                 for i, t in enumerate(self.targets)
@@ -148,8 +229,11 @@ class VirtualPlutoSnrRx:
         else:
             self._channels = {
                 t.name: FlightChannel(
-                    k_db=t.k_db, speed_mps=t.speed_mps, prop_dip_db=t.prop_dip_db,
-                    bank_deg=t.bank_deg, seed=seed + 17 * (i + 1),
+                    k_db=(preset_cfg["k_db"] if (preset_cfg is not None and t.k_db == sub_def["k_db"]) else t.k_db),
+                    speed_mps=t.speed_mps,
+                    prop_dip_db=(preset_cfg["prop_dip_db"] if (preset_cfg is not None and t.prop_dip_db == sub_def["prop_dip_db"]) else t.prop_dip_db),
+                    bank_deg=(preset_cfg["bank_deg"] if (preset_cfg is not None and t.bank_deg == sub_def["bank_deg"]) else t.bank_deg),
+                    seed=seed + 17 * (i + 1),
                 )
                 for i, t in enumerate(self.targets)
             }
@@ -175,9 +259,19 @@ class VirtualPlutoSnrRx:
     def check(self):
         return True
 
-    def _noise_dbfs(self) -> float:
-        # At gain=56 dB, noise floor = -38 dBFS; drops with gain down to -66 dBFS ADC floor
-        therm = -38.0 + (self.gain - 56.0)
+    def _gain_nf_delta_db(self, gain: float | None = None) -> float:
+        """Piecewise-linear NF delta (dB relative to gain=56 dB) when a gain-step NF table is active."""
+        if self._gain_nf_keys is None:
+            return 0.0
+        g = float(self.gain if gain is None else gain)
+        return float(np.interp(g, self._gain_nf_keys, self._gain_nf_vals))
+
+    def _noise_dbfs(self, lo_tilt: float = 0.0) -> float:
+        if self._gain_nf_keys is not None:
+            dnf = self._gain_nf_delta_db(self.gain)
+            return self.noise_dbfs_at56 + (self.gain - 56.0) + dnf + float(lo_tilt)
+        # Ideal profile: at gain=56 dB, noise floor = -38 dBFS; drops with gain down to -66 dBFS ADC floor
+        therm = self.noise_dbfs_at56 + (self.gain - 56.0) + float(lo_tilt)
         adc_floor = -66.0
         return 10.0 * math.log10(10.0 ** (therm / 10.0) + 10.0 ** (adc_floor / 10.0))
 
@@ -218,9 +312,16 @@ class VirtualPlutoSnrRx:
         y_sig = None
         # Thermal noise power in 20 MHz at current gain (referenced to unit thermal noise before quantize)
         lo_tilt = self.lo_tilt_db * ((tune_fc_mhz - 5800.0) / 160.0)
-        therm_dbfs = -38.0 + (self.gain - 56.0) + lo_tilt
-        eff_noise_dbfs = 10.0 * math.log10(10.0 ** (therm_dbfs / 10.0) + 10.0 ** (-66.0 / 10.0))
-        noise_penalty_db = eff_noise_dbfs - therm_dbfs  # >= 0 dB when gain is very low
+        if self._gain_nf_keys is not None:
+            # Signal ADC amplitude still shifts by exact (gain - 56), while effective noise floor
+            # shifts by (gain - 56) + dnf(gain), matching measured bare-AD9363 PlutoSky R2 hardware.
+            dnf = self._gain_nf_delta_db(self.gain)
+            eff_noise_dbfs = self.noise_dbfs_at56 + (self.gain - 56.0) + dnf + lo_tilt
+            noise_penalty_db = dnf
+        else:
+            therm_dbfs = self.noise_dbfs_at56 + (self.gain - 56.0) + lo_tilt
+            eff_noise_dbfs = 10.0 * math.log10(10.0 ** (therm_dbfs / 10.0) + 10.0 ** (-66.0 / 10.0))
+            noise_penalty_db = eff_noise_dbfs - therm_dbfs  # >= 0 dB when gain is very low
 
         # Optional out-of-band AD9363 LNA soft compression / desense (exact P1dB, weighted by active burst frac)
         lna_comp = 1.0

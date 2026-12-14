@@ -28,9 +28,15 @@ case " $EXTRA " in
         PLUTO_HOST=$(echo "$EXTRA" | sed -n 's/.*--pluto-snr[[:space:]]\+\([^[:space:]:]*\).*/\1/p')
         PLUTO_HOST=${PLUTO_HOST:-192.168.2.1}
         if [ -x src/pluto_snr/pluto_snr_arm ] && command -v sshpass >/dev/null 2>&1; then
+            echo "waiting for Pluto RNDIS $PLUTO_HOST"
+            w=0
+            until ping -c1 -W1 "$PLUTO_HOST" >/dev/null 2>&1 || [ $w -ge 15 ]; do
+                w=$((w + 1))
+                sleep 1
+            done
             echo "deploying/starting pluto_snr on $PLUTO_HOST"
-            sshpass -p analog scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-                src/pluto_snr/pluto_snr_arm "root@${PLUTO_HOST}:/tmp/pluto_snr" 2>/dev/null || true
+            sshpass -p analog scp -O -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                src/pluto_snr/pluto_snr_arm "root@${PLUTO_HOST}:/tmp/pluto_snr" || true
             sshpass -p analog ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
                 "root@${PLUTO_HOST}" 'killall pluto_snr 2>/dev/null || true; nohup /tmp/pluto_snr --port 5800 --pipe >/tmp/pluto_snr.log 2>&1 </dev/null &' 2>/dev/null || true
             sleep 0.5

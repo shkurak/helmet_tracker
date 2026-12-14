@@ -126,7 +126,8 @@ Azimuth pair per row (angle = source from boresight, mirrored for upside down; d
 
 Elevation (dEl = elevation antenna − pair mean, within ±10° of the source): source −14° → −9.9 dB, −10 → −6.5,
 −4 → −6.6, +3 → −1.1, +9 → +1.9. dEl rises as the source goes up the helmet, as it should for an antenna tilted 20°
-up, so the upside-down flip has the right sign for elevation. Monotonic only −4…+9°.
+up, so the upside-down flip has the right sign for elevation. Monotonic only −4…+9°. (26 Nov, section 7: with the
+FPV the elevation antenna is flat over this range; this slope was partly tone reflection notches.)
 
 Not checked yet: the left/right sign of the azimuth flip (needs the helmet upright, source to one side, fixed mode).
 
@@ -199,3 +200,160 @@ that is stronger for a source on the right) has a deep null at +14° (SNR 27 →
 The right side does not fold: −10…−45° all read dDB +11…+14 (right side, saturated). The elevation antenna level
 does not separate the two (21.6 at both +8 and +26). In the worn log LEFT never passed ~+10 (one +25 spike), RIGHT
 reached the edge often. Open: check the null worn (slow turn, watch az0), and what blocks az0 ~14° left of the front.
+
+## 7. FPV calibration on the table, upside down, 26 Nov 08:35–09:55
+
+The source is the A8 analog FPV on 5725 MHz, straight ahead, distance not measured. The helmet sits upside down on
+the table, as on 25 Nov. Measurement: band SNR (`--band`, 0.3–5 MHz over 7.5–9.5 MHz), 12 ms captures as the scan
+takes them, `--no-imu`.
+
+### Setting up "center"
+
+| Setting | Tilt pulse | Table IMU | Helmet IMU (pitch / roll) |
+|---|---|---|---|
+| Table level | 1775 µs | −0.1° | +3.7° / 179.5° |
+| Helmet level | 1770 µs, approached from below | −1.3° | +0.06° / 179.3° |
+| **Center**: 5° nose-up, aimed at the A8 | 1797 µs | +4.0…+4.1° | +5.3° / 179.2° |
+
+- The helmet reads ~1.4° more nose-up than the table at every step.
+- The same pulse drifts 2–3° over minutes (1775 µs: −0.1° → +2.5°).
+- The tilt has play: 1810 → 1797 µs in 2 µs steps did not move the platform.
+- The cal source elevation is the table pitch at center: `--src-dist 1 --src-dh 0.0717` = 4.1°. "Source vs helmet
+  front" below = table pitch − 4.1.
+
+### Gain, at center, before the cal (8 captures each)
+
+| Gain | Band SNR az0 / az1 / el | Highest peak (1.00 = clips) | dDB spread |
+|---|---|---|---|
+| 56 | 29 / 30 / 32 | **1.00** | ±4.3 |
+| 46 | 25 / 25 / 30 | **0.97** (az0) | ±3.1 |
+| 42 | 23.5 / 22.3 / 28.6 | 0.09 | ±0.29 |
+| **40** (used) | 21.7 / 20.6 / 26.7 | 0.07 | ±0.22 |
+| 36 | 18 / 17 / 23 | 0.12 | ±0.49 |
+
+- The A8 itself does not clip even at 56: at 40–42 the peak tracks the gain (0.07 → 0.09, i.e. ~0.45 at 56).
+- The 0.97–1.00 peaks at 46/56 came from **intermittent bursts** (another transmitter, not identified): at the time,
+  10 dB less gain cut the peak 20 dB.
+- The same bursts are the likely reason the running scan's auto gain **hunts 46 ↔ 36 every sweep** in this room.
+  It still listed the A8 every sweep. Not fixed.
+
+### Runs
+
+Command (on the Pi, `helmet-scan` stopped; `/tmp/cal_fpv_run*.sh`):
+
+```
+python3 -u src/head_app.py cal --no-imu --switch-rx1 17 --switch-az 24 --el-ctrl 0 --uri usb:1.2.5 --band --fc 5725 \
+    --fs 20 --ms 12 --gain 40 --tilt-lo 0 --tilt-hi 25 --tilt-step 5 --pan-span 60 --pan-step 2 \
+    --src-az 0 --src-dist 1 --src-dh 0.0717 --upside-down --c3-host 10.225.187.128 --osd ""
+```
+
+- **Run 1, 08:55–09:01:** stopped at point 175 of 366, during row +10 at pan +44: "no C3 state for 2.2 s".
+  - The table C3 was off the network: no ping, no hello. The user replugged it.
+  - Nothing was saved; the points are in `logs/head_cal_20261126_0855.jsonl` and `logs/cal_20261126_fpv.out`.
+- **After the replug:** the table link ran at 6 frames/s (842 lost in 8 s), and the Pi was at −71 dBm.
+  - The phone hotspot carries both links. With the phone moved next to the table: 100 frames/s, none lost, Pi −56 dBm.
+- **Run 2, 09:12–09:21:** rows +10…+25, 244 points, 523 s, yaw shake 0.005–0.009°.
+  - Logs: `logs/head_cal_20261126_0912.jsonl`, `logs/cal_20261126_fpv2.out`.
+  - Row +10 repeats run 1 within ~1.5 dB (e.g. dDB +9.0 at pan −28 vs +7.6 at −30).
+
+**Files:**
+
+- **`cal/head_{grid,curve,el}_20261126_0920.json`:** run 2 only. These are on the Pi, and the scan service uses
+  them (it loads the newest).
+- **`cal/head_{grid,curve,el}_20261126_0921.json`:** **laptop only**. Run 1 rows 0, +5 and run 2 rows +10…+25, 366
+  points, rebuilt with `cal --regrid`.
+  - The grid header says `tone 0.25`, the default left over in the options. It was a band cal, gain 40, 12 ms.
+  - **Copying them to the Pi switches the scan to them** (newest wins).
+
+### Azimuth (merged grid, angle = source from boresight, + = left)
+
+| Row | Table pitch | Source vs helmet front | Monotonic | dDB at −10 / 0 / +10 | dDB = 0 at | Peak SNR |
+|---|---|---|---|---|---|---|
+| 0 | −9.4 | 13.5° below | −34…+20 | +4.0 / +1.0 / −8.1 | +1.1° | 23.0 |
+| +5 | −1.3 | 5.4° below | −32…+20 | +3.3 / +1.2 / −4.5 | +3.0° | 23.0 |
+| +10 | +9.8 | 5.7° above | −22…+22 | +7.3 / +2.4 / −3.2 | +4.0° | 22.0 |
+| +15 | +21.4 | 17.3° above | −6…+12 | +10.0 / +4.7 / +1.3 | none | 19.6 |
+| +20 | +28.4 | 24.3° above | −8…+12 | +10.2 / +3.8 / −0.7 | +6.4° | 18.2 |
+| +25 | +34.8 | 30.7° above | −4…+10 | +8.0 / +6.7 / −4.7 | +4.4° | 15.9 |
+
+- **Usable rows:** source from 13.5° below to 5.7° above the front. A source more than ~12° toward the helmet top
+  has no usable curve (as on 25 Nov above +3°).
+- **Curve files:**
+  - The Pi's 0920 curve is row +10: monotonic −22…+22, dDB −8.1…+12.4.
+  - The merged 0921 curve is row +5: −32…+20.
+  - Both are wider than the 25 Nov tone curve (−20…+14).
+- **The slope is about half the tone cal's:**
+  - 0.4–0.6 dB/° over ±10°, against 1.0–1.3 dB/° on 25 Nov.
+  - At gain 40 the dDB spread is ±0.22 dB, so the noise is still under 1°.
+- **Both sides still fold back past the monotonic range** (row 0):
+  - **Left:** az0 has a null at +20 (az0 1 dB, dDB −19). Beyond it dDB returns to −5 at +34 and −2.7 at +40, so it
+    reads "a little left".
+  - **Right:** −30 +13.5, −40 +6.4, −50 −8.0, so a source 50° right reads left.
+  - The 25 Nov null was at +14; today it is at ~+20.
+
+### Elevation: the beam measured at pan 0
+
+**The cal's elevation rows** (median within ±10° pan, `head_el`):
+
+| Source vs helmet front | −13.4 | −5.4 | +5.8 | +17.4 | +24.4 | +30.8 |
+|---|---|---|---|---|---|---|
+| dEl | +6.5 | +6.8 | +5.7 | +10.6 | +10.4 | +15.3 |
+
+- Flat up to +6°. The Pi's 0920 el file has only +6…+31 (monotonic +6…+17), so **the lock always shows `U`**.
+- The el antenna read 23–26 dB in every row. The user checked it: screwed on.
+
+**Pan-0 profile:**
+
+| Source vs helmet front | az0 | az1 | el | dEl | Table pulse | Source of the reading |
+|---|---|---|---|---|---|---|
+| −32.3 | 7.4 | 10.4 | **9.7** | +0.8 | 1637 µs (platform fell to −28) | `logs/el_sweep_20261126_0936.jsonl` |
+| −24.4 | 11.8 | 13.3 | **17.9** | +5.4 | 1660 µs | `_0939` |
+| −24.5 | 11.4 | 13.5 | **17.2** | +4.9 | 1680 µs (did not lift) | `_0942` |
+| −14.7 | 17.9 | 17.5 | **23.9** | +6.2 | 1734 µs | repeat at 09:32, printed only |
+| −5.0 | 19.4 | 18.5 | **26.2** | +7.2 | 1781 µs | repeat |
+| +5.2 | 20.5 | 19.1 | **25.5** | +5.7 | 1828 µs | repeat |
+| +17.2 | 15.2 | 11.3 | **24.3** | +11.0 | 1876 µs | repeat |
+| +23.9 | 15.8 | 12.6 | **24.9** | +10.6 | 1923 µs | repeat |
+| +30.8 | 6.8 | −0.6 | **23.4** | +20.3 | 1970 µs | repeat |
+| +47.2 | 3.4 | 6.3 | **16.4** | +11.5 | servo limp, platform on its top stop (+51.3) | `_0949` |
+
+- The el_sweep logs are on the Pi and the laptop.
+- The 09:32 repeat (6 readings per point, el sd 0.11–0.23 dB) matches the cal rows within 0.5 dB.
+- **The el antenna beam:**
+  - Peak 26.2 at 5° below.
+  - −3 dB from about −16° to +31°: 47° wide, centred ~+8°, flat-topped. The user's antenna spec is ~40° vertical.
+  - It is mounted 20° toward the helmet top.
+- **The az pair mean** peaks at 19.8 at +5 and is −3 dB from about −17° to +10°.
+- **dEl comes from the offset between the two beams:**
+  - It rises ~19 dB from −32° to +31°.
+  - It is **flat from −15° to +5°** (5.7…7.2), and it falls again above +31° (+11.5 at +47).
+  - The cal could not see the lower half: its lowest row was 13.5° below.
+- **dEl holds only near the bearing:**
+  - In the grid rows it stays within ~2 dB of its pan-0 value out to about ±20° of pan.
+  - At ±40…50° it drops to −10…+6 in every row.
+  - Next to the az0 null it jumps: row 0 at +20 reads +10, the "17° above" value.
+- **What this means for the scan's `D` / `-` / `U` (not implemented):**
+  - dEl < 5 dB: the source is more than ~24° below.
+  - 5–8.5 dB: about −24° to +11°.
+  - \> 8.5 dB: more than ~11° above.
+  - Trust it only with the bearing within ~±20° (e.g. only when the lock is near `ON`).
+- **The 25 Nov tone cal's elevation slope was partly an artefact:**
+  - On 25 Nov, rows −4…+9 read −9.9 → +1.9 dB.
+  - The 5820 MHz tone has deep reflection notches in a room: in that cal's lowest row, pan 0 read 10 dB while ±10°
+    read 17–21.
+  - The 20 MHz FPV averages them out.
+
+### The table at the tilt ends, helmet upside down
+
+- **Bottom:**
+  - Down to 1657 µs the platform followed (about −19…−20°). Below that, the helmet's weight takes it past balance
+    onto the bottom stop (−28°; −37° limp later).
+  - From there the servo cannot lift it: no movement up to 2097 µs. At 1660 → 1740 it rose only 0.5°.
+- **Top:**
+  - At +51…+58 on the stop, coming down from 2080 µs the platform did not move until ~1900 (morning: 1900 = +32°).
+  - Climbing from −37 it did not move until ~1950.
+  - The user's verdict: it is hard for the servo at the ends. Each time it moved again with the user's hand.
+- **Reliable range:** about 1690–1970 µs = platform −13…+35, i.e. the source 17° below to 31° above the helmet
+  front. Use the helmet IMU, not the pulse, to set an angle.
+- **After the user refitted the linkage (~09:40):** level = **1791 µs** from below (table +0.3°, helmet IMU +1.0°,
+  roll 178.9°), against 1770–1775 µs before.

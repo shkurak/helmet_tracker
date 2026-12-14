@@ -43,6 +43,8 @@ import math
 import os
 import queue
 import signal
+import struct
+import subprocess
 import threading
 import traceback
 import time
@@ -259,6 +261,12 @@ class Oled:
     def set_row2(self, text=None):
         pass                            # the OSD's second row only (Screens calls it on every output)
 
+    def align(self, col, row):
+        pass
+
+    def set_center(self, col, row, save=False):
+        pass
+
     def _show(self, *lines):
         with self.canvas(self.dev) as d:
             for i, l in enumerate(lines[:5]):
@@ -306,7 +314,10 @@ class Osd:
     one column and row every 250 ms towards its target (smooth instead of jumping)."""
     TEXT_S, CROSS_S = 0.083, 0.25         # user, 26 Nov: the OSD takes 12 texts a second
     WAIT = 0.05                         # s between passes of the sending thread (Panel: shorter, it polls buttons)
+    GPS_S, GPS_IDLE_LOG_S = 0.2, 1.0    # MSP_RAW_GPS / ALTITUDE / ATTITUDE poll rate (5 Hz); 1 Hz idle log when no fix
     CROSS, ROW, MID = 2, 7, 13         # crosshair element, row and centre column (PAL 30x16, crosshair 3 chars wide)
+    mid_col, mid_row = MID, ROW        # default center (overridden per-instance by _load_center / set_center)
+    CENTER_PATH = 'cal/osd_center.json'
     ARROWS = (1, 7, 15, 30)             # user, 15 Nov: ON within 1 deg, then < << <<< <<<< (lock wobble: fix later)
     FOV_HALF = 45                       # camera field of view 90 deg (user, 15 Nov): +-45 deg = screen edge
     CAM_UP = 30                         # the FPV camera looks 30 deg up from the helmet (user, 15 Nov)
@@ -327,12 +338,22 @@ class Osd:
         self.text_s = 1.0 / hz if hz and hz > 0 else self.TEXT_S
         self.cross_s = 1.0 / hz if hz and hz > 0 else self.CROSS_S
         self.cross_snap = bool(cross_snap or (hz and hz > 15))
-        self.text, self.col, self.row = 'START', self.MID, self.ROW
+        self.mid_col, self.mid_row = self.MID, self.ROW
+        self._load_center()
+        self.text, self.col, self.row = 'START', self.mid_col, self.mid_row
         self.row2 = self.ROW2
         self.snap = False               # final screen: put the crosshair there at once instead of walking
+        self._align_snap = False        # align mode: move crosshair immediately with CH11/CH12
         self.tilt = lambda: None        # main() sets it: (IMU pitch, servo tilt) in deg from the C3 state, or None
         self.live_fn = None             # optional 50 Hz WorldTracker callback -> (brg, small, el) or None
+        self._live_src = None           # optional panel object to mirror live_fn from (e.g. WebPanel + serial Osd)
         self.errors = 0
+        self._buf = b''
+        self._t_gps = 0.0
+        self._t_gps_log = 0.0
+        self._gps = {}
+        self._gps_mono = None
+        self._gps_log = None
         self._cv = threading.Condition()
         if self.port:
             threading.Thread(target=self._loop, daemon=True).start()
@@ -368,14 +389,16 @@ class Osd:
     def _loop(self):
         sent_t, sent_c, sent_2, t_t, t_c, t_2 = None, None, None, 0, 0, 0
         while True:
+            live_fn = self.live_fn or (getattr(self._live_src, 'live_fn', None) if self._live_src is not None else None)
             wait_s = min(self.WAIT, self.text_s)
-            if self.live_fn is not None:
+            if live_fn is not None:
                 wait_s = min(wait_s, 0.01)
             with self._cv:
                 self._cv.wait(wait_s)
-                if self.live_fn is not None:
+                live_fn = self.live_fn or (getattr(self._live_src, 'live_fn', None) if self._live_src is not None else None)
+                if live_fn is not None:
                     try:
-                        live = self.live_fn()
+                        live = live_fn()
                         if live is not None:
                             self._apply_lock(*live)
                     except Exception:
@@ -389,9 +412,9 @@ class Osd:
                 if row2 != sent_2 and now - t_2 >= self.text_s:
                     self._send_row2(row2)
                     sent_2, t_2 = row2, now
-                if col != sent_c and now - t_c >= self.cross_s:
+                if col != sent_c and (self._align_snap or now - t_c >= self.cross_s):
                     step = lambda want, now: now + (want > now) - (want < now)    # one column / row per step
-                    c = col if sent_c is None or self.snap or self.cross_snap else (
+                    c = col if sent_c is None or self.snap or self.cross_snap or self._align_snap else (
                         step(col[0], sent_c[0]), step(col[1], sent_c[1]))
                     self._send_cross(*c)
                     sent_c, t_c = c, now
@@ -400,16 +423,186 @@ class Osd:
                 print('OSD:', e, flush=True)
                 time.sleep(1)
 
+    def _on_msp(self, cmd, payload, now):
+        """Handle incoming MSP v1 telemetry replies (GPS, altitude, attitude) from the FC."""
+        if cmd == 106 and len(payload) >= 16:           # MSP_RAW_GPS
+            fix, sats, lat_e7, lon_e7, alt_m, spd_cms, crs_ddeg = struct.unpack_from('<BBiihHH', payload, 0)
+            hdop = round(struct.unpack_from('<H', payload, 16)[0] / 100.0, 2) if len(payload) >= 18 else None
+            with self._cv:
+                g = getattr(self, '_gps', None)
+                if g is None:
+                    g = self._gps = {}
+                g.update(fix=int(fix), sats=int(sats), lat=round(lat_e7 / 1e7, 7), lon=round(lon_e7 / 1e7, 7),
+                         alt_m=int(alt_m), speed_ms=round(spd_cms / 100.0, 2), course_deg=round(crs_ddeg / 10.0, 1))
+                if hdop is not None:
+                    g['hdop'] = hdop
+                self._gps_mono = now
+                snap = dict(g)
+                log_fn = getattr(self, '_gps_log', None)
+                t_last = getattr(self, '_t_gps_log', 0.0)
+                should_log = log_fn is not None and (fix > 0 or now - t_last >= self.GPS_IDLE_LOG_S)
+                if should_log:
+                    self._t_gps_log = now
+            if should_log:
+                log_fn(mode='gps', **snap)
+        elif cmd == 109 and len(payload) >= 6:          # MSP_ALTITUDE
+            alt_cm, vario_cms = struct.unpack_from('<ih', payload, 0)
+            with self._cv:
+                g = getattr(self, '_gps', None)
+                if g is None:
+                    g = self._gps = {}
+                g['baro_alt_m'] = round(alt_cm / 100.0, 2)
+                g['vario_ms'] = round(vario_cms / 100.0, 2)
+        elif cmd == 108 and len(payload) >= 6:          # MSP_ATTITUDE
+            roll_d, pitch_d, yaw_d = struct.unpack_from('<hhh', payload, 0)
+            with self._cv:
+                g = getattr(self, '_gps', None)
+                if g is None:
+                    g = self._gps = {}
+                g['fc_roll'] = round(roll_d / 10.0, 1)
+                g['fc_pitch'] = round(pitch_d / 10.0, 1)
+                g['fc_yaw'] = int(yaw_d)
+        elif cmd == 247 and len(payload) >= 9:          # MSP_RTC (GPS UTC from FC)
+            yr, mo, dy, hr, mn, sc, ms = struct.unpack_from('<HBBBBBH', payload, 0)
+            if 2020 <= yr <= 2099 and 1 <= mo <= 12 and 1 <= dy <= 31 and hr < 24 and mn < 60 and sc < 60 and ms < 1000:
+                try:
+                    fc_utc = datetime.datetime(
+                        yr, mo, dy, hr, mn, sc, ms * 1000, tzinfo=datetime.timezone.utc
+                    ).timestamp()
+                except ValueError:
+                    fc_utc = None
+                if fc_utc is not None:
+                    pi_t = time.time()
+                    with self._cv:
+                        g = getattr(self, '_gps', None)
+                        if g is None:
+                            g = self._gps = {}
+                        g['fc_utc'] = round(fc_utc, 3)
+                        g['pi_minus_gps_s'] = round(pi_t - fc_utc, 3)
+
+    def _feed(self, data, now):
+        """Split the bytes from the FC/OSD into MSP v1 ($M>) and MSP v2 ($X>) replies."""
+        if not data:
+            return
+        self._buf += data
+        while True:
+            i1 = self._buf.find(b'$M')
+            i2 = self._buf.find(b'$X')
+            if i1 < 0 and i2 < 0:
+                self._buf = self._buf[-1:]              # keep a possible '$'
+                return
+            is_v2 = i2 >= 0 and (i1 < 0 or i2 < i1)
+            i = i2 if is_v2 else i1
+            self._buf = self._buf[i:]
+            if is_v2:
+                if len(self._buf) < 9:
+                    return
+                kind = self._buf[2:3]
+                if kind not in (b'>', b'!'):
+                    self._buf = self._buf[2:]
+                    continue
+                size = int.from_bytes(self._buf[6:8], 'little')
+                if len(self._buf) < 9 + size:
+                    return
+                if kind == b'!':
+                    self.errors += 1
+                self._buf = self._buf[9 + size:]
+                continue
+            if len(self._buf) < 6:
+                return
+            kind, size, cmd = self._buf[2:3], self._buf[3], self._buf[4]
+            if kind not in (b'>', b'!'):
+                self._buf = self._buf[2:]
+                continue
+            if len(self._buf) < 6 + size:
+                return
+            payload, crc = self._buf[5:5 + size], self._buf[5 + size]
+            self._buf = self._buf[6 + size:]
+            check = size ^ cmd
+            for b in payload:
+                check ^= b
+            if kind == b'!' or check != crc:
+                self.errors += 1
+            else:
+                self._on_msp(cmd, payload, now)
+
     def _read(self, now):
-        self.errors += self.port.read(256).count(b'$M!')
+        if self.GPS_S and now - self._t_gps >= self.GPS_S:
+            for cmd in (106, 109, 108, 247):            # MSP_RAW_GPS, MSP_ALTITUDE, MSP_ATTITUDE, MSP_RTC
+                self.port.write(self._frame(cmd, b''))
+            self._t_gps = now
+        self._feed(self.port.read(512), now)
+
+    def gps(self, max_age=3.0):
+        """Latest FC GPS + altitude + attitude snapshot, or None if no recent MSP_RAW_GPS reply."""
+        with self._cv:
+            mono = getattr(self, '_gps_mono', None)
+            if mono is None:
+                return None
+            age = time.monotonic() - mono
+            if age > max_age:
+                return None
+            snap = dict(self._gps)
+        snap['age_s'] = round(age, 2)
+        return snap
+
+    def wrap_log(self, log_fn):
+        """Attach FC GPS coordinates to every JSONL log record and emit standalone mode='gps' records."""
+        if not self.port or getattr(self, 'keys', False):
+            return log_fn
+        with self._cv:
+            self._gps_log = log_fn
+        def _wrapped(**k):
+            if k.get('mode') != 'gps' and 'gps' not in k:
+                g = self.gps()
+                if g is not None:
+                    k['gps'] = g
+            return log_fn(**k)
+        return _wrapped
+
+    def _load_center(self):
+        try:
+            d = json.loads(Path(self.CENTER_PATH).read_text())
+            self.mid_col = max(0, min(27, int(d['col'])))
+            self.mid_row = max(0, min(self.ROW_MAX, int(d['row'])))
+        except Exception:
+            self.mid_col, self.mid_row = self.MID, self.ROW
+
+    def set_center(self, col, row, save=False):
+        col = max(0, min(27, int(col)))
+        row = max(0, min(self.ROW_MAX, int(row)))
+        with self._cv:
+            self.mid_col, self.mid_row = col, row
+            self._align_snap = False
+            self.col, self.row = col, row
+            self._cv.notify()
+        if save:
+            p = Path(self.CENTER_PATH)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix('.tmp')
+            tmp.write_text(json.dumps({'col': col, 'row': row}) + '\n')
+            os.replace(tmp, p)
+
+    def align(self, col, row):
+        if not self.port:
+            return
+        col = max(0, min(27, int(col)))
+        row = max(0, min(self.ROW_MAX, int(row)))
+        with self._cv:
+            self._align_snap = True
+            self.text = self._clean(f'ALIGN X:{col:2d} Y:{row:2d}')
+            self.col, self.row = col, row
+            self._cv.notify()
 
     def _set(self, text, col=None, row=None):
         if not self.port:
             return
         text = self._clean(text)
         with self._cv:
-            self.text, self.col = text, self.MID if col is None else col
-            self.row = self.ROW if row is None else row
+            self._align_snap = False
+            self.text = text
+            self.col = self.mid_col if col is None else max(0, min(27, int(col)))
+            self.row = self.mid_row if row is None else max(0, min(self.ROW_MAX, int(row)))
             self._cv.notify()
 
     def _clean(self, text):
@@ -423,7 +616,7 @@ class Osd:
             self._cv.notify()
 
     def show(self, *lines, el=''):
-        row = self.ROW + {'U': -self.EL_ROWS, 'D': self.EL_ROWS}.get(el[:1], 0) if el else None
+        row = max(0, min(self.ROW_MAX, self.mid_row + {'U': -self.EL_ROWS, 'D': self.EL_ROWS}.get(el[:1], 0))) if el else None
         self._set(lines[0] if lines else '', row=row)
 
     def big(self, text, small=''):
@@ -439,14 +632,14 @@ class Osd:
         n = sum(abs(brg) > t for t in self.ARROWS)        # 0 = ON, 1..4 arrows
         left, right = ('<' * n, '') if brg < 0 else ('', '>' * n)
         x = max(-1.0, min(1.0, brg / self.FOV_HALF))
-        col = self.MID + round(x * (27 - self.MID if x > 0 else self.MID))
+        col = max(0, min(27, self.mid_col + round(x * (27 - self.mid_col if x > 0 else self.mid_col))))
         t = self.tilt()
         if t is None:                   # scan (no C3): user, 26 Nov field: the pointer row follows the U / - / D letter
-            row = self.ROW + {'U': -self.EL_ROWS, 'D': self.EL_ROWS}.get(el[:1], 0)
+            row = max(0, min(self.ROW_MAX, self.mid_row + {'U': -self.EL_ROWS, 'D': self.EL_ROWS}.get(el[:1], 0)))
         else:
             pitch, tilt_cmd = t
             off = pitch - tilt_cmd + self.CAM_UP - (pitch if elev is None or NO_IMU else elev)
-            row = max(0, min(self.ROW_MAX, self.ROW + round(off / self.DEG_ROW)))
+            row = max(0, min(self.ROW_MAX, self.mid_row + round(off / self.DEG_ROW)))
         e = el[:1]                                      # L / M / H (elevation): 16 characters are full
         text = self._clean(f'ON {brg:+.0f}     {e}' if n == 0 else f'{left:<4} {brg:+4.0f} {right:<4} {e}')
         return text, col, row
@@ -476,8 +669,9 @@ class Panel(Osd):
     switch already on at the start is no press. Replaces the 21 Nov line protocol (S / B lines) of a button box
     that was never built. dev 'keys' = laptop stand-in: key 1 = B1 press, key 2 = B2 in/out, the OSD is printed."""
     WAIT, RC_S, LOST_S = 0.01, 0.02, 1.5
-    B1_CH, B2_CH = 9, 4                 # 0-based: CH10 (SF), CH5 (SE)
-    ON, OFF, RELEASE_S = 1700, 1300, 0.1
+    B1_CH, B2_CH = 8, 9                 # 0-based: CH9 (next / long=align), CH10 (lock/search); CH5 (ARM) unused
+    ALIGN_X_CH, ALIGN_Y_CH = 10, 11     # 0-based: CH11 (horizontal center), CH12 (vertical center)
+    ON, OFF, RELEASE_S, LONG_S = 1700, 1300, 0.1, 1.0
 
     def __init__(self, dev, baud=115200, hz=None, cross_snap=False):
         self.keys = dev == 'keys'
@@ -495,13 +689,19 @@ class Panel(Osd):
         self.text_s = 1.0 / hz if hz and hz > 0 else self.TEXT_S
         self.cross_s = 1.0 / hz if hz and hz > 0 else self.CROSS_S
         self.cross_snap = bool(cross_snap or (hz and hz > 15))
-        self.text, self.col, self.row = 'START', self.MID, self.ROW
+        self.mid_col, self.mid_row = self.MID, self.ROW
+        self._load_center()
+        self.text, self.col, self.row = 'START', self.mid_col, self.mid_row
         self.row2 = self.ROW2
-        self.snap, self.tilt, self.live_fn, self.errors = False, lambda: None, None, 0
-        self.n1, self.b2, self._warned, self._n1_used = 0, 0, False, 0
+        self.snap, self._align_snap, self.tilt, self.live_fn, self.errors = False, False, lambda: None, None, 0
+        self._live_src = None
+        self._t_gps, self._t_gps_log, self._gps, self._gps_mono, self._gps_log = 0.0, 0.0, {}, None, None
+        self.n1, self.n1_long, self.b2, self._warned, self._n1_used, self._n1_long_used = 0, 0, 0, False, 0, 0
         self.seen = time.monotonic()                   # LOST_S grace for the first reply
-        self._down, self._off_since, self._buf, self._t_rc, self._eof = None, None, b'', 0.0, False
-        self._shown = ['', (self.MID, self.ROW)]       # keys: what the OSD would show
+        self._down, self._down_since, self._long_fired = None, None, False
+        self._off_since, self._buf, self._t_rc, self._eof = None, b'', 0.0, False
+        self._align_rc = None
+        self._shown = ['', (self.mid_col, self.mid_row)]       # keys: what the OSD would show
         self._cv = threading.Condition()
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -516,58 +716,63 @@ class Panel(Osd):
             self._warned = not ok
         return new, b2, ok
 
+    def align_input(self):
+        """(B1 long-presses since the last call, align_col or None, align_row or None) from CH11/CH12."""
+        with self._cv:
+            nl = getattr(self, 'n1_long', 0)
+            arc = getattr(self, '_align_rc', None)
+        used = getattr(self, '_n1_long_used', 0)
+        new, self._n1_long_used = nl - used, nl
+        if arc is None:
+            return new, None, None
+        fx = max(0.0, min(1.0, (arc[0] - 1000.0) / 1000.0))
+        fy = max(0.0, min(1.0, (arc[1] - 1000.0) / 1000.0))
+        col = round(fx * 27)
+        row = round((1.0 - fy) * self.ROW_MAX)          # higher CH12 = UP on screen (row 0 = top)
+        return new, col, row
+
     def _rc(self, rc, now):
-        """One MSP_RC reply (channel values, us): B1 press edges, B2 level."""
+        """One MSP_RC reply (channel values, us): B1 short/long press, B2 level, CH11/CH12 align knobs."""
         if len(rc) <= max(self.B1_CH, self.B2_CH):
             return
         v1, v2 = rc[self.B1_CH], rc[self.B2_CH]
+        arc = (rc[self.ALIGN_X_CH], rc[self.ALIGN_Y_CH]) if len(rc) > max(self.ALIGN_X_CH, self.ALIGN_Y_CH) else None
         with self._cv:
             self.seen = now
             self.b2 = 1 if v2 > self.ON else 0 if v2 < self.OFF else self.b2
+            if arc is not None:
+                self._align_rc = arc
             if self._down is None:                      # first reading: on now = held at the start, no press
                 self._down = v1 > self.ON
+                self._down_since = now if self._down else None
+                self._long_fired = bool(self._down)
             elif v1 > self.ON:
-                self.n1 += not self._down               # off long enough before: a new press
-                self._down, self._off_since = True, None
+                if not self._down:                      # rising edge: start timing for short vs long press
+                    self._down, self._down_since, self._long_fired, self._off_since = True, now, False, None
+                elif not getattr(self, '_long_fired', False) and getattr(self, '_down_since', None) is not None and now - self._down_since >= self.LONG_S:
+                    self.n1_long = getattr(self, 'n1_long', 0) + 1
+                    self._long_fired = True
             else:
                 if v1 < self.OFF and self._off_since is None:
                     self._off_since = now
-                if self._off_since is not None and now - self._off_since >= self.RELEASE_S:
-                    self._down = False
+                if self._down and self._off_since is not None and now - self._off_since >= self.RELEASE_S:
+                    if not getattr(self, '_long_fired', False):
+                        self.n1 += 1
+                    self._down, self._down_since, self._long_fired = False, None, False
 
-    def _feed(self, data, now):
-        """Split the bytes from the OSD into MSP v1 replies ($M> ok, $M! error)."""
-        self._buf += data
-        while True:
-            i = self._buf.find(b'$M')
-            if i < 0:
-                self._buf = self._buf[-1:]              # keep a possible '$'
-                return
-            self._buf = self._buf[i:]
-            if len(self._buf) < 6:
-                return
-            kind, size, cmd = self._buf[2:3], self._buf[3], self._buf[4]
-            if kind not in (b'>', b'!'):
-                self._buf = self._buf[2:]
-                continue
-            if len(self._buf) < 6 + size:
-                return
-            payload, crc = self._buf[5:5 + size], self._buf[5 + size]
-            self._buf = self._buf[6 + size:]
-            check = size ^ cmd
-            for b in payload:
-                check ^= b
-            if kind == b'!' or check != crc:
-                self.errors += 1
-            elif cmd == 105:
-                self._rc([payload[k] | payload[k + 1] << 8 for k in range(0, size - 1, 2)], now)
+    def _on_msp(self, cmd, payload, now):
+        if cmd == 105:
+            size = len(payload)
+            self._rc([payload[k] | payload[k + 1] << 8 for k in range(0, size - 1, 2)], now)
+        else:
+            super()._on_msp(cmd, payload, now)
 
     def _read(self, now):
         if not self.keys:
             if now - self._t_rc >= self.RC_S:
                 self.port.write(self._frame(105, b''))
                 self._t_rc = now
-            self._feed(self.port.read(512), now)
+            super()._read(now)
             return
         import select
         while not self._eof and select.select([self.port], [], [], 0)[0]:
@@ -580,8 +785,10 @@ class Panel(Osd):
                     self.n1 += 1
                 elif k == '2':
                     self.b2 ^= 1
-            if k in '12':
-                print(f'[keys] B1 {self.n1}  B2 {self.b2}', flush=True)
+                elif k == '3':
+                    self.n1_long += 1
+            if k in '123':
+                print(f'[keys] B1 {self.n1}  B1_LONG {self.n1_long}  B2 {self.b2}', flush=True)
 
     def _send_text(self, t):
         if not self.keys:
@@ -681,6 +888,39 @@ def stamp():
 
 
 STATE_LOG_S = 0.1   # {"mode": "state"} record rate, s
+CLOCK_POLL_S = 10.0 # background check interval for online / NTP state changes, s
+
+
+def clock_status(allow_subprocess=True):
+    """Fast check of network online state (default route in /proc/net/route) and NTP clock sync."""
+    online = False
+    try:
+        with open('/proc/net/route') as rf:
+            next(rf, None)
+            for line in rf:
+                parts = line.split()
+                if len(parts) >= 4 and parts[1] == '00000000' and (int(parts[3], 16) & 1):
+                    online = True
+                    break
+    except OSError:
+        pass
+    ntp_synced = os.path.exists('/run/systemd/timesync/synchronized')
+    if not ntp_synced and allow_subprocess:
+        try:
+            out = subprocess.check_output(
+                ['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'],
+                timeout=0.5, text=True, stderr=subprocess.DEVNULL,
+            ).strip().lower()
+            ntp_synced = (out == 'yes')
+        except Exception:
+            pass
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    return dict(
+        online=online,
+        ntp_synced=ntp_synced,
+        utc=now_utc.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z',
+        mono=round(time.monotonic(), 3),
+    )
 
 
 def logger(name, c3=None):
@@ -704,18 +944,31 @@ def logger(name, c3=None):
 
     q = queue.SimpleQueue()
     _FLUSH = object()
+    init_clk = clock_status(allow_subprocess=True)
+    last_clk = (init_clk['online'], init_clk['ntp_synced'])
 
     def _writer():
+        nonlocal last_clk
         t_sync = time.monotonic()
+        t_clk = t_sync
         dirty = False
         while True:
             try:
                 item = q.get(timeout=0.5)
             except queue.Empty:
-                if dirty and time.monotonic() - t_sync >= 1.0:
+                now = time.monotonic()
+                if now - t_clk >= CLOCK_POLL_S:
+                    t_clk = now
+                    cur = clock_status(allow_subprocess=False)
+                    state = (cur['online'], cur['ntp_synced'])
+                    if state != last_clk:
+                        last_clk = state
+                        f.write(json.dumps(dict(mode='clock', changed=True, t=round(time.time(), 3), **cur)) + '\n')
+                        dirty = True
+                if dirty and now - t_sync >= 1.0:
                     f.flush()
                     os.fsync(f.fileno())
-                    t_sync, dirty = time.monotonic(), False
+                    t_sync, dirty = now, False
                 continue
             if item is _FLUSH:
                 f.flush()
@@ -730,6 +983,13 @@ def logger(name, c3=None):
             f.write(item)
             dirty = True
             now = time.monotonic()
+            if now - t_clk >= CLOCK_POLL_S:
+                t_clk = now
+                cur = clock_status(allow_subprocess=False)
+                state = (cur['online'], cur['ntp_synced'])
+                if state != last_clk:
+                    last_clk = state
+                    f.write(json.dumps(dict(mode='clock', changed=True, t=round(time.time(), 3), **cur)) + '\n')
             if now - t_sync >= 1.0:
                 f.flush()
                 os.fsync(f.fileno())
@@ -746,6 +1006,8 @@ def logger(name, c3=None):
             for key, v in c3.state().items():
                 k['c3_' + key if key in k else key] = v
         q.put(json.dumps(k) + '\n')
+
+    w(mode='clock', **init_clk)
 
     def _drain():
         if th.is_alive():
@@ -2655,13 +2917,26 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
         return (az, ew, None)
 
     b2_was = 0
+    if getattr(a, 'lock_mhz', None):
+        sel = dict(kind='fpv', mhz=float(a.lock_mhz), level=0.0, ddb=None, miss=0)
+        srcs[:] = [sel]
+        if hasattr(panel, 'b2'):
+            panel.b2 = 1
+        b2_was = 1
+        start_lock(sel)
+    else:
+        line.row2('SCAN')
+    aligning = False
+    align_pos = (getattr(panel, 'mid_col', Osd.MID), getattr(panel, 'mid_row', Osd.ROW))
     while stop_fn is None or not stop_fn():
         if on_tick is not None:
             on_tick(dict(t=_now(), tgt=tgt, srcs=srcs, sel=sel, sweeps=sweeps,
                          was_weak=was_weak, n_upd=n_upd, has_front_lock=gate.has_front_lock,
                          line_until=line.until))
         n1, b2, ok = panel.buttons()
+        n1_long, ax, ay = panel.align_input() if hasattr(panel, 'align_input') else (0, None, None)
         if tgt is None:                                         # ---- search
+            aligning = False
             if b2 and srcs:
                 start_lock(sel)
                 continue
@@ -2705,6 +2980,7 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
             continue
         # ---- lock
         if not b2:
+            aligning = False
             if was_weak:                                            # probably moved (Mavic hop): let the sweep re-find it
                 if tgt in srcs:
                     srcs.remove(tgt)
@@ -2715,12 +2991,36 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
             panel.live_fn = None
             if tracker:
                 tracker.reset()
-            line.row2()                             # back to the OSD's own row 2 text
+            line.flash('SEARCH', 0.8)
+            line.row2('SCAN')                       # unmistakable SEARCH indicator on row 2
             if fast:
                 fast.lock(None)                     # the sweep's iio_readdev / iio_attr need the Pluto free
             tgt, P, b2_was = None, [], 0
             if agc:
                 agc.reset_peak(now=_now())          # the next sweep's gain from that sweep's own captures
+            continue
+        if n1_long % 2 == 1:
+            aligning = not aligning
+            if aligning:
+                panel.live_fn = None
+                align_pos = (ax if ax is not None else getattr(panel, 'mid_col', Osd.MID),
+                             ay if ay is not None else getattr(panel, 'mid_row', Osd.ROW))
+                oled.align(*align_pos)
+                oled.set_row2('CH11 X  CH12 Y')
+                log(mode='osd_align_on', col=align_pos[0], row=align_pos[1])
+                print(f'ALIGN ON  col={align_pos[0]} row={align_pos[1]}', flush=True)
+            else:
+                if ax is not None and ay is not None:
+                    align_pos = (ax, ay)
+                oled.set_center(align_pos[0], align_pos[1], save=True)
+                line.flash(f'SAVED X:{align_pos[0]:2d} Y:{align_pos[1]:2d}')
+                log(mode='osd_align_save', col=align_pos[0], row=align_pos[1])
+                print(f'ALIGN SAVED  col={align_pos[0]} row={align_pos[1]}', flush=True)
+        if aligning:
+            if ax is not None and ay is not None:
+                align_pos = (ax, ay)
+            oled.align(*align_pos)
+            _sleep(0.05)
             continue
         if n1 and len(srcs) < 2:
             line.flash('ONLY 1', 0.5)
@@ -2848,7 +3148,9 @@ def scan_lock(a, oled, panel, log, curves, *, rx=None, imu_obj=None,
                     line.show(f"UP   {L} {tgt['mhz']:.0f}", el='U')
                 elif extra.get('sidelobe'):
                     line.show(f"SIDE {L} {tgt['mhz']:.0f}")
-                elif not extra.get('acquiring'):
+                elif extra.get('acquiring'):
+                    line.show(f"LOCK {L} {tgt['mhz']:.0f}")
+                else:
                     line.show(f"WEAK {L} {tgt['mhz']:.0f}")
                 continue
             if coast:
@@ -3018,6 +3320,8 @@ def main():
                     help='--pluto-snr: FFT size for FPV band SNR & band sweep (256 or 512)')
     ap.add_argument('--fpv-lo-offset', type=float, default=4.0,
                     help='--pluto-snr FPV lock: tune Pluto LO to fc + this MHz (4.0 = dodges DC notch; 0 = zero-IF)')
+    ap.add_argument('--lock-mhz', type=float, default=None,
+                    help='scan: auto-lock immediately at startup onto this FPV frequency (MHz, e.g. 5658 for R1)')
     ap.add_argument('--el-cal', help='fixed / scan (its lock), --switch-az / --switch-sp4t: elevation curve (cal/head_el_*.json '
                     'from cal mode)')
     ap.add_argument('--el-every', type=int, default=1,
@@ -3152,8 +3456,23 @@ def main():
         ap.error('--mavic: needs --fs 20 (CP lag 1333 samples), not with --band, fixed or cal mode only')
 
     osd_hz = a.osd_hz if a.osd_hz > 0 else None
-    osd = Panel(a.panel, baud=a.osd_baud, hz=osd_hz) if a.panel else Osd(a.osd, baud=a.osd_baud, hz=osd_hz)
-    oled = Screens(Oled(), osd)
+    serial_osd = None
+    if a.panel and (a.panel == 'web' or a.panel.startswith('web:')):
+        import scan_web
+        port = int(a.panel.split(':', 1)[1]) if ':' in a.panel else 8080
+        osd = scan_web.WebPanel(port=port)
+        atexit.register(osd.close)
+        if a.osd:
+            serial_osd = Osd(a.osd, baud=a.osd_baud, hz=osd_hz)
+            if serial_osd.port:
+                serial_osd._live_src = osd
+            else:
+                serial_osd = None
+    else:
+        osd = Panel(a.panel, baud=a.osd_baud, hz=osd_hz) if a.panel else Osd(a.osd, baud=a.osd_baud, hz=osd_hz)
+        serial_osd = osd if getattr(osd, 'port', None) and not getattr(osd, 'keys', False) else None
+    outs = [Oled(), osd] + ([serial_osd] if serial_osd is not None and serial_osd is not osd else [])
+    oled = Screens(*outs)
     # 15 Nov review: started with `nohup ... &` from ssh (or head_web started that way) Python ignores SIGINT, and a
     # SIGTERM / kill ended it with the last LOCK screen frozen in the goggles. Both now stop like Ctrl-C.
     def _stop(sig, frame):
@@ -3166,10 +3485,18 @@ def main():
             regrid(a, oled)
             return
         if a.mode == 'scan':            # fixed helmet, unknown frequency, two buttons on the panel
-            scan_lock(a, oled, osd, logger('scan'), load_curves(a.cal))
+            scan_log = logger('scan')
+            if serial_osd is not None:
+                scan_log = serial_osd.wrap_log(scan_log)
+            if hasattr(osd, 'wrap_log') and osd is not serial_osd:
+                scan_log = osd.wrap_log(scan_log)
+            scan_lock(a, oled, osd, scan_log, load_curves(a.cal))
         if a.mode == 'fixed':           # no C3 on the helmet: Pluto, OLED and OSD only
             cal = load_curves(a.cal)
-            fixed(a, DF(a), oled, logger('fixed'), cal)
+            fixed_log = logger('fixed')
+            if serial_osd is not None:
+                fixed_log = serial_osd.wrap_log(fixed_log)
+            fixed(a, DF(a), oled, fixed_log, cal)
         c3 = C3(a.c3_link, a.c3_host)
         osd.tilt = lambda: (lambda s: (s['pitch'], s['tilt_cmd']) if s.get('pitch') is not None else None)(c3.state())
         time.sleep(0.3)

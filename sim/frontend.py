@@ -9,6 +9,39 @@ from .antennas import AntennaArray, _unit_vec
 from .signals import FS_HZ
 
 
+# Named 5.8 GHz site/channel presets calibrated against Nov/Dec 2026 field measurements:
+#   - "suburban":               default cluttered field / suburban baseline (worn helmet at 1.75 m over grass)
+#   - "open_field_worn":        clean open-field LOS (high K-factor, gentle banking, worn helmet at 1.75 m)
+#   - "open_field_road_tripod": 6 Dec 2026 open road tripod benchmark (h_rx=0.65 m, asphalt/verge eps_r=5,
+#                               Rayleigh roughness 0.015 m preserving exact U-before-C 2-ray null crossing)
+CHANNEL_PRESETS: dict[str, dict[str, float]] = {
+    "suburban": {
+        "k_db": 7.0,
+        "rx_height_m": 1.75,
+        "ground_eps_r": 12.0,
+        "ground_roughness_m": 0.035,
+        "bank_deg": 25.0,
+        "prop_dip_db": 1.5,
+    },
+    "open_field_worn": {
+        "k_db": 18.0,
+        "rx_height_m": 1.75,
+        "ground_eps_r": 8.0,
+        "ground_roughness_m": 0.018,
+        "bank_deg": 10.0,
+        "prop_dip_db": 1.0,
+    },
+    "open_field_road_tripod": {
+        "k_db": 18.0,
+        "rx_height_m": 0.65,
+        "ground_eps_r": 5.0,
+        "ground_roughness_m": 0.015,
+        "bank_deg": 10.0,
+        "prop_dip_db": 1.0,
+    },
+}
+
+
 def fresnel_rhcp_ground(graze_deg: float, eps_r: float = 12.0,
                         roughness_m: float = 0.035, freq_mhz: float = 5800.0,
                         xpd_db: float = 14.0) -> complex:
@@ -241,6 +274,17 @@ class GeometricChannel:
     through the true 3D antenna array gain `array.gains_db(az_ray, el_ray, freq_mhz)` AND
     exact physical patch-spacing steering phase `exp(+j * k . pos_m)`.
     """
+
+    @classmethod
+    def from_preset(cls, preset: str, **overrides) -> "GeometricChannel":
+        """Construct a `GeometricChannel` from a named `CHANNEL_PRESETS` entry with optional overrides."""
+        if preset not in CHANNEL_PRESETS:
+            raise ValueError(
+                f"Unknown channel preset: {preset!r} (expected one of {sorted(CHANNEL_PRESETS)})"
+            )
+        kw = dict(CHANNEL_PRESETS[preset])
+        kw.update(overrides)
+        return cls(**kw)
 
     def __init__(self, k_db: float = 8.0, speed_mps: float = 35.0, prop_dip_db: float = 1.5,
                  bank_deg: float = 25.0, body_shadow_db: float = 0.0,

@@ -17,8 +17,9 @@ sys.path.insert(0, str(ROOT / "src"))
 import band_scan as bs
 import df_live
 import head_app
-from sim.antennas import MaplePatch2D, inverted_t_array
+from sim.antennas import MaplePatch2D, field_helmet_20261206_array, inverted_t_array
 from sim.dsp_bridge import PlutoDspC
+from sim.frontend import CHANNEL_PRESETS, GeometricChannel, make_hmc7992_isolation_matrix
 from sim.missions_p3b import (
     PHASE3B_SCENARIOS,
     MavicHoppingSignal,
@@ -41,7 +42,8 @@ from sim.room_cal import (
     run_real_head_app_cal,
     simulate_room_cal,
 )
-from sim.signals import FS_HZ, PalFmSignal
+from sim.runner import scen_field_r2_open_road
+from sim.signals import FS_HZ, PalFmSignal, cw_tone
 from sim.udp_loopback import ChaosConfig, UdpLoopbackServer
 from sim.validate_real import (
     DEFAULT_FIELD_LOGS,
@@ -49,9 +51,10 @@ from sim.validate_real import (
     format_scorecard,
     load_real_field_logs,
     load_real_room_cal,
+    run_field_20261206_check,
 )
-from sim.virtual_rx import VirtualPlutoSnrRx
-from sim.world import DroneTarget, HelmetPose, RealBmi160Sim, SimClock
+from sim.virtual_rx import PLUTOSKY_R2_GAIN_NF_TABLE, VirtualPlutoSnrRx
+from sim.world import PLUTOSKY_R2_5658_LINK, DroneTarget, HelmetPose, RealBmi160Sim, SimClock
 
 
 class TestRoomCal(unittest.TestCase):
@@ -690,6 +693,233 @@ class TestMissionsP3B(unittest.TestCase):
         az_end, _ = pose.target_angles(st_end["az_world"], st_end["el_world"], clock.t_s)
         self.assertLess(abs(az_end), 6.0)
         self.assertAlmostEqual(imu.read(clock.t_s)["heading"], pose.heading_deg, delta=2.0)
+
+
+class TestFieldCalibrationUpgrades20261206(unittest.TestCase):
+    """Unit tests for the 4 Sim-to-Real calibration upgrades derived from the 2026-12-06 GPS flights."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dsp = PlutoDspC()
+
+    def test_plutosky_r2_profile_gain_step_nf_linear_peak_and_ideal_compat(self):
+        arr = field_helmet_20261206_array("r1_5658")
+        pose = HelmetPose(exact_3d=True)
+
+        class _CwSig:
+            half_bw_mhz = 0.0
+
+            def sample(self, t0_s, n_samples, lo_offset_mhz=0.0):
+                return cw_tone(n_samples, -lo_offset_mhz)
+
+        self.assertEqual(PLUTOSKY_R2_5658_LINK, {"tx_ant_dbi": 1.0, "rx_ant_dbi": 10.0, "sys_loss_db": 13.1})
+        tgt = DroneTarget(
+            "cw", "fpv", 5658.0, _CwSig(), lambda t: (220.0, 0.0, 10.0),
+            tx_power_dbm=34.0, k_db=50.0, speed_mps=0.0, prop_dip_db=0.0, bank_deg=0.0,
+            **PLUTOSKY_R2_5658_LINK,
+        )
+
+        # 1. Ideal default remains 100% backwards compatible
+        rx_ideal = VirtualPlutoSnrRx(self.dsp, arr, pose, [tgt], SimClock(0.0), gain=56, seed=1)
+        self.assertEqual(rx_ideal.hw_profile, "ideal")
+        self.assertAlmostEqual(rx_ideal.noise_figure_db, 5.0, delta=1e-9)
+        self.assertAlmostEqual(rx_ideal.noise_dbfs_at56, -38.0, delta=1e-9)
+        self.assertIsNone(rx_ideal.gain_nf_table)
+        self.assertAlmostEqual(rx_ideal._noise_dbfs(), -37.993, delta=0.02)
+
+        # 2. plutosky_r2 defaults + explicit override + interpolation + _noise_dbfs consistency
+        rx_r2 = VirtualPlutoSnrRx(
+            self.dsp, arr, pose, [tgt], SimClock(0.0),
+            hw_profile="plutosky_r2", gain=56, seed=2,
+        )
+        self.assertEqual(rx_r2.hw_profile, "plutosky_r2")
+        self.assertAlmostEqual(rx_r2.noise_figure_db, 10.9, delta=1e-9)
+        self.assertAlmostEqual(rx_r2.noise_dbfs_at56, -39.5, delta=1e-9)
+        self.assertEqual(rx_r2.gain_nf_table, PLUTOSKY_R2_GAIN_NF_TABLE)
+        self.assertAlmostEqual(rx_r2._noise_dbfs(), -39.5, delta=1e-9)
+        rx_r2.set_gain(51)  # midpoint between 46 (+4.26) and 56 (0.0) -> +2.13 dB
+        self.assertAlmostEqual(rx_r2._gain_nf_delta_db(), 2.13, delta=1e-9)
+        self.assertAlmostEqual(rx_r2._noise_dbfs(), -39.5 - 5.0 + 2.13, delta=1e-9)
+
+        # Explicit custom NF / noise_dbfs_at56 override on plutosky_r2 must be honored
+        rx_custom = VirtualPlutoSnrRx(
+            self.dsp, arr, pose, [tgt], SimClock(0.0),
+            hw_profile="plutosky_r2", noise_figure_db=8.5, noise_dbfs_at56=-41.0,
+            gain_nf_table={36.0: 6.0, 56.0: 0.0}, gain=46, seed=3,
+        )
+        self.assertAlmostEqual(rx_custom.noise_figure_db, 8.5, delta=1e-9)
+        self.assertAlmostEqual(rx_custom._gain_nf_delta_db(), 3.0, delta=1e-9)
+        self.assertAlmostEqual(rx_custom._noise_dbfs(), -41.0 - 10.0 + 3.0, delta=1e-9)
+
+        with self.assertRaises(ValueError):
+            VirtualPlutoSnrRx(self.dsp, arr, pose, [tgt], SimClock(0.0), hw_profile="unknown_hw")
+        with self.assertRaises(ValueError):
+            VirtualPlutoSnrRx(self.dsp, arr, pose, [tgt], SimClock(0.0), gain_nf_table={})
+
+        # 3. C DSP check: SNR follows measured AD9363 NF curve while band power & ADC peak scale 1:1 with gain
+        snrs, bands, peaks = {}, {}, {}
+        for g in (62, 56, 46, 36, 26):
+            rx = VirtualPlutoSnrRx(
+                self.dsp, arr, pose, [tgt], SimClock(0.1),
+                isolation_db=99.0, hw_profile="plutosky_r2", geometric=True,
+                ground_bounce=False, gain=g, dc_lsb=0.0j, seed=44,
+            )
+            reps = [rx.lock_burst(["c"], "fpv", 5658.0, 20_000, nfft=512, fpv_offset_mhz=4.0)[0] for _ in range(10)]
+            snrs[g] = float(np.median([r["snr_db"] for r in reps]))
+            bands[g] = float(np.median([r["band_db"] for r in reps]))
+            peaks[g] = float(np.median([r["peak"] for r in reps]))
+
+        self.assertAlmostEqual(snrs[46] - snrs[56], -4.26, delta=0.35)
+        self.assertAlmostEqual(snrs[36] - snrs[46], -4.36, delta=0.35)
+        self.assertAlmostEqual(snrs[26] - snrs[36], -8.06, delta=0.45)
+        self.assertAlmostEqual(snrs[62] - snrs[56], +3.57, delta=0.35)
+
+        self.assertAlmostEqual(bands[46] - bands[56], -10.0, delta=0.25)
+        self.assertAlmostEqual(bands[36] - bands[46], -10.0, delta=0.25)
+        self.assertAlmostEqual(bands[62] - bands[56], +6.0, delta=0.25)
+        # Signal-dominated ADC peak steps ~10 dB (within small crest-noise margin)
+        self.assertAlmostEqual(20.0 * math.log10(peaks[46] / peaks[56]), -10.0, delta=0.8)
+        self.assertAlmostEqual(20.0 * math.log10(peaks[62] / peaks[56]), +6.0, delta=0.5)
+
+    def test_port_order_urlc_asymmetric_iso_and_field_helmet_array(self):
+        # Default inverted_t_array preserves R,U,C,L
+        arr_def = inverted_t_array()
+        self.assertEqual(arr_def.port_order, ["az0", "el", "c", "az1"])
+
+        # String & tuple port_order support
+        arr_str = inverted_t_array(port_order="U,R,L,C")
+        arr_tup = inverted_t_array(port_order=("el", "az0", "az1", "c"))
+        self.assertEqual(arr_str.port_order, ["el", "az0", "az1", "c"])
+        self.assertEqual(arr_tup.port_order, ["el", "az0", "az1", "c"])
+
+        # Asymmetric HMC7992 QFN pin adjacency for U,R,L,C: (U,R) and (L,C) are -4 dB; (U,C) is +4 dB
+        mat = make_hmc7992_isolation_matrix(arr_str.port_order, 28.0, asymmetric=True)
+        iso_ur = -20.0 * math.log10(abs(mat[("el", "az0")]))
+        iso_lc = -20.0 * math.log10(abs(mat[("az1", "c")]))
+        iso_uc = -20.0 * math.log10(abs(mat[("el", "c")]))
+        self.assertAlmostEqual(iso_ur, 24.0, delta=0.01)
+        self.assertAlmostEqual(iso_lc, 24.0, delta=0.01)
+        self.assertAlmostEqual(iso_uc, 32.0, delta=0.01)
+
+        for bad_ord in ("U,R,L", "U,R,R,C", "U,R,X,C"):
+            with self.assertRaises(ValueError):
+                inverted_t_array(port_order=bad_ord)
+
+        # field_helmet_20261206_array measured offsets & beamwidth scales
+        f_r1 = field_helmet_20261206_array("r1_5658")
+        self.assertEqual(f_r1.port_order, ["el", "az0", "az1", "c"])
+        self.assertAlmostEqual(f_r1.ports["az0"].gain_offset_db, +0.10, delta=1e-9)
+        self.assertAlmostEqual(f_r1.ports["c"].gain_offset_db, 0.0, delta=1e-9)
+        self.assertAlmostEqual(f_r1.ports["az1"].gain_offset_db, +2.08, delta=1e-9)
+        self.assertAlmostEqual(f_r1.ports["el"].gain_offset_db, +3.48, delta=1e-9)
+        self.assertAlmostEqual(f_r1.ports["az0"].bw_scale, 0.88, delta=1e-9)
+        self.assertAlmostEqual(f_r1.ports["c"].bw_scale, 0.92, delta=1e-9)
+        self.assertAlmostEqual(f_r1.ports["az1"].bw_scale, 0.92, delta=1e-9)
+        self.assertAlmostEqual(f_r1.ports["el"].bw_scale, 1.00, delta=1e-9)
+        self.assertIn("measured_2d", f_r1.pattern.name)
+
+        f_nom = field_helmet_20261206_array("nominal")
+        self.assertTrue(all(abs(p.bw_scale - 1.0) < 1e-9 for p in f_nom.ports.values()))
+
+    def test_channel_presets_open_field_road_tripod_2ray_null_and_low_jitter(self):
+        self.assertEqual(set(CHANNEL_PRESETS.keys()), {"suburban", "open_field_worn", "open_field_road_tripod"})
+        ch_road = GeometricChannel.from_preset("open_field_road_tripod", speed_mps=15.0, seed=11)
+        self.assertAlmostEqual(ch_road.rx_height_m, 0.65, delta=1e-9)
+        self.assertAlmostEqual(ch_road.ground_eps_r, 5.0, delta=1e-9)
+        self.assertAlmostEqual(ch_road.ground_roughness_m, 0.015, delta=1e-9)
+        self.assertAlmostEqual(ch_road.bank_deg, 10.0, delta=1e-9)
+        self.assertAlmostEqual(ch_road.prop_dip_db, 1.0, delta=1e-9)
+        self.assertAlmostEqual(ch_road.k_lin, 10.0 ** 1.8, delta=1e-6)
+        with self.assertRaises(ValueError):
+            GeometricChannel.from_preset("moon_surface")
+
+        # 2-ray road tripod crossing (matching Pack 2 outbound/inbound climb: galt 20 -> 34 m at d=700 m,
+        # grazing angle psi increases 1.7 -> 2.8 deg so U [+85 mm higher] crosses delta_d=lambda BEFORE C!)
+        arr = field_helmet_20261206_array("r1_5658")
+        pose = HelmetPose(heading_deg=0.0, pitch_deg=6.5, roll_deg=-2.5, exact_3d=True)
+        ts_grid = np.linspace(0.0, 6.0, 121)
+        u_db, c_db = [], []
+        for t in ts_grid:
+            x = 700.0
+            z_gnd = 20.0 + (14.0 / 6.0) * t
+            z_rel = z_gnd - 0.65
+            st = dict(x=x, y=0.0, z=z_rel, az_world=0.0, el_world=math.degrees(math.atan2(z_rel, x)))
+            vp = ch_road.port_voltages(arr, pose, st, float(t), freq_mhz=5658.0)
+            u_db.append(20.0 * math.log10(max(abs(vp["el"]), 1e-9)))
+            c_db.append(20.0 * math.log10(max(abs(vp["c"]), 1e-9)))
+        t_u_null = float(ts_grid[int(np.argmin(u_db))])
+        t_c_null = float(ts_grid[int(np.argmin(c_db))])
+        d_el_swing = float(max(u - c for u, c in zip(u_db, c_db)) - min(u - c for u, c in zip(u_db, c_db)))
+        self.assertGreater(t_c_null - t_u_null, 0.3)
+        self.assertLess(t_c_null - t_u_null, 2.0)
+        self.assertGreater(d_el_swing, 10.0)
+
+        # Open-field road preset has much lower consecutive |Δd_rc| / |Δd_lc| jitter than suburban default
+        sig = PalFmSignal(realistic_pal=True, seed=71)
+
+        def _measure_jitter(preset_name: str) -> float:
+            clk = SimClock(0.0)
+            tgt = DroneTarget(
+                "fpv", "fpv", 5658.0, sig, lambda t: (380.0 + 15.0 * t, 20.0, 35.0),
+                tx_power_dbm=34.0, speed_mps=15.0, **PLUTOSKY_R2_5658_LINK,
+            )
+            rx = VirtualPlutoSnrRx(
+                self.dsp, arr, pose, [tgt], clk, isolation_db=28.0, asymmetric_iso=True,
+                hw_profile="plutosky_r2", channel_preset=preset_name, gain=56, seed=72,
+            )
+            self.assertTrue(rx.geometric)
+            drcs, dlcs = [], []
+            for _ in range(25):
+                reps = rx.lock_burst(["az0", "c", "az1"] * 3, "fpv", 5658.0, 20_000, nfft=512, fpv_offset_mhz=4.0)
+                _, lvl = head_app.summarize_lock_burst(reps, fpv=True)
+                drcs.append(lvl["az0"] - lvl["c"])
+                dlcs.append(lvl["az1"] - lvl["c"])
+            return float(np.median(np.abs(np.diff(drcs)) + np.abs(np.diff(dlcs))))
+
+        jit_open = _measure_jitter("open_field_road_tripod")
+        jit_sub = _measure_jitter("suburban")
+        self.assertLess(jit_open, jit_sub * 0.65)
+
+    def test_scen_field_r2_open_road_and_check6_graceful_skip(self):
+        # 1. New runner scenario passes end-to-end
+        res = scen_field_r2_open_road(self.dsp)
+        self.assertTrue(res.passed, res.summary)
+        self.assertGreaterEqual(res.metrics["lock_pct"], 90.0)
+        self.assertLess(res.metrics["az_mae"], 3.5)
+        self.assertLess(res.metrics["max_peak"], 0.98)
+        self.assertLessEqual(res.metrics["gain_min"], 46)
+        self.assertEqual(res.metrics["end_gain"], 56)
+
+        # 2. Check 6 gracefully skips 6a/6b when aligned_flights.json is absent while running 6c
+        f6_miss = run_field_20261206_check(self.dsp, aligned_path=ROOT / "experiments" / "nonexistent_9999.json")
+        self.assertFalse(f6_miss["present"])
+        self.assertIsNone(f6_miss["two_ray"])
+        self.assertIsNone(f6_miss["openfield"])
+        gs = f6_miss["gain_step"]["sim"]
+        self.assertAlmostEqual(gs["d_56_46"], -4.26, delta=0.35)
+        self.assertAlmostEqual(gs["d_46_36"], -4.36, delta=0.35)
+        self.assertAlmostEqual(gs["d_56_62"], +3.57, delta=0.35)
+
+        empty_logs = load_real_field_logs([ROOT / "logs" / "nonexistent_9999.jsonl"])
+        dummy = dict(
+            elapsed_s=1.0,
+            real_logs=empty_logs,
+            real_cal=None,
+            real_npz={},
+            sim_blocks=dict(combined=dict(p50=2.0, p90=5.0, p99=9.0), used_rotA=False),
+            sim_ddb=dict(stat=dict(p50=0.9, p90=2.5), move=dict(p50=2.1, p90=5.5)),
+            sim_scan=dict(resid_pct=dict(p50=2.5, p90=3.0), spur_humps_before_fix=4.0,
+                          spur_humps_after_fix=0.0, listed_false_mean=0.0, n_sweeps=2),
+            sim_cal=dict(
+                sim_3ant_1p5m=dict(az_slope_db_per_deg=-0.6, el_slope_db_per_deg=0.25,
+                                   el_lin_rms_db=1.2, near_field_parallax_deg=2.8, max_tilt_sag_deg=4.5),
+                sim_4ant_1p5m=dict(az_slope_db_per_deg=-0.8, el_lin_rms_db=1.4),
+            ),
+            field_20261206=f6_miss,
+        )
+        txt = format_scorecard(dummy)
+        self.assertIn("SKIPPED (missing aligned_flights.json)", txt)
+        self.assertIn("6c. AD9363 dSNR", txt)
 
 
 if __name__ == "__main__":

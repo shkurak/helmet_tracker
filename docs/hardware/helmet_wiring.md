@@ -1,4 +1,6 @@
-# Helmet DF head: wiring
+# Helmet DF head: wiring (historical bring-up log)
+
+> **Current build:** For the active fixed 3-antenna helmet (2× HMC849A switches on RX1, MSP OSD, BMI160, no motors/OLED), see [current_helmet.md](current_helmet.md). This document is kept as the chronological bring-up and measurement log.
 
 Final layout of the electronics for the helmet pan-tilt head (decided 5 Nov 2026; pan stepper replaced by the
 FT6335M servo 14 Nov 2026; Pi ↔ C3 link moved from UART to SPI and a MinimOSD added on the freed UART, 14 Nov
@@ -29,7 +31,7 @@ Diagram from `docs/hardware/wiring/helmet_fixed_wiring.py` (run `python3 docs/ha
 | 2 | 5 V in | Pluto JP5 pin 1 (VCC5V) |
 | 6 | GND | Pluto JP5 pin 2 (GND) |
 | 8 | GPIO14 TXD | OSD module RX (MSP, 115200) |
-| 10 | GPIO15 RXD | OSD module TX (the STM32F722 OSD is 3.3 V, unlike the 5 V MinimOSD planned below) |
+| 10 | GPIO15 RXD | OSD module TX (3.3 V UART, unlike the 5 V MinimOSD planned below) |
 | 14 | GND | OSD module GND |
 | micro-USB "USB" | OTG | Pluto USB (OTG port, data only) |
 

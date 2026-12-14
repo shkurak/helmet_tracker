@@ -1,0 +1,201 @@
+# version
+# Betaflight / STM32F405 (F405) 2025.12.5 Jul 28 2026 / 16:45:57 (7348054f2) MSP API: 1.47
+# config rev: 92c695a
+
+# start the command batch
+batch start
+
+# reset configuration to default settings
+defaults nosave
+
+board_name SPEEDYBEEF405V3
+manufacturer_id SPBE
+mcu_id 002f002b3133471237343635
+signature 
+
+# name: BALUMBA
+
+# feature
+feature -AIRMODE
+feature SERVO_TILT
+feature GPS
+feature TELEMETRY
+feature OSD
+feature ESC_SENSOR
+
+# serial
+serial UART1 8192 115200 57600 0 115200
+serial UART3 1 115200 57600 0 115200
+serial UART6 2 115200 57600 0 115200
+
+# servo
+servo 0 1000 2100 1500 100 9
+
+# beacon
+beacon RX_LOST
+beacon RX_SET
+
+# aux
+aux 0 0 0 1700 2100 0 0
+aux 1 2 3 1700 2100 0 0
+aux 4 13 2 1700 2100 0 0
+
+# vtxtable
+vtxtable bands 5
+vtxtable channels 8
+vtxtable band 1 BOSCAM_A A CUSTOM  5865 5845 5825 5805 5785 5765 5745 5725
+vtxtable band 2 BOSCAM_B B CUSTOM  5733 5752 5771 5790 5809 5828 5847 5866
+vtxtable band 3 BOSCAM_E E CUSTOM  5705 5685 5665 5645 5885 5905 5925 5945
+vtxtable band 4 FATSHARK F CUSTOM  5740 5760 5780 5800 5820 5840 5860 5880
+vtxtable band 5 RACEBAND R CUSTOM  5658 5695 5732 5769 5806 5843 5880 5917
+vtxtable powerlevels 4
+vtxtable powervalues 25 500 1000 2500
+vtxtable powerlabels 25 500 1W 2W5
+
+# vtx
+vtx 0 1 0 0 2 900 1100
+vtx 1 1 0 0 3 1400 1600
+vtx 2 1 0 0 4 1900 2100
+
+# master
+set gyro_lpf1_static_hz = 0
+set gyro_lpf2_static_hz = 150
+set gyro_notch2_hz = 60
+set gyro_notch2_cutoff = 25
+set dyn_notch_count = 2
+set dyn_notch_q = 500
+set dyn_notch_min_hz = 70
+set dyn_notch_max_hz = 500
+set gyro_lpf1_dyn_min_hz = 0
+set gyro_lpf1_dyn_max_hz = 0
+set acc_calibration = -30,-74,14,1
+set msp_override_channels_mask = 15
+set msp_override_failsafe = ON
+set blackbox_sample_rate = 1/16
+set blackbox_disable_pids = ON
+set blackbox_disable_setpoint = ON
+set blackbox_disable_rssi = ON
+set blackbox_disable_gyro = ON
+set blackbox_disable_gyrounfilt = ON
+set blackbox_disable_acc = ON
+set blackbox_disable_motors = ON
+set blackbox_disable_servos = ON
+set blackbox_disable_rpm = ON
+set dshot_bidir = ON
+set motor_pwm_protocol = DSHOT300
+set failsafe_procedure = GPS-RESCUE
+set bat_capacity = 12600
+set vbat_max_cell_voltage = 420
+set vbat_min_cell_voltage = 320
+set vbat_warning_cell_voltage = 300
+set beeper_dshot_beacon_tone = 3
+set yaw_motors_reversed = ON
+set small_angle = 180
+set gps_ublox_use_galileo = ON
+set gps_rescue_allow_arming_without_fix = ON
+set pid_process_denom = 2
+set simplified_gyro_filter_multiplier = 30
+set osd_vbat_pos = 14784
+set osd_rssi_pos = 26
+set osd_link_quality_pos = 20
+set osd_link_tx_power_pos = 118
+set osd_rssi_dbm_pos = 14425
+set osd_tim_2_pos = 14392
+set osd_remaining_time_estimate_pos = 385
+set osd_flymode_pos = 14400
+set osd_throttle_pos = 14560
+set osd_vtx_channel_pos = 14368
+set osd_crosshairs_pos = 14573
+set osd_ah_pos = 14446
+set osd_current_pos = 14807
+set osd_mah_drawn_pos = 89
+set osd_craft_name_pos = 14763
+set osd_pilot_name_pos = 14795
+set osd_gps_speed_pos = 14528
+set osd_gps_lon_pos = 41
+set osd_gps_lat_pos = 73
+set osd_gps_sats_pos = 14458
+set osd_home_dir_pos = 462
+set osd_home_dist_pos = 14432
+set osd_altitude_pos = 30969
+set osd_warnings_pos = 14729
+set osd_avg_cell_voltage_pos = 14752
+set osd_pit_ang_pos = 225
+set osd_disarmed_pos = 14699
+set osd_esc_tmp_pos = 441
+set osd_sys_bitrate_pos = 269
+set osd_stat_bitmask = 6566716
+set debug_mode = VTX_TRAMP
+set vtx_band = 5
+set vtx_channel = 1
+set vtx_power = 3
+set vtx_low_power_disarm = ON
+set vtx_freq = 5658
+set vcd_video_system = PAL
+set rpm_filter_min_hz = 50
+set craft_name = BALUMBA
+set pilot_name = BALUMBA
+set ap_hover_throttle = 1400
+
+profile 0
+
+# profile 0
+set dterm_lpf1_dyn_min_hz = 60
+set dterm_lpf1_dyn_max_hz = 120
+set dterm_lpf1_static_hz = 60
+set dterm_lpf2_static_hz = 120
+set anti_gravity_gain = 90
+set iterm_relax_cutoff = 10
+set pidsum_limit = 1000
+set pidsum_limit_yaw = 1000
+set yaw_lowpass_hz = 80
+set p_pitch = 59
+set i_pitch = 69
+set d_pitch = 72
+set f_pitch = 215
+set p_roll = 57
+set i_roll = 66
+set d_roll = 58
+set f_roll = 206
+set p_yaw = 57
+set i_yaw = 66
+set f_yaw = 206
+set d_max_roll = 0
+set d_max_pitch = 0
+set simplified_pids_mode = OFF
+set simplified_master_multiplier = 150
+set simplified_i_gain = 65
+set simplified_d_gain = 130
+set simplified_pi_gain = 85
+set simplified_feedforward_gain = 115
+set simplified_pitch_d_gain = 110
+set simplified_dterm_filter = OFF
+set simplified_dterm_filter_multiplier = 80
+
+profile 1
+
+profile 2
+
+profile 3
+
+# restore original profile selection
+profile 2
+
+rateprofile 0
+
+# rateprofile 0
+set roll_srate = 55
+set pitch_srate = 55
+set yaw_srate = 55
+
+rateprofile 1
+
+rateprofile 2
+
+rateprofile 3
+
+# restore original rateprofile selection
+rateprofile 0
+
+# save configuration
+save

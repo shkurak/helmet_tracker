@@ -1,0 +1,2 @@
+{"mode": "gps", "fix": 0, "sats": 0, "lat": 0.0, "lon": 0.0, "alt_m": 0, "speed_ms": 0.0, "course_deg": 0.0, "hdop": 99.99, "baro_alt_m": -4.74, "vario_ms": -0.2, "fc_roll": -1.1, "fc_pitch": 3.1, "fc_yaw": 1, "t": 1797157247.721}
+{"mode": "gps", "fix": 0, "sats": 0, "lat": 0.0, "lon": 0.0, "alt_m": 0, "speed_ms": 0.0, "course_deg": 0.0, "hdop": 99.99, "baro_alt_m": -5.09, "vario_ms": -0.21, "fc_roll": -1.0, "fc_pitch": 3.1, "fc_yaw": 1, "t": 1797157248.732}

@@ -107,16 +107,18 @@ class TestOsdAndSigns(unittest.TestCase):
 
     def test_panel_msp_rc_buttons_and_debounce(self):
         p = _make_panel_headless()
+        self.assertEqual((p.B1_CH, p.B2_CH), (8, 9))  # CH9 = next/align, CH10 = lock/search
 
-        def send_rc(ch5, ch10, now):
+        def send_rc(ch10, ch9, now, ch5=1000):
             chs = [1500] * 12
-            chs[p.B2_CH] = ch5
-            chs[p.B1_CH] = ch10
+            chs[4] = ch5        # CH5 = ARM (must be ignored)
+            chs[p.B2_CH] = ch10
+            chs[p.B1_CH] = ch9
             payload = struct.pack("<12H", *chs)
             p._feed(_msp_v1_reply(105, payload), now)
 
-        # Initial reading with B1 already high must NOT count as a press
-        send_rc(1000, 2000, 1.00)
+        # Initial reading with B1 already high must NOT count as a press; CH5 ARM high must NOT lock
+        send_rc(1000, 2000, 1.00, ch5=2000)
         self.assertEqual(p.n1, 0)
         self.assertEqual(p.b2, 0)
 
@@ -125,22 +127,126 @@ class TestOsdAndSigns(unittest.TestCase):
         send_rc(1000, 2000, 1.08)
         self.assertEqual(p.n1, 0)
 
-        # Sustained release (>= 0.1s) followed by rising edge counts as 1 press
+        # Sustained release (>= 0.1s) followed by short press (< 1.0s) and release counts as 1 short press
         send_rc(1000, 1000, 1.10)
         send_rc(1000, 1000, 1.25)
         send_rc(2000, 2000, 1.30)
-        self.assertEqual(p.n1, 1)
+        self.assertEqual(p.n1, 0)  # still held: could become long press
         self.assertEqual(p.b2, 1)
+        send_rc(2000, 1000, 1.40)
+        send_rc(2000, 1000, 1.55)
+        self.assertEqual(p.n1, 1)
+        self.assertEqual(getattr(p, "n1_long", 0), 0)
 
         # Mid-range B2 (between OFF=1300 and ON=1700) keeps previous B2 state
-        send_rc(1500, 1000, 1.35)
+        send_rc(1500, 1000, 1.60)
         self.assertEqual(p.b2, 1)
 
         # Corrupt CRC and MSP error frames increment errors without crashing
         bad_crc = bytearray(_msp_v1_reply(105, b"\x00" * 24))
         bad_crc[-1] ^= 0xFF
-        p._feed(b"junk" + bytes(bad_crc) + b"$M!\x00\x69\x69", 1.40)
+        p._feed(b"junk" + bytes(bad_crc) + b"$M!\x00\x69\x69", 1.65)
         self.assertEqual(p.errors, 2)
+
+    def test_panel_long_press_and_osd_center_align(self):
+        p = _make_panel_headless()
+        p.n1_long = 0
+        p._n1_long_used = 0
+        p._down_since = None
+        p._long_fired = False
+        p._align_rc = None
+
+        def send_rc(ch5, ch10, ch11, ch12, now):
+            chs = [1500] * 12
+            chs[p.B2_CH] = ch5
+            chs[p.B1_CH] = ch10
+            chs[p.ALIGN_X_CH] = ch11
+            chs[p.ALIGN_Y_CH] = ch12
+            p._feed(_msp_v1_reply(105, struct.pack("<12H", *chs)), now)
+
+        # Initial idle
+        send_rc(2000, 1000, 1500, 1500, 10.0)
+        # Hold B1 for >= 1.0s -> fires long press without firing short press on release
+        send_rc(2000, 2000, 1000, 2000, 10.2)
+        send_rc(2000, 2000, 1000, 2000, 11.25)
+        nl, col, row = p.align_input()
+        self.assertEqual(nl, 1)
+        self.assertEqual((col, row), (0, 0))  # CH11=1000 -> left col 0, CH12=2000 -> top row 0
+        send_rc(2000, 1000, 2000, 1000, 11.4)
+        send_rc(2000, 1000, 2000, 1000, 11.55)
+        self.assertEqual(p.n1, 0)  # long press must NOT trigger short press
+        nl2, col2, row2 = p.align_input()
+        self.assertEqual(nl2, 0)
+        self.assertEqual((col2, row2), (27, 12))  # CH11=2000 -> right col 27, CH12=1000 -> bottom row 12
+
+        # Osd align, persist, and reload center
+        with tempfile.TemporaryDirectory() as td:
+            old_path = head_app.Osd.CENTER_PATH
+            try:
+                head_app.Osd.CENTER_PATH = str(Path(td) / "osd_center.json")
+                osd = _make_osd_headless()
+                osd.align(18, 4)
+                self.assertEqual(osd.text, "ALIGN X:18 Y: 4")
+                self.assertEqual((osd.col, osd.row), (18, 4))
+                self.assertTrue(osd._align_snap)
+
+                osd.set_center(18, 4, save=True)
+                osd2 = _make_osd_headless()
+                self.assertEqual((osd2.mid_col, osd2.mid_row), (18, 4))
+                osd2.lock(brg=0.0, el="-")
+                self.assertEqual((osd2.col, osd2.row), (18, 4))
+            finally:
+                head_app.Osd.CENTER_PATH = old_path
+
+    def test_osd_msp_gps_altitude_attitude_and_wrap_log(self):
+        osd = _make_osd_headless()
+        logged = []
+        wrapped = osd.wrap_log(lambda **k: logged.append(k))
+
+        # MSPv2 reply ($X>) before GPS should be cleanly skipped without incrementing errors
+        v2_ok = b"$X>\x00\x07\x30\x00\x00\x25"
+        alt_pkt = _msp_v1_reply(109, struct.pack("<ih", 12345, -150))      # 123.45 m, -1.5 m/s
+        att_pkt = _msp_v1_reply(108, struct.pack("<hhh", -125, 85, 270))   # -12.5 deg, +8.5 deg, 270 deg
+        rtc_bad = _msp_v1_reply(247, struct.pack("<HBBBBBH", 0, 0, 0, 0, 0, 0, 0))  # invalid -> ignored
+        rtc_pkt = _msp_v1_reply(247, struct.pack("<HBBBBBH", 2026, 12, 13, 15, 20, 30, 500))
+        gps_pkt = _msp_v1_reply(
+            106,
+            struct.pack("<BBiihHHH", 2, 11, 490637160, 284383780, 265, 1234, 1415, 115),
+        )
+        now = head_app.time.monotonic()
+        osd._feed(v2_ok + alt_pkt + att_pkt + rtc_bad + rtc_pkt + gps_pkt, now)
+        self.assertEqual(osd.errors, 0)
+
+        snap = osd.gps(max_age=5.0)
+        self.assertIsNotNone(snap)
+        self.assertEqual(snap["fix"], 2)
+        self.assertEqual(snap["sats"], 11)
+        self.assertAlmostEqual(snap["lat"], 49.063716, places=6)
+        self.assertAlmostEqual(snap["lon"], 28.438378, places=6)
+        self.assertEqual(snap["alt_m"], 265)
+        self.assertAlmostEqual(snap["speed_ms"], 12.34, places=2)
+        self.assertAlmostEqual(snap["course_deg"], 141.5, places=1)
+        self.assertAlmostEqual(snap["hdop"], 1.15, places=2)
+        self.assertAlmostEqual(snap["baro_alt_m"], 123.45, places=2)
+        self.assertAlmostEqual(snap["fc_roll"], -12.5, places=1)
+        self.assertAlmostEqual(snap["fc_pitch"], 8.5, places=1)
+        self.assertEqual(snap["fc_yaw"], 270)
+        expected_utc = head_app.datetime.datetime(
+            2026, 12, 13, 15, 20, 30, 500000, tzinfo=head_app.datetime.timezone.utc
+        ).timestamp()
+        self.assertAlmostEqual(snap["fc_utc"], expected_utc, places=2)
+        self.assertIn("pi_minus_gps_s", snap)
+
+        # Standalone mode='gps' record emitted on fix > 0
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0]["mode"], "gps")
+        self.assertAlmostEqual(logged[0]["lat"], 49.063716, places=6)
+
+        # Wrapped scan_lock record automatically attaches gps dict
+        wrapped(mode="scan_lock", shown=-12.0)
+        self.assertEqual(len(logged), 2)
+        self.assertEqual(logged[1]["mode"], "scan_lock")
+        self.assertAlmostEqual(logged[1]["gps"]["lon"], 28.438378, places=6)
 
 
 class TestCalibrationGeometry(unittest.TestCase):
@@ -718,7 +824,13 @@ class TestSp4tAndWorldFusion(unittest.TestCase):
                     log(mode="scan_lock", i=i)
                 log.close()
                 lines = Path(log.path).read_text().strip().splitlines()
-                self.assertEqual(len(lines), 10)
+                self.assertEqual(len(lines), 11)
+                hdr = json.loads(lines[0])
+                self.assertEqual(hdr["mode"], "clock")
+                self.assertIsInstance(hdr["online"], bool)
+                self.assertIsInstance(hdr["ntp_synced"], bool)
+                self.assertTrue(hdr["utc"].endswith("Z"))
+                self.assertIsInstance(hdr["mono"], float)
                 self.assertEqual(json.loads(lines[-1])["i"], 9)
             finally:
                 os.chdir(cwd)

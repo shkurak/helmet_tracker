@@ -27,7 +27,7 @@ Replay (looped; HackRF TX at 5.8 GHz is only about −10…0 dBm vs 27 dBm VTX, 
     hackrf_transfer -t captures/fpv_2026-11-12/E3_500mW_2m_clean17s.cs8 -f 5665000000 -s 20000000 -x 47 -a 1 -R
 
 Video decode (`python3 src/fpv_video_decode.py <file> --start S --fields N --out x.png`, colour by default, `--mono` for greyscale):
-- **PAL**, line 64.000 µs, sync = low frequency (about −3.7 MHz). Betaflight OSD: DISARMED, 6S 22.3 V (3.70 V/cell), 0.7 A.
+- **PAL**, line 64.000 µs, sync = low frequency (about −3.7 MHz). OSD: DISARMED, 6S 22.3 V (3.70 V/cell), 0.7 A.
 - decoded_500mW.png: clean picture. decoded_25mW.png: still readable, visible FM noise pattern (21 dB SNR).
 - decoded_*_colour.png: PAL colour from the burst (ACC + 2-line PAL averaging). Scene is mostly grey/beige with a blue spot bottom-left;
   Colours confirmed by the user as matching the real scene (2026-11-12).

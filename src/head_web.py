@@ -32,12 +32,13 @@ lock = threading.Lock()
 
 
 def latest_cal():
-    """(path, peak SNR) of the newest head_curve file, or (None, None)."""
-    fs = sorted(glob.glob(os.path.join(ROOT, 'cal', 'head_curve_*.json')))
+    """(path, peak SNR) of the newest timestamped head_curve file, or (None, None)."""
+    fs = sorted(glob.glob(os.path.join(ROOT, 'cal', 'head_curve_[0-9]*_[0-9][0-9][0-9][0-9].json')))
     if not fs:
         return None, None
     try:
-        return os.path.relpath(fs[-1], ROOT), json.load(open(fs[-1])).get('peak_snr')
+        with open(fs[-1]) as fh:
+            return os.path.relpath(fs[-1], ROOT), json.load(fh).get('peak_snr')
     except Exception:
         return os.path.relpath(fs[-1], ROOT), None
 
@@ -183,7 +184,8 @@ class H(BaseHTTPRequestHandler):
                     return self.send(start('calibrate', ['head_app.py', 'cal', '--src-dist', str(float(q['dist'])),
                                                          '--src-dh', str(float(q['dh']))]))
                 if a == 'fixed':
-                    cal, el = newest('head_curve_*.json'), newest('head_el_*.json')
+                    cal = newest('head_curve_[0-9]*_[0-9][0-9][0-9][0-9].json')
+                    el = newest('head_el_[0-9]*_[0-9][0-9][0-9][0-9].json')
                     if not cal:
                         return self.send('no calibration yet')
                     # user, 25 Nov: no smoothing (--brg-avg 1; 5, then 3 lagged), elevation antenna every 2nd update

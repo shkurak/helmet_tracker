@@ -34,6 +34,16 @@ def fspl_db(range_m: float, freq_mhz: float = 5800.0) -> float:
     return 32.44 + 20.0 * math.log10(d / 1000.0) + 20.0 * math.log10(freq_mhz)
 
 
+# Measured 6 Dec 2026 PlutoSky R2 + active helmet C-port link budget at R1 5658 MHz band-edge
+# (C-port boresight reference: R=+0.10, L=+2.08 -> 12.1 dBi, U=+3.48 -> 13.5 dBi; sys_loss_db
+# combines ~2.5 dB HMC7992+coax, ~2.5 dB pol/tilt mismatch, and ~8.1 dB R1 band-edge VTX/system margin).
+PLUTOSKY_R2_5658_LINK: dict[str, float] = {
+    "tx_ant_dbi": 1.0,
+    "rx_ant_dbi": 10.0,
+    "sys_loss_db": 13.1,
+}
+
+
 class SimClock:
     """Deterministic virtual clock advanced by realistic hardware capture/DSP times."""
 

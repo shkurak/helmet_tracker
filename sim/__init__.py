@@ -8,17 +8,39 @@ Components:
   - sweeps:     hardware geometry, switch isolation, Offset-LO edge-case, and real-IQ sweeps
 """
 from .dsp_bridge import PlutoDspC, CMD_FPV, CMD_FPV_OFF, CMD_MAVIC, CMD_SPEC
-from .antennas import MaplePatch2D, AntennaPort, AntennaArray, inverted_t_array, legacy_3ant_array
+from .antennas import (
+    MaplePatch2D,
+    AntennaPort,
+    AntennaArray,
+    inverted_t_array,
+    field_helmet_20261206_array,
+    legacy_3ant_array,
+)
 from .signals import PalFmSignal, RealIqReplay, AdjacentFpvInterferer, WifiBurstInterferer, FS_HZ
-from .frontend import FlightChannel, RfFrontend, quantize_pluto_i16
-from .world import SimClock, DroneTarget, HelmetPose, SimBmi160, PilotController, fspl_db
-from .virtual_rx import VirtualPlutoSnrRx
+from .frontend import CHANNEL_PRESETS, FlightChannel, GeometricChannel, RfFrontend, quantize_pluto_i16
+from .world import (
+    PLUTOSKY_R2_5658_LINK,
+    SimClock,
+    DroneTarget,
+    HelmetPose,
+    SimBmi160,
+    PilotController,
+    fspl_db,
+)
+from .virtual_rx import (
+    PLUTOSKY_R2_GAIN_NF_TABLE,
+    PLUTOSKY_R2_NF_AT56_DB,
+    PLUTOSKY_R2_NOISE_DBFS_AT56,
+    VirtualPlutoSnrRx,
+)
 
 __all__ = [
     "PlutoDspC", "CMD_FPV", "CMD_FPV_OFF", "CMD_MAVIC", "CMD_SPEC",
-    "MaplePatch2D", "AntennaPort", "AntennaArray", "inverted_t_array", "legacy_3ant_array",
+    "MaplePatch2D", "AntennaPort", "AntennaArray", "inverted_t_array",
+    "field_helmet_20261206_array", "legacy_3ant_array",
     "PalFmSignal", "RealIqReplay", "AdjacentFpvInterferer", "WifiBurstInterferer", "FS_HZ",
-    "FlightChannel", "RfFrontend", "quantize_pluto_i16",
-    "SimClock", "DroneTarget", "HelmetPose", "SimBmi160", "PilotController", "fspl_db",
+    "CHANNEL_PRESETS", "FlightChannel", "GeometricChannel", "RfFrontend", "quantize_pluto_i16",
+    "PLUTOSKY_R2_5658_LINK", "SimClock", "DroneTarget", "HelmetPose", "SimBmi160", "PilotController", "fspl_db",
+    "PLUTOSKY_R2_GAIN_NF_TABLE", "PLUTOSKY_R2_NF_AT56_DB", "PLUTOSKY_R2_NOISE_DBFS_AT56",
     "VirtualPlutoSnrRx",
 ]

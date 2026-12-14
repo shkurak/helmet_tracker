@@ -38,7 +38,7 @@ Change one thing at a time, and write down the phone time of every change and ev
 
 ## Bring
 
-- [ ] Helmet (Pi, Pluto, switches, 3 antennas, flight controller/OSD) and **its battery** (+ spare)
+- [ ] Helmet (Pi, Pluto, switches, 3 antennas, OSD) and **its battery** (+ spare)
 - [ ] Goggles, radio (the buttons), A8 FPV drone + batteries; friend's drone; Mavic + controller
 - [ ] Phone with the hotspot (the Pi knows only the `hotspot` network), laptop (ssh, logs)
 - [ ] Distance: phone map / landmarks (the DJI app shows the Mavic's distance), paper + pen
@@ -168,7 +168,7 @@ Mavic left, 20–50 m.
 
 ## If something goes wrong
 
-- **OSD blank or stuck on `START`:** the flight controller/OSD has no power, or the service is not running (`systemctl
+- **OSD blank or stuck on `START`:** the OSD has no power, or the service is not running (`systemctl
   status helmet-scan`).
 - **Buttons do nothing:** is the radio on and bound? In search a press can wait ~6 s.
 - **`NO PLUTO`:** the Pluto is off USB (power). Replug or power-cycle; the service restarts itself every 5 s.

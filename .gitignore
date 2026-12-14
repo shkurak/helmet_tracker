@@ -1,9 +1,11 @@
 __pycache__/
 *.iq
 *.cs8
+captures/**/raw_*.npz
 firmware/pan_jog/wifi_secrets.h
 firmware/*/build/
 *.bak*
 reference/*
 !reference/README.md
 helmet_scan.args
+.agents/local.md

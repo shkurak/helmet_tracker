@@ -9,6 +9,10 @@ runs matched simulated scenarios, and prints a side-by-side Sim vs Real comparis
   2. Consecutive |d(dDB)| distribution (stationary vs moving, p50 / p90, dB)
   3. Blind band-scan residual excess (%) & Pluto internal spur false-hump count
   4. 1.5 m room cal grid vs `cal/head_grid_20261126_0921.json` azimuth slope & elevation residual
+  5. Real Pluto NPZ steady() separation (A8 vs burst clutter)
+  6. 6 Dec 2026 4-antenna GPS-grounded field benchmark (`experiments/field_2026-12-06/aligned_flights.json`):
+     2-ray road null timing & swing, open-field consecutive |Δd_rc/lc/el| jitter & SNR@100m,
+     and PlutoSky R2 bare-AD9363 gain-step SNR drop
 """
 from __future__ import annotations
 
@@ -27,20 +31,22 @@ if str(ROOT / "src") not in sys.path:
 import band_scan as bs
 import df_live
 import head_app
-from sim.antennas import MaplePatch2D, inverted_t_array, legacy_3ant_array
+from sim.antennas import MaplePatch2D, field_helmet_20261206_array, inverted_t_array, legacy_3ant_array
 from sim.dsp_bridge import CMD_FPV, CMD_SPEC, PlutoDspC
-from sim.frontend import FlightChannel, quantize_pluto_i16
+from sim.frontend import CHANNEL_PRESETS, FlightChannel, GeometricChannel, quantize_pluto_i16
 from sim.room_cal import RoomCalConfig, run_real_head_app_cal, simulate_room_cal
 from sim.signals import (
     DEFAULT_REAL_A8,
     DEFAULT_REAL_CLUTTER,
+    DEFAULT_REAL_FPV,
     DEFAULT_REAL_FPV_ROT,
     FS_HZ,
     PalFmSignal,
     RealIqReplay,
+    cw_tone,
 )
 from sim.virtual_rx import DEFAULT_PLUTO_SPURS, VirtualPlutoSnrRx
-from sim.world import DroneTarget, HelmetPose, SimClock
+from sim.world import PLUTOSKY_R2_5658_LINK, DroneTarget, HelmetPose, SimClock
 
 DEFAULT_FIELD_LOGS: tuple[Path, ...] = (
     ROOT / "logs" / "head_scan_20261126_1314.jsonl",
@@ -48,6 +54,7 @@ DEFAULT_FIELD_LOGS: tuple[Path, ...] = (
     ROOT / "logs" / "head_scan_20261126_1335.jsonl",
 )
 DEFAULT_REAL_GRID = ROOT / "cal" / "head_grid_20261126_0921.json"
+DEFAULT_FIELD_20261206 = ROOT / "experiments" / "field_2026-12-06" / "aligned_flights.json"
 
 
 def _pcts(vals: list[float], qs=(50, 90, 99)) -> dict[str, float]:
@@ -436,6 +443,269 @@ def run_sim_room_cal() -> dict:
     return dict(sim_3ant_1p5m=sum3, sim_4ant_1p5m=sum4)
 
 
+class _RecordedPose(HelmetPose):
+    """HelmetPose interpolated directly from recorded Pack 2 BMI160 (heading, pitch, roll) samples."""
+
+    def __init__(self, ts: np.ndarray, hs: np.ndarray, ps: np.ndarray, rs: np.ndarray):
+        super().__init__(
+            heading_deg=0.0,
+            pitch_deg=float(np.median(ps)),
+            roll_deg=float(np.median(rs)),
+            exact_3d=True,
+        )
+        self._ts = ts
+        self._hs = hs
+        self._ps = ps
+        self._rs = rs
+
+    def at(self, t_s: float) -> tuple[float, float, float]:
+        t = float(t_s)
+        return (
+            float(np.interp(t, self._ts, self._hs)),
+            float(np.interp(t, self._ts, self._ps)),
+            float(np.interp(t, self._ts, self._rs)),
+        )
+
+
+def run_field_20261206_check(dsp: PlutoDspC, aligned_path: Path = DEFAULT_FIELD_20261206) -> dict:
+    """Check 6: 6 Dec 2026 4-antenna GPS-grounded field benchmark (Pack 2 vs matched sim/).
+
+    Compares:
+      - (6a) 2-ray road null crossings (`outbound 54-63s` & `inbound 110-116s`: U/C null times, dt=C-U, d_el swing)
+      - (6b) Open-field consecutive |Δd_rc|, |Δd_lc|, |Δd_el| jitter (p50/p90) & SNR@100m at g=56 (60-burst slice)
+      - (6c) PlutoSky R2 bare-AD9363 gain-step SNR drop (56->46, 46->36, 56->62 dB) vs measured hardware
+    """
+    arr = field_helmet_20261206_array(freq_band="r1_5658")
+
+    # (6c) AD9363 gain-step SNR drop vs measured 6 Dec hardware (52 in-flight transitions + bench logs/snr_test.jsonl)
+    class _CwInBand:
+        half_bw_mhz = 0.0
+
+        def sample(self, t0_s: float, n_samples: int, lo_offset_mhz: float = 0.0) -> np.ndarray:
+            return cw_tone(n_samples, -lo_offset_mhz)
+
+    tgt_g = DroneTarget(
+        "cw_gstep", "fpv", 5658.0, _CwInBand(), lambda t: (220.0, 0.0, 10.0),
+        tx_power_dbm=34.0, k_db=50.0, speed_mps=0.0, prop_dip_db=0.0, bank_deg=0.0,
+        **PLUTOSKY_R2_5658_LINK,
+    )
+    snrs_g: dict[int, float] = {}
+    bands_g: dict[int, float] = {}
+    for g in (62, 56, 46, 36):
+        rx_g = VirtualPlutoSnrRx(
+            dsp, arr, HelmetPose(exact_3d=True), [tgt_g], SimClock(0.1),
+            isolation_db=99.0, hw_profile="plutosky_r2", geometric=True,
+            ground_bounce=False, gain=g, dc_lsb=0.0j, seed=649,
+        )
+        reps_g = [rx_g.lock_burst(["c"], "fpv", 5658.0, 20_000, nfft=512, fpv_offset_mhz=4.0)[0] for _ in range(8)]
+        snrs_g[g] = float(np.median([r["snr_db"] for r in reps_g]))
+        bands_g[g] = float(np.median([r["band_db"] for r in reps_g]))
+
+    gain_step = dict(
+        real=dict(d_56_46=-4.26, d_46_36=-4.36, d_56_62=+3.57),
+        sim=dict(
+            d_56_46=snrs_g[46] - snrs_g[56],
+            d_46_36=snrs_g[36] - snrs_g[46],
+            d_56_62=snrs_g[62] - snrs_g[56],
+            d_band_56_46=bands_g[46] - bands_g[56],
+            d_band_46_36=bands_g[36] - bands_g[46],
+            d_band_56_62=bands_g[62] - bands_g[56],
+        ),
+    )
+
+    p = Path(aligned_path)
+    if not p.exists():
+        return dict(present=False, file=None, two_ray=None, openfield=None, gain_step=gain_step)
+
+    aligned = json.loads(p.read_text())
+    samps = aligned["pack2"]["samples"]
+
+    # Pack 2 boresight heading (deg TN, fitted jointly across 4 antennas on 6 Dec 2026)
+    hdg_opt_tn = 142.20
+    sh, ch_ = math.sin(math.radians(hdg_opt_tn)), math.cos(math.radians(hdg_opt_tn))
+    ts = np.array([float(x["t_gps"]) for x in samps], dtype=np.float64)
+    es = np.array([float(x["e_m"]) for x in samps], dtype=np.float64)
+    ns = np.array([float(x["n_m"]) for x in samps], dtype=np.float64)
+    galts = np.array([float(x["galt_m"]) for x in samps], dtype=np.float64)
+    hs_raw = np.array([float(x["imu_h"]) for x in samps], dtype=np.float64)
+    h_med = float(np.median(hs_raw))
+    hs_rel = hs_raw - h_med
+    ps = np.array([float(x["imu_p"]) for x in samps], dtype=np.float64)
+    rs = np.array([float(x["imu_r"]) for x in samps], dtype=np.float64)
+    x_fwds = es * sh + ns * ch_
+    y_lefts = -es * ch_ + ns * sh
+
+    h_rx = CHANNEL_PRESETS["open_field_road_tripod"]["rx_height_m"]
+    z_rels = galts - h_rx
+
+    def pos_fn(t_s: float) -> tuple[float, float, float]:
+        t = float(t_s)
+        return (
+            float(np.interp(t, ts, x_fwds)),
+            float(np.interp(t, ts, y_lefts)),
+            float(np.interp(t, ts, z_rels)),
+        )
+
+    pose = _RecordedPose(ts, hs_rel, ps, rs)
+    sig = (
+        RealIqReplay(DEFAULT_REAL_FPV, preload_s=1.0)
+        if DEFAULT_REAL_FPV.exists()
+        else PalFmSignal(realistic_pal=True, seed=640)
+    )
+    tgt = DroneTarget(
+        "fpv_p2", "fpv", 5658.0, sig, pos_fn,
+        tx_power_dbm=34.0, speed_mps=15.0, **PLUTOSKY_R2_5658_LINK,
+    )
+
+    # (6a) 2-ray road null crossings (outbound 54-63s & inbound 110-116s)
+    ch_geo = GeometricChannel.from_preset("open_field_road_tripod", speed_mps=15.0, seed=641)
+    clk_a = SimClock(54.0)
+    rx_a = VirtualPlutoSnrRx(
+        dsp, arr, pose, [tgt], clk_a,
+        isolation_db=28.0, asymmetric_iso=True,
+        hw_profile="plutosky_r2", channel_preset="open_field_road_tripod",
+        gain=56, seed=641,
+    )
+    two_ray: dict[str, dict] = {}
+    for wlbl, t0, t1, d0, d1 in (
+        ("outbound_54_63s", 54.0, 63.0, 56.5, 60.2),
+        ("inbound_110_116s", 110.0, 116.0, 111.3, 114.2),
+    ):
+        sub = [x for x in samps if t0 <= float(x["t_gps"]) <= t1 and x["snr_u"] is not None and x["snr_c"] is not None]
+        if len(sub) < 10:
+            continue
+        # Real crossing stats
+        iu_r = int(np.argmin([float(x["snr_u"]) for x in sub]))
+        ic_r = int(np.argmin([float(x["snr_c"]) for x in sub]))
+        d_els_r = [float(x["d_el"]) for x in sub if x["d_el"] is not None]
+        real_w = dict(
+            u_null_t_s=float(sub[iu_r]["t_gps"]),
+            c_null_t_s=float(sub[ic_r]["t_gps"]),
+            dt_c_minus_u_s=float(sub[ic_r]["t_gps"]) - float(sub[iu_r]["t_gps"]),
+            d_el_swing_db=float(max(d_els_r) - min(d_els_r)) if d_els_r else float("nan"),
+        )
+        # Fast direct GeometricChannel over every frame
+        gu, gc, gdel, gt = [], [], [], []
+        for x in sub:
+            t_f = float(x["t_gps"])
+            st = tgt.state_at(t_f)
+            vp = ch_geo.port_voltages(arr, pose, st, t_f, freq_mhz=5658.0)
+            pu = 20.0 * math.log10(max(abs(vp["el"]), 1e-9)) + st["pr_dbm"]
+            pc = 20.0 * math.log10(max(abs(vp["c"]), 1e-9)) + st["pr_dbm"]
+            gu.append(pu)
+            gc.append(pc)
+            gdel.append(pu - pc)
+            gt.append(t_f)
+        iu_g, ic_g = int(np.argmin(gu)), int(np.argmin(gc))
+        geo_w = dict(
+            u_null_t_s=gt[iu_g],
+            c_null_t_s=gt[ic_g],
+            dt_c_minus_u_s=gt[ic_g] - gt[iu_g],
+            d_el_swing_db=float(max(gdel) - min(gdel)),
+        )
+        # Matched C DSP check on active crossing window (stride-2 -> < 1.2 s total)
+        sub_dsp = [x for x in sub if d0 <= float(x["t_gps"]) <= d1][::2]
+        su, sc, sdel, st_t = [], [], [], []
+        for x in sub_dsp:
+            t_f = float(x["t_gps"])
+            clk_a.t_s = max(0.0, t_f - 0.0062)
+            reps = rx_a.lock_burst(["c", "el"] * 2, "fpv", 5658.0, 20_000, nfft=512, fpv_offset_mhz=4.0)
+            snr_by, lvl_by = head_app.summarize_lock_burst(reps, fpv=True)
+            su.append(snr_by["el"])
+            sc.append(snr_by["c"])
+            sdel.append(lvl_by["el"] - lvl_by["c"])
+            st_t.append(t_f)
+        iu_s, ic_s = int(np.argmin(su)), int(np.argmin(sc))
+        dsp_w = dict(
+            u_null_t_s=st_t[iu_s],
+            c_null_t_s=st_t[ic_s],
+            dt_c_minus_u_s=st_t[ic_s] - st_t[iu_s],
+            d_el_swing_db=float(max(sdel) - min(sdel)),
+        )
+        two_ray[wlbl] = dict(real=real_w, sim_geo=geo_w, sim_dsp=dsp_w)
+
+    # (6b) Open-field consecutive |Δd_rc|, |Δd_lc|, |Δd_el| jitter & SNR@100m at g=56
+    real_front = []
+    for i, x in enumerate(samps):
+        sb = max((float(x[k]) for k in ("snr_r", "snr_l", "snr_c", "snr_u") if x[k] is not None), default=-99.0)
+        taz = float(head_app.wrap180((hdg_opt_tn + float(hs_rel[i])) - float(x["brg_tn"])))
+        if float(x["dist_m"]) > 25.0 and sb >= 3.0 and abs(taz) <= 45.0:
+            real_front.append((float(x["t_gps"]), float(x["dist_m"]), taz, int(x["gain"]), sb, x["d_rc"], x["d_lc"], x["d_el"]))
+
+    r_drc, r_dlc, r_del, r_s100 = [], [], [], []
+    for a, b in zip(real_front, real_front[1:]):
+        if (b[0] - a[0]) < 0.12:
+            if a[5] is not None and b[5] is not None:
+                r_drc.append(abs(float(b[5]) - float(a[5])))
+            if a[6] is not None and b[6] is not None:
+                r_dlc.append(abs(float(b[6]) - float(a[6])))
+            if a[7] is not None and b[7] is not None:
+                r_del.append(abs(float(b[7]) - float(a[7])))
+    for _, dm, taz, gn, sb, _, _, _ in real_front:
+        if gn == 56 and abs(taz) <= 15.0 and dm >= 40.0:
+            r_s100.append(sb + 20.0 * math.log10(dm / 100.0))
+
+    # ~50-burst matched slice at g=56: 25 frames @ ~330 m (32.0..33.3 s) + 25 frames @ ~785 m (64.0..65.3 s)
+    slice_samps = (
+        [x for x in samps if 32.0 <= float(x["t_gps"]) <= 33.5][:25]
+        + [x for x in samps if 64.0 <= float(x["t_gps"]) <= 65.5][:25]
+    )
+    clk_b = SimClock(float(slice_samps[0]["t_gps"]) if slice_samps else 32.0)
+    rx_b = VirtualPlutoSnrRx(
+        dsp, arr, pose, [tgt], clk_b,
+        isolation_db=28.0, asymmetric_iso=True,
+        hw_profile="plutosky_r2", channel_preset="open_field_road_tripod",
+        gain=56, seed=642,
+    )
+    sim_rows = []
+    batch_ants = ["az0", "c", "az1", "el"] * 3
+    for x in slice_samps:
+        t_f = float(x["t_gps"])
+        clk_b.t_s = max(0.0, t_f - 0.0186)
+        reps = rx_b.lock_burst(batch_ants, "fpv", 5658.0, 20_000, nfft=512, fpv_offset_mhz=4.0)
+        snr_by, lvl_by = head_app.summarize_lock_burst(reps, fpv=True)
+        sim_rows.append((
+            t_f,
+            float(x["dist_m"]),
+            float(max(snr_by.values())),
+            float(lvl_by["az0"] - lvl_by["c"]),
+            float(lvl_by["az1"] - lvl_by["c"]),
+            float(lvl_by["el"] - lvl_by["c"]),
+        ))
+    s_drc, s_dlc, s_del, s_s100 = [], [], [], []
+    for a, b in zip(sim_rows, sim_rows[1:]):
+        if (b[0] - a[0]) < 0.12:
+            s_drc.append(abs(b[3] - a[3]))
+            s_dlc.append(abs(b[4] - a[4]))
+            s_del.append(abs(b[5] - a[5]))
+    for _, dm, sb, _, _, _ in sim_rows:
+        s_s100.append(sb + 20.0 * math.log10(dm / 100.0))
+
+    openfield = dict(
+        n_sim_bursts=len(sim_rows),
+        real=dict(
+            d_rc=_pcts(r_drc, (50, 90)),
+            d_lc=_pcts(r_dlc, (50, 90)),
+            d_el=_pcts(r_del, (50, 90)),
+            snr100_g56_med=float(np.median(r_s100)) if r_s100 else float("nan"),
+        ),
+        sim=dict(
+            d_rc=_pcts(s_drc, (50, 90)),
+            d_lc=_pcts(s_dlc, (50, 90)),
+            d_el=_pcts(s_del, (50, 90)),
+            snr100_g56_med=float(np.median(s_s100)) if s_s100 else float("nan"),
+        ),
+    )
+
+    return dict(
+        present=True,
+        file=p.name,
+        two_ray=two_ray,
+        openfield=openfield,
+        gain_step=gain_step,
+    )
+
+
 def run_validation(dsp: PlutoDspC | None = None) -> dict:
     """Run the complete Sim-to-Real validation suite and return structured results."""
     t0 = time.monotonic()
@@ -447,6 +717,7 @@ def run_validation(dsp: PlutoDspC | None = None) -> dict:
     sim_ddb = run_sim_ddb_steps(dsp)
     sim_scan = run_sim_band_scan(dsp)
     sim_cal = run_sim_room_cal()
+    field_20261206 = run_field_20261206_check(dsp)
     elapsed_s = time.monotonic() - t0
     return dict(
         elapsed_s=elapsed_s,
@@ -457,6 +728,7 @@ def run_validation(dsp: PlutoDspC | None = None) -> dict:
         sim_ddb=sim_ddb,
         sim_scan=sim_scan,
         sim_cal=sim_cal,
+        field_20261206=field_20261206,
     )
 
 
@@ -526,14 +798,64 @@ def format_scorecard(rep: dict) -> str:
         ),
     ]
 
+    f6 = rep.get("field_20261206")
+    if f6 is not None:
+        gs = f6.get("gain_step") or {}
+        gs_r = gs.get("real") or {}
+        gs_s = gs.get("sim") or {}
+        if f6.get("present") and f6.get("two_ray") and f6.get("openfield"):
+            tr = f6["two_ray"]
+            for tag, wlbl, win_s in (
+                ("6a-out", "outbound_54_63s", "54-63s"),
+                ("6a-in", "inbound_110_116s", "110-116s"),
+            ):
+                w = tr.get(wlbl)
+                if w:
+                    wr, wd, wg = w["real"], w["sim_dsp"], w["sim_geo"]
+                    rows.append((
+                        f"{tag}. 2-ray road null {win_s} (dt=C-U, d_el)",
+                        f"dt={_fmt(wr['dt_c_minus_u_s'], '+.2f')}s (U={_fmt(wr['u_null_t_s'])} C={_fmt(wr['c_null_t_s'])}) | {_fmt(wr['d_el_swing_db'], '.1f')}dB",
+                        f"dt={_fmt(wd['dt_c_minus_u_s'], '+.2f')}s (U={_fmt(wd['u_null_t_s'])} C={_fmt(wd['c_null_t_s'])}) | {_fmt(wd['d_el_swing_db'], '.1f')}dB",
+                        f"geo dt={_fmt(wg['dt_c_minus_u_s'], '+.2f')}s",
+                    ))
+            of = f6["openfield"]
+            or_, os_ = of["real"], of["sim"]
+            rows.append((
+                "6b. Open-field |d(rc/lc/el)| p50 (p90) dB",
+                f"{_fmt(or_['d_rc']['p50'])}/{_fmt(or_['d_lc']['p50'])}/{_fmt(or_['d_el']['p50'])} ({_fmt(or_['d_rc']['p90'])}/{_fmt(or_['d_lc']['p90'])}/{_fmt(or_['d_el']['p90'])})",
+                f"{_fmt(os_['d_rc']['p50'])}/{_fmt(os_['d_lc']['p50'])}/{_fmt(os_['d_el']['p50'])} ({_fmt(os_['d_rc']['p90'])}/{_fmt(os_['d_lc']['p90'])}/{_fmt(os_['d_el']['p90'])})",
+                f"Pack2 vs {of['n_sim_bursts']}b open_field_road_tripod",
+            ))
+            rows.append((
+                "6b. Open-field SNR@100m (g=56, R1 5658)",
+                f"{_fmt(or_['snr100_g56_med'], '.1f')} dB",
+                f"{_fmt(os_['snr100_g56_med'], '.1f')} dB",
+                "plutosky_r2 + U,R,L,C + R1 link",
+            ))
+        else:
+            rows.append((
+                "6a/b. 6 Dec 4-ant Pack 2 GPS benchmark",
+                "SKIPPED (missing aligned_flights.json)",
+                "N/A",
+                "experiments/field_2026-12-06/",
+            ))
+        if gs_r and gs_s:
+            rows.append((
+                "6c. AD9363 dSNR (56->46/46->36/56->62 dB)",
+                f"{_fmt(gs_r.get('d_56_46'), '+.2f')} / {_fmt(gs_r.get('d_46_36'), '+.2f')} / {_fmt(gs_r.get('d_56_62'), '+.2f')}",
+                f"{_fmt(gs_s.get('d_56_46'), '+.2f')} / {_fmt(gs_s.get('d_46_36'), '+.2f')} / {_fmt(gs_s.get('d_56_62'), '+.2f')}",
+                f"dBand 56->46={_fmt(gs_s.get('d_band_56_46'), '+.2f')}dB",
+            ))
+
     w0 = max(len(r[0]) for r in rows)
-    w1 = max(len(r[1]) for r in rows + [("", "Real (26 Nov)", "", "")])
+    w1 = max(len(r[1]) for r in rows + [("", "Real (Field)", "", "")])
     w2 = max(len(r[2]) for r in rows + [("", "", "Sim (Matched)", "")])
+    f6_note = f" | 6 Dec GPS: {f6['file']}" if (f6 and f6.get("present")) else ""
     lines = [
         f"Sim-to-Real Validation Scorecard (completed in {rep['elapsed_s']:.1f}s)",
-        f"Real logs: {', '.join(rl['files']) or 'NONE'} | Real cal: {rc['file'] if rc else 'NONE'}",
+        f"Real logs: {', '.join(rl['files']) or 'NONE'} | Real cal: {rc['file'] if rc else 'NONE'}{f6_note}",
         "",
-        f"{'Metric':<{w0}} | {'Real (26 Nov)':<{w1}} | {'Sim (Matched)':<{w2}} | Notes",
+        f"{'Metric':<{w0}} | {'Real (Field)':<{w1}} | {'Sim (Matched)':<{w2}} | Notes",
         f"{'-'*w0}-+-{'-'*w1}-+-{'-'*w2}-+-{'-'*28}",
     ]
     for m, rv, sv, note in rows:

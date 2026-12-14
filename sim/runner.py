@@ -30,7 +30,7 @@ if str(ROOT / "src") not in sys.path:
 import band_scan as bs
 import df_live
 import head_app
-from sim.antennas import MaplePatch2D, inverted_t_array
+from sim.antennas import MaplePatch2D, field_helmet_20261206_array, inverted_t_array
 from sim.dsp_bridge import PlutoDspC
 from sim.frontend import SpecularReflector
 from sim.signals import (
@@ -44,6 +44,7 @@ from sim.signals import (
 )
 from sim.virtual_rx import DEFAULT_PLUTO_SPURS, VirtualPlutoSnrRx
 from sim.world import (
+    PLUTOSKY_R2_5658_LINK,
     DroneTarget,
     HelmetPose,
     PilotController,
@@ -1011,6 +1012,76 @@ def scen_ground_bounce_and_front_reflector(dsp: PlutoDspC) -> ScenarioResult:
     )
 
 
+def scen_field_r2_open_road(dsp: PlutoDspC) -> ScenarioResult:
+    """Field-calibrated 2.5 W R1 5658 MHz open-road tripod pass (100 m -> 950 m, 2-ray crossing, AutoGain 46->56 dB)."""
+    arr = field_helmet_20261206_array(freq_band="r1_5658")
+    cal4_path = ROOT / "cal" / "head_curve_4ant_field_20261206.json"
+    cal_el_path = ROOT / "cal" / "head_el_4ant_field_20261206.json"
+    if cal4_path.exists() and cal_el_path.exists():
+        cal4 = head_app.load_cal_4ant(str(cal4_path))
+        cal_el = df_live.load_el_cal(str(cal_el_path))
+    else:
+        cal4, cal_el = arr.build_analytic_cals()
+
+    pose = HelmetPose(heading_deg=0.0, pitch_deg=6.5, roll_deg=-2.5, exact_3d=True)
+    clock = SimClock(0.0)
+    imu = SimBmi160(pose, clock, drift_dps=0.0, noise_deg=0.05, skew_ms=4.0, seed=861)
+    sig = (
+        RealIqReplay(DEFAULT_REAL_FPV, preload_s=0.5)
+        if DEFAULT_REAL_FPV.exists()
+        else PalFmSignal(realistic_pal=True, seed=862)
+    )
+
+    # Realistic 2.5 W R1 5658 MHz outbound pass from 100 m -> 950 m crossing grazing 2-ray road null (~660 m)
+    def pos_fn(t_s: float) -> tuple[float, float, float]:
+        x = 100.0 + 202.0 * t_s
+        y = -24.0 + 15.5 * t_s
+        z = 23.0 + 0.95 * t_s
+        return (x, y, z)
+
+    tgt = DroneTarget(
+        "fpv_r1_2p5w", "fpv", 5658.0, sig, pos_fn,
+        tx_power_dbm=34.0, speed_mps=16.0, **PLUTOSKY_R2_5658_LINK,
+    )
+    rx = VirtualPlutoSnrRx(
+        dsp, arr, pose, [tgt], clock,
+        isolation_db=28.0, asymmetric_iso=True,
+        hw_profile="plutosky_r2", channel_preset="open_field_road_tripod",
+        gain=56, seed=861,
+    )
+    agc = head_app.AutoGain(rx, rx, top=56, bottom=20)
+    m = run_lock_mission(
+        rx, imu, pose, clock, cal4, cal_el, "fpv", 5658.0, tgt,
+        duration_s=4.2, agc=agc, el_every=2,
+    )
+
+    lock_pct = 100.0 * (1.0 - float(np.mean([w for _, w in m["weak_flags"]]))) if m["weak_flags"] else 0.0
+    locked_errs = [abs(wrap180(sh - az)) for _, az, sh, wk, _, _ in m["timeline"] if not wk and sh is not None]
+    az_mae = float(np.mean(locked_errs)) if locked_errs else float("nan")
+    end_gain = int(m["timeline"][-1][4]) if m["timeline"] else int(rx.gain)
+    end_snr = float(m["timeline"][-1][5]) if m["timeline"] else float("nan")
+    gain_stepped = (m["gain_min"] <= 46)
+    recovered_g56 = (end_gain == 56)
+    zero_clip = (m["max_peak"] < 0.98)
+
+    ok = (
+        (lock_pct >= 90.0)
+        and (az_mae < 3.5)
+        and zero_clip
+        and gain_stepped
+        and recovered_g56
+    )
+    return ScenarioResult(
+        "field_r2_open_road", ok,
+        f"R1 5658MHz 100->950m: lock={lock_pct:.1f}% az_mae={az_mae:.2f}° (med={m['osd_in_med']:.1f}° el={m['el_med']:.1f}°) | "
+        f"gain={m['gain_max']}->{m['gain_min']}->{end_gain}dB peak={m['max_peak']:.3f} end_snr={end_snr:.1f}dB",
+        dict(
+            lock_pct=lock_pct, az_mae=az_mae, end_gain=end_gain, end_snr=end_snr,
+            gain_stepped=gain_stepped, recovered_g56=recovered_g56, zero_clip=zero_clip, **m,
+        ),
+    )
+
+
 PHASE2_SCENARIOS = [
     ("band_scan_multi", scen_band_scan_multi),
     ("fast_flyby_stationary", scen_fast_flyby_stationary),
@@ -1037,7 +1108,8 @@ ALL_SCENARIOS = PHASE2_SCENARIOS + PHASE3A_SCENARIOS
 def main():
     from sim.missions_p3b import PHASE3B_SCENARIOS
 
-    all_scenarios = PHASE2_SCENARIOS + PHASE3A_SCENARIOS + PHASE3B_SCENARIOS
+    p3b_scenarios = list(PHASE3B_SCENARIOS) + [("field_r2_open_road", scen_field_r2_open_road)]
+    all_scenarios = PHASE2_SCENARIOS + PHASE3A_SCENARIOS + p3b_scenarios
     ap = argparse.ArgumentParser(description="Full-stack mavic_finder regression & physics bug-hunter runner")
     ap.add_argument("--suite", choices=["all", "p2", "p3a", "p3b"], default="all")
     ap.add_argument("--only", nargs="*", choices=[n for n, _ in all_scenarios], default=None)
@@ -1048,7 +1120,7 @@ def main():
         "all": all_scenarios,
         "p2": PHASE2_SCENARIOS,
         "p3a": PHASE3A_SCENARIOS,
-        "p3b": PHASE3B_SCENARIOS,
+        "p3b": p3b_scenarios,
     }
     pool = suite_map[args.suite]
     selected = [(n, fn) for n, fn in pool if not args.only or n in args.only]

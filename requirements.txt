@@ -1,2 +1,23 @@
+# Core (laptop offline analysis, simulation, calibration solvers)
 numpy>=1.24
-matplotlib  # only for rf_scan.py --png
+
+# Optional laptop tools:
+#   matplotlib  -> src/pluto_video_live.py, legacy/early_rf_2026-10/rf_scan.py --png
+#   scipy       -> src/fpv_video_decode.py, experiments/mavic_snr_2026-11-20/test_scan.py
+#   Pillow      -> src/fpv_video_decode.py (and OLED rendering on Pi)
+#   pyserial    -> src/head_app.py (MSP OSD/buttons), experiments/esp_sdr_wifi.py
+matplotlib
+scipy
+Pillow
+pyserial
+
+# Helmet Raspberry Pi runtime (install via apt on Pi OS Lite Trixie):
+#   sudo apt install python3-numpy python3-libiio python3-gpiod python3-smbus2 \
+#                    python3-serial libiio-utils
+#   (optional legacy hardware: python3-spidev, python3-luma.oled)
+#
+# System CLI tools used by various scripts:
+#   iio_info, iio_attr, iio_readdev  (libiio-utils; PlutoSky R2)
+#   hackrf_transfer, hackrf_sweep    (hackrf; bench TX / early captures)
+#   arduino-cli, espota.py           (ESP32-C3 calibration table firmware)
+#   openscad-nightly                 (mount/ 3D CAD exports & clearance checks)

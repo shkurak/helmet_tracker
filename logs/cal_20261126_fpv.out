@@ -1,0 +1,537 @@
+OLED off: I2C device not found on address: 0x3C
+C3: pan 0.00 deg  target 0.00  limits [-180, 180]  v 180 a 1000  pan ON 1500 us @ 50 Hz  tilt 1690 us @ 200 Hz
+C3: tilt 0.0 deg = 1734 us
+C3: tilt 0.0 deg = 1734 us
+C3: pan 0.00 deg  target 0.00  limits [-180, 180]  v 180 a 1000  pan ON 1500 us @ 50 Hz  tilt 1734 us @ 200 Hz
+C3: pan 0.00 deg  target 0.00  limits [-180, 180]  v 180 a 1000  pan ON 1500 us @ 50 Hz  tilt 1734 us @ 200 Hz
+C3: go -60.00
+C3: at -60.02
+tilt    +0 pan  -60.0  snr  13.2  10.6  dDB  +2.57  el  17.7 dEl  +5.80  shake yaw 0.005 pitch 0.024
+C3: go -58.00
+C3: at -57.99
+tilt    +0 pan  -58.0  snr  13.5   6.1  dDB  +7.35  el  15.6 dEl  +5.80  shake yaw 0.005 pitch 0.004
+C3: go -56.00
+C3: at -56.02
+tilt    +0 pan  -56.0  snr  12.1  -0.7  dDB +12.71  el  12.0 dEl  +6.29  shake yaw 0.008 pitch 0.025
+C3: go -54.00
+C3: at -54.00
+tilt    +0 pan  -54.0  snr  10.0   6.7  dDB  +3.25  el   8.4 dEl  -0.02  shake yaw 0.005 pitch 0.032
+C3: go -52.00
+C3: at -51.97
+tilt    +0 pan  -52.0  snr   5.9  12.0  dDB  -6.04  el   8.7 dEl  -0.21  shake yaw 0.006 pitch 0.029
+C3: go -50.00
+C3: at -50.01
+tilt    +0 pan  -50.0  snr   4.5  15.4  dDB -10.84  el  12.9 dEl  +2.95  shake yaw 0.009 pitch 0.02
+C3: go -48.00
+C3: at -47.98
+tilt    +0 pan  -48.0  snr   9.7  16.9  dDB  -7.19  el  15.4 dEl  +2.09  shake yaw 0.007 pitch 0.031
+C3: go -46.00
+C3: at -46.01
+tilt    +0 pan  -46.0  snr  15.3  17.6  dDB  -2.27  el  18.0 dEl  +1.52  shake yaw 0.005 pitch 0.032
+C3: go -44.00
+C3: at -43.99
+tilt    +0 pan  -44.0  snr  18.0  17.4  dDB  +0.56  el  19.3 dEl  +1.60  shake yaw 0.005 pitch 0.026
+C3: go -42.00
+C3: at -42.02
+tilt    +0 pan  -42.0  snr  19.2  16.7  dDB  +2.51  el  20.3 dEl  +2.38  shake yaw 0.006 pitch 0.01
+C3: go -40.00
+C3: at -39.99
+tilt    +0 pan  -40.0  snr  20.9  14.7  dDB  +6.11  el  21.1 dEl  +3.33  shake yaw 0.006 pitch 0.025
+C3: go -38.00
+C3: at -38.02
+tilt    +0 pan  -38.0  snr  22.1  11.6  dDB +10.51  el  22.0 dEl  +5.09  shake yaw 0.005 pitch 0.033
+C3: go -36.00
+C3: at -36.00
+tilt    +0 pan  -36.0  snr  22.5   8.0  dDB +14.50  el  22.3 dEl  +7.05  shake yaw 0.007 pitch 0.038
+C3: go -34.00
+C3: at -33.97
+tilt    +0 pan  -34.0  snr  23.0   5.9  dDB +17.08  el  22.5 dEl  +8.09  shake yaw 0.002 pitch 0.024
+C3: go -32.00
+C3: at -32.01
+tilt    +0 pan  -32.0  snr  22.8   8.1  dDB +14.71  el  22.6 dEl  +7.13  shake yaw 0.005 pitch 0.029
+C3: go -30.00
+C3: at -29.98
+tilt    +0 pan  -30.0  snr  22.8   9.1  dDB +13.67  el  22.3 dEl  +6.40  shake yaw 0.002 pitch 0.037
+C3: go -28.00
+C3: at -28.01
+tilt    +0 pan  -28.0  snr  22.3  10.4  dDB +11.99  el  22.0 dEl  +5.62  shake yaw 0.001 pitch 0.038
+C3: go -26.00
+C3: at -25.99
+tilt    +0 pan  -26.0  snr  20.4  11.2  dDB  +9.23  el  21.1 dEl  +5.24  shake yaw 0.002 pitch 0.04
+C3: go -24.00
+C3: at -24.02
+tilt    +0 pan  -24.0  snr  21.8  11.5  dDB +10.39  el  20.8 dEl  +4.12  shake yaw 0.002 pitch 0.045
+C3: go -22.00
+C3: at -21.99
+tilt    +0 pan  -22.0  snr  21.3  11.8  dDB  +9.45  el  20.0 dEl  +3.48  shake yaw 0.001 pitch 0.039
+C3: go -20.00
+C3: at -20.02
+tilt    +0 pan  -20.0  snr  21.0  12.7  dDB  +8.30  el  20.1 dEl  +3.20  shake yaw 0.002 pitch 0.041
+C3: go -18.00
+C3: at -18.00
+tilt    +0 pan  -18.0  snr  20.3  13.9  dDB  +6.43  el  20.3 dEl  +3.14  shake yaw 0.002 pitch 0.055
+C3: go -16.00
+C3: at -15.97
+tilt    +0 pan  -16.0  snr  19.8  14.5  dDB  +5.27  el  20.9 dEl  +3.76  shake yaw 0.001 pitch 0.039
+C3: go -14.00
+C3: at -14.01
+tilt    +0 pan  -14.0  snr  19.6  14.9  dDB  +4.65  el  21.6 dEl  +4.40  shake yaw 0.003 pitch 0.066
+C3: go -12.00
+C3: at -11.98
+tilt    +0 pan  -12.0  snr  19.2  15.0  dDB  +4.19  el  22.2 dEl  +5.14  shake yaw 0.006 pitch 0.084
+C3: go -10.00
+C3: at -10.01
+tilt    +0 pan  -10.0  snr  18.9  14.9  dDB  +4.00  el  22.7 dEl  +5.83  shake yaw 0.005 pitch 0.083
+C3: go -8.00
+C3: at -7.99
+tilt    +0 pan   -8.0  snr  18.8  15.0  dDB  +3.81  el  23.2 dEl  +6.31  shake yaw 0.007 pitch 0.072
+C3: go -6.00
+C3: at -6.02
+tilt    +0 pan   -6.0  snr  18.7  15.2  dDB  +3.49  el  22.8 dEl  +5.86  shake yaw 0.006 pitch 0.066
+C3: go -4.00
+C3: at -3.99
+tilt    +0 pan   -4.0  snr  18.6  15.7  dDB  +2.92  el  23.8 dEl  +6.71  shake yaw 0.006 pitch 0.059
+C3: go -2.00
+C3: at -2.02
+tilt    +0 pan   -2.0  snr  18.8  16.3  dDB  +2.50  el  24.2 dEl  +6.66  shake yaw 0.002 pitch 0.049
+C3: go 0.00
+C3: at 0.00
+tilt    +0 pan   +0.0  snr  18.7  17.4  dDB  +1.28  el  24.7 dEl  +6.60  shake yaw 0.002 pitch 0.038
+C3: go 2.00
+C3: at 2.02
+tilt    +0 pan   +2.0  snr  18.1  18.7  dDB  -0.63  el  24.9 dEl  +6.50  shake yaw 0.007 pitch 0.057
+C3: go 4.00
+C3: at 3.99
+tilt    +0 pan   +4.0  snr  16.4  19.7  dDB  -3.35  el  24.7 dEl  +6.64  shake yaw 0.006 pitch 0.076
+C3: go 6.00
+C3: at 6.02
+tilt    +0 pan   +6.0  snr  17.1  20.4  dDB  -3.28  el  24.9 dEl  +6.15  shake yaw 0.001 pitch 0.043
+C3: go 8.00
+C3: at 7.99
+tilt    +0 pan   +8.0  snr  15.7  21.6  dDB  -5.95  el  24.9 dEl  +6.28  shake yaw 0.008 pitch 0.053
+C3: go 10.00
+C3: at 10.01
+tilt    +0 pan  +10.0  snr  13.8  22.3  dDB  -8.49  el  24.6 dEl  +6.55  shake yaw 0.005 pitch 0.06
+C3: go 12.00
+C3: at 11.98
+tilt    +0 pan  +12.0  snr  12.4  22.3  dDB  -9.93  el  24.3 dEl  +6.91  shake yaw 0.003 pitch 0.056
+C3: go 14.00
+C3: at 14.01
+tilt    +0 pan  +14.0  snr   9.9  22.2  dDB -12.23  el  23.7 dEl  +7.69  shake yaw 0.005 pitch 0.063
+C3: go 16.00
+C3: at 15.97
+tilt    +0 pan  +16.0  snr   7.3  22.2  dDB -14.88  el  23.2 dEl  +8.45  shake yaw 0.003 pitch 0.059
+C3: go 18.00
+C3: at 18.00
+tilt    +0 pan  +18.0  snr   3.9  21.9  dDB -17.94  el  22.6 dEl  +9.66  shake yaw 0.007 pitch 0.067
+C3: go 20.00
+C3: at 20.02
+tilt    +0 pan  +20.0  snr   1.3  21.6  dDB -20.27  el  21.7 dEl +10.25  shake yaw 0.003 pitch 0.065
+C3: go 22.00
+C3: at 21.99
+tilt    +0 pan  +22.0  snr   2.5  21.4  dDB -18.81  el  21.0 dEl  +9.03  shake yaw 0.004 pitch 0.059
+C3: go 24.00
+C3: at 24.02
+tilt    +0 pan  +24.0  snr   5.0  20.7  dDB -15.66  el  20.0 dEl  +7.11  shake yaw 0.004 pitch 0.05
+C3: go 26.00
+C3: at 25.99
+tilt    +0 pan  +26.0  snr   6.9  20.1  dDB -13.14  el  19.7 dEl  +6.16  shake yaw 0.003 pitch 0.057
+C3: go 28.00
+C3: at 28.01
+tilt    +0 pan  +28.0  snr   8.3  19.6  dDB -11.30  el  19.6 dEl  +5.66  shake yaw 0.003 pitch 0.039
+C3: go 30.00
+C3: at 29.98
+tilt    +0 pan  +30.0  snr  10.4  18.8  dDB  -8.41  el  19.1 dEl  +4.58  shake yaw 0.005 pitch 0.067
+C3: go 32.00
+C3: at 32.01
+tilt    +0 pan  +32.0  snr  11.6  17.2  dDB  -5.58  el  18.9 dEl  +4.56  shake yaw 0.005 pitch 0.046
+C3: go 34.00
+C3: at 33.97
+tilt    +0 pan  +34.0  snr  12.8  18.3  dDB  -5.53  el  17.6 dEl  +2.09  shake yaw 0.004 pitch 0.06
+C3: go 36.00
+C3: at 36.00
+tilt    +0 pan  +36.0  snr  13.6  18.0  dDB  -4.35  el  16.5 dEl  +0.73  shake yaw 0.003 pitch 0.045
+C3: go 38.00
+C3: at 38.02
+tilt    +0 pan  +38.0  snr  14.1  17.2  dDB  -3.11  el  14.8 dEl  -0.84  shake yaw 0.004 pitch 0.081
+C3: go 40.00
+C3: at 39.99
+tilt    +0 pan  +40.0  snr  14.1  16.7  dDB  -2.59  el  14.3 dEl  -1.07  shake yaw 0.005 pitch 0.044
+C3: go 42.00
+C3: at 42.02
+tilt    +0 pan  +42.0  snr  13.5  16.0  dDB  -2.49  el  14.2 dEl  -0.54  shake yaw 0.005 pitch 0.048
+C3: go 44.00
+C3: at 43.99
+tilt    +0 pan  +44.0  snr  12.2  16.2  dDB  -3.96  el  13.8 dEl  -0.36  shake yaw 0.004 pitch 0.064
+C3: go 46.00
+C3: at 46.01
+tilt    +0 pan  +46.0  snr  10.8  16.3  dDB  -5.46  el  12.9 dEl  -0.61  shake yaw 0.005 pitch 0.063
+C3: go 48.00
+C3: at 47.98
+tilt    +0 pan  +48.0  snr  10.1  16.5  dDB  -6.36  el  10.6 dEl  -2.70  shake yaw 0.003 pitch 0.055
+C3: go 50.00
+C3: at 50.01
+tilt    +0 pan  +50.0  snr  11.1  16.6  dDB  -5.55  el  10.5 dEl  -3.36  shake yaw 0.004 pitch 0.061
+C3: go 52.00
+C3: at 51.97
+tilt    +0 pan  +52.0  snr  12.2  16.4  dDB  -4.21  el  11.1 dEl  -3.19  shake yaw 0.004 pitch 0.048
+C3: go 54.00
+C3: at 54.00
+tilt    +0 pan  +54.0  snr  13.2  15.8  dDB  -2.59  el  13.9 dEl  -0.62  shake yaw 0.004 pitch 0.071
+c3: no ack for "g 56", dropped
+C3: at 56.02
+tilt    +0 pan  +56.0  snr  14.4  15.2  dDB  -0.82  el  15.4 dEl  +0.66  shake yaw 0.005 pitch 0.049
+C3: go 58.00
+C3: at 57.99
+tilt    +0 pan  +58.0  snr  15.5  14.6  dDB  +0.87  el  17.4 dEl  +2.33  shake yaw 0.005 pitch 0.07
+C3: go 60.00
+C3: at 60.02
+tilt    +0 pan  +60.0  snr  15.8  14.3  dDB  +1.59  el  17.7 dEl  +2.62  shake yaw 0.003 pitch 0.05
+C3: tilt 4.2 deg = 1781 us
+C3: pan 60.02 deg  target 60.02  limits [-180, 180]  v 180 a 1000  pan ON 1167 us @ 50 Hz  tilt 1781 us @ 200 Hz
+C3: pan 60.02 deg  target 60.02  limits [-180, 180]  v 180 a 1000  pan ON 1167 us @ 50 Hz  tilt 1781 us @ 200 Hz
+C3: go 60.00
+tilt    +5 pan  +60.0  snr  16.0  14.1  dDB  +1.88  el  15.2 dEl  +0.19  shake yaw 0.003 pitch 0.023
+C3: go 58.00
+C3: at 57.99
+tilt    +5 pan  +58.0  snr  15.5  14.9  dDB  +0.66  el  11.7 dEl  -3.56  shake yaw 0.004 pitch 0.014
+C3: go 56.00
+C3: at 56.02
+tilt    +5 pan  +56.0  snr  14.9  15.0  dDB  -0.10  el   6.9 dEl  -8.02  shake yaw 0.003 pitch 0.038
+C3: go 54.00
+C3: at 54.00
+tilt    +5 pan  +54.0  snr  14.2  15.5  dDB  -1.31  el  -2.3 dEl -17.17  shake yaw 0.003 pitch 0.049
+C3: go 52.00
+C3: at 51.97
+tilt    +5 pan  +52.0  snr  13.7  15.9  dDB  -2.19  el   1.4 dEl -13.41  shake yaw 0.004 pitch 0.047
+C3: go 50.00
+C3: at 50.01
+tilt    +5 pan  +50.0  snr  14.2  16.3  dDB  -2.12  el   5.3 dEl  -9.96  shake yaw 0.005 pitch 0.05
+C3: go 48.00
+C3: at 47.98
+tilt    +5 pan  +48.0  snr  13.5  17.0  dDB  -3.45  el   8.7 dEl  -6.50  shake yaw 0.004 pitch 0.055
+C3: go 46.00
+C3: at 46.01
+tilt    +5 pan  +46.0  snr  13.1  17.1  dDB  -4.04  el  12.2 dEl  -2.95  shake yaw 0.005 pitch 0.059
+C3: go 44.00
+C3: at 43.99
+tilt    +5 pan  +44.0  snr  12.5  16.6  dDB  -4.06  el  12.6 dEl  -1.98  shake yaw 0.003 pitch 0.056
+C3: go 42.00
+C3: at 42.02
+tilt    +5 pan  +42.0  snr  13.6  16.8  dDB  -3.15  el  13.1 dEl  -2.06  shake yaw 0.003 pitch 0.05
+C3: go 40.00
+C3: at 39.99
+tilt    +5 pan  +40.0  snr  14.4  16.8  dDB  -2.41  el  13.6 dEl  -2.00  shake yaw 0.004 pitch 0.064
+C3: go 38.00
+C3: at 38.02
+tilt    +5 pan  +38.0  snr  15.2  17.4  dDB  -2.18  el  15.2 dEl  -1.05  shake yaw 0.004 pitch 0.055
+C3: go 36.00
+C3: at 36.00
+tilt    +5 pan  +36.0  snr  15.3  18.0  dDB  -2.76  el  17.0 dEl  +0.41  shake yaw 0.003 pitch 0.049
+C3: go 34.00
+C3: at 33.97
+tilt    +5 pan  +34.0  snr  15.0  18.5  dDB  -3.46  el  18.2 dEl  +1.43  shake yaw 0.004 pitch 0.047
+C3: go 32.00
+C3: at 32.01
+tilt    +5 pan  +32.0  snr  14.3  19.1  dDB  -4.75  el  18.9 dEl  +2.24  shake yaw 0.004 pitch 0.059
+C3: go 30.00
+C3: at 29.98
+tilt    +5 pan  +30.0  snr  12.9  19.4  dDB  -6.52  el  19.1 dEl  +2.99  shake yaw 0.003 pitch 0.061
+C3: go 28.00
+C3: at 28.01
+tilt    +5 pan  +28.0  snr  12.1  20.0  dDB  -7.90  el  19.3 dEl  +3.29  shake yaw 0.003 pitch 0.054
+C3: go 26.00
+C3: at 25.99
+tilt    +5 pan  +26.0  snr  10.9  20.1  dDB  -9.20  el  19.8 dEl  +4.29  shake yaw 0.003 pitch 0.066
+C3: go 24.00
+C3: at 24.02
+tilt    +5 pan  +24.0  snr  10.4  20.1  dDB  -9.76  el  20.5 dEl  +5.30  shake yaw 0.005 pitch 0.068
+C3: go 22.00
+C3: at 21.99
+tilt    +5 pan  +22.0  snr   9.7  20.1  dDB -10.43  el  21.4 dEl  +6.46  shake yaw 0.004 pitch 0.065
+C3: go 20.00
+C3: at 20.02
+tilt    +5 pan  +20.0  snr   9.8  20.0  dDB -10.19  el  22.2 dEl  +7.26  shake yaw 0.004 pitch 0.066
+C3: go 18.00
+C3: at 18.00
+tilt    +5 pan  +18.0  snr   9.2  20.1  dDB -10.93  el  23.0 dEl  +8.32  shake yaw 0.005 pitch 0.066
+C3: go 16.00
+C3: at 15.97
+tilt    +5 pan  +16.0  snr  11.8  20.2  dDB  -8.39  el  23.5 dEl  +7.44  shake yaw 0.006 pitch 0.069
+C3: go 14.00
+C3: at 14.01
+tilt    +5 pan  +14.0  snr  13.0  20.0  dDB  -7.04  el  23.6 dEl  +7.13  shake yaw 0.004 pitch 0.071
+C3: go 12.00
+C3: at 11.98
+tilt    +5 pan  +12.0  snr  14.5  20.1  dDB  -5.64  el  24.3 dEl  +7.00  shake yaw 0.004 pitch 0.067
+C3: go 10.00
+C3: at 10.01
+tilt    +5 pan  +10.0  snr  15.4  20.2  dDB  -4.82  el  24.5 dEl  +6.77  shake yaw 0.004 pitch 0.045
+C3: go 8.00
+C3: at 7.99
+tilt    +5 pan   +8.0  snr  16.5  19.6  dDB  -3.05  el  24.6 dEl  +6.56  shake yaw 0.002 pitch 0.037
+C3: go 6.00
+C3: at 6.02
+tilt    +5 pan   +6.0  snr  17.8  19.4  dDB  -1.58  el  25.2 dEl  +6.63  shake yaw 0.002 pitch 0.041
+C3: go 4.00
+C3: at 3.99
+tilt    +5 pan   +4.0  snr  18.6  19.0  dDB  -0.33  el  25.4 dEl  +6.64  shake yaw 0.002 pitch 0.037
+C3: go 2.00
+C3: at 2.02
+tilt    +5 pan   +2.0  snr  19.3  18.8  dDB  +0.47  el  25.7 dEl  +6.64  shake yaw 0.002 pitch 0.038
+C3: go 0.00
+C3: at 0.00
+tilt    +5 pan   +0.0  snr  19.8  18.5  dDB  +1.34  el  25.9 dEl  +6.73  shake yaw 0.002 pitch 0.038
+C3: go -2.00
+C3: at -2.02
+tilt    +5 pan   -2.0  snr  20.1  18.2  dDB  +1.82  el  26.5 dEl  +7.33  shake yaw 0.001 pitch 0.035
+C3: go -4.00
+C3: at -3.99
+tilt    +5 pan   -4.0  snr  20.0  17.7  dDB  +2.27  el  26.3 dEl  +7.40  shake yaw 0.002 pitch 0.039
+C3: go -6.00
+C3: at -6.02
+tilt    +5 pan   -6.0  snr  20.2  17.6  dDB  +2.56  el  26.7 dEl  +7.83  shake yaw 0.002 pitch 0.035
+C3: go -8.00
+C3: at -7.99
+tilt    +5 pan   -8.0  snr  19.9  16.8  dDB  +3.11  el  26.4 dEl  +7.97  shake yaw 0.001 pitch 0.036
+C3: go -10.00
+C3: at -10.01
+tilt    +5 pan  -10.0  snr  20.1  16.8  dDB  +3.30  el  26.6 dEl  +8.12  shake yaw 0.002 pitch 0.042
+C3: go -12.00
+C3: at -11.98
+tilt    +5 pan  -12.0  snr  20.1  16.6  dDB  +3.45  el  26.5 dEl  +8.18  shake yaw 0.002 pitch 0.035
+C3: go -14.00
+C3: at -14.01
+tilt    +5 pan  -14.0  snr  20.3  16.4  dDB  +3.88  el  25.9 dEl  +7.50  shake yaw 0.002 pitch 0.034
+C3: go -16.00
+C3: at -15.97
+tilt    +5 pan  -16.0  snr  20.6  15.8  dDB  +4.87  el  25.6 dEl  +7.39  shake yaw 0.002 pitch 0.032
+C3: go -18.00
+C3: at -18.00
+tilt    +5 pan  -18.0  snr  20.8  15.1  dDB  +5.73  el  24.8 dEl  +6.83  shake yaw 0.001 pitch 0.04
+C3: go -20.00
+C3: at -20.02
+tilt    +5 pan  -20.0  snr  21.2  14.2  dDB  +7.02  el  24.2 dEl  +6.46  shake yaw 0.008 pitch 0.039
+C3: go -22.00
+C3: at -21.99
+tilt    +5 pan  -22.0  snr  21.7  12.8  dDB  +8.87  el  23.2 dEl  +5.94  shake yaw 0.005 pitch 0.035
+C3: go -24.00
+C3: at -24.02
+tilt    +5 pan  -24.0  snr  22.1  11.3  dDB +10.75  el  22.0 dEl  +5.35  shake yaw 0.002 pitch 0.037
+C3: go -26.00
+C3: at -25.99
+tilt    +5 pan  -26.0  snr  22.3  10.8  dDB +11.49  el  21.1 dEl  +4.56  shake yaw 0.002 pitch 0.039
+C3: go -28.00
+C3: at -28.01
+tilt    +5 pan  -28.0  snr  22.7   9.9  dDB +12.77  el  20.4 dEl  +4.08  shake yaw 0.005 pitch 0.038
+C3: go -30.00
+C3: at -29.98
+tilt    +5 pan  -30.0  snr  23.0   7.6  dDB +15.43  el  19.8 dEl  +4.53  shake yaw 0.005 pitch 0.014
+C3: go -32.00
+C3: at -32.01
+tilt    +5 pan  -32.0  snr  22.9   1.7  dDB +21.19  el  19.7 dEl  +7.45  shake yaw 0.001 pitch 0.032
+C3: go -34.00
+C3: at -33.97
+tilt    +5 pan  -34.0  snr  22.7   0.7  dDB +22.02  el  20.3 dEl  +8.58  shake yaw 0.002 pitch 0.037
+C3: go -36.00
+C3: at -36.00
+tilt    +5 pan  -36.0  snr  22.2   8.1  dDB +14.07  el  20.5 dEl  +5.31  shake yaw 0.005 pitch 0.033
+C3: go -38.00
+C3: at -38.02
+tilt    +5 pan  -38.0  snr  21.3  12.3  dDB  +8.99  el  20.6 dEl  +3.77  shake yaw 0.002 pitch 0.04
+C3: go -40.00
+C3: at -39.99
+tilt    +5 pan  -40.0  snr  20.5  14.9  dDB  +5.59  el  20.8 dEl  +3.10  shake yaw 0.004 pitch 0.041
+C3: go -42.00
+C3: at -42.02
+tilt    +5 pan  -42.0  snr  19.0  16.3  dDB  +2.63  el  20.8 dEl  +3.09  shake yaw 0.005 pitch 0.03
+C3: go -44.00
+C3: at -43.99
+tilt    +5 pan  -44.0  snr  17.5  17.5  dDB  -0.03  el  20.7 dEl  +3.23  shake yaw 0.003 pitch 0.037
+C3: go -46.00
+C3: at -46.01
+tilt    +5 pan  -46.0  snr  15.5  16.3  dDB  -0.79  el  20.4 dEl  +4.47  shake yaw 0.001 pitch 0.039
+C3: go -48.00
+C3: at -47.98
+tilt    +5 pan  -48.0  snr  13.0  17.6  dDB  -4.55  el  19.9 dEl  +4.55  shake yaw 0.003 pitch 0.038
+C3: go -50.00
+C3: at -50.01
+tilt    +5 pan  -50.0  snr   8.3  16.1  dDB  -7.82  el  18.5 dEl  +6.25  shake yaw 0.002 pitch 0.048
+C3: go -52.00
+C3: at -51.97
+tilt    +5 pan  -52.0  snr   7.4  13.7  dDB  -6.30  el  17.1 dEl  +6.54  shake yaw 0.002 pitch 0.036
+C3: go -54.00
+C3: at -54.00
+tilt    +5 pan  -54.0  snr   9.1   8.9  dDB  +0.22  el  14.3 dEl  +5.31  shake yaw 0.003 pitch 0.037
+C3: go -56.00
+C3: at -56.02
+tilt    +5 pan  -56.0  snr  10.6   6.4  dDB  +4.13  el  13.2 dEl  +4.69  shake yaw 0.006 pitch 0.049
+C3: go -58.00
+C3: at -57.99
+tilt    +5 pan  -58.0  snr  11.0   8.4  dDB  +2.57  el  13.7 dEl  +3.97  shake yaw 0.003 pitch 0.038
+C3: go -60.00
+C3: at -60.02
+tilt    +5 pan  -60.0  snr  11.0  10.8  dDB  +0.23  el  15.7 dEl  +4.83  shake yaw 0.002 pitch 0.037
+C3: tilt 8.5 deg = 1828 us
+C3: pan -60.02 deg  target -60.02  limits [-180, 180]  v 180 a 1000  pan ON 1833 us @ 50 Hz  tilt 1828 us @ 200 Hz
+C3: pan -60.02 deg  target -60.02  limits [-180, 180]  v 180 a 1000  pan ON 1833 us @ 50 Hz  tilt 1828 us @ 200 Hz
+C3: go -60.00
+tilt   +10 pan  -60.0  snr  11.6  12.8  dDB  -1.18  el  12.2 dEl  +0.03  shake yaw 0.002 pitch 0.032
+C3: go -58.00
+C3: at -57.99
+tilt   +10 pan  -58.0  snr  12.5  12.2  dDB  +0.29  el   8.2 dEl  -4.13  shake yaw 0.008 pitch 0.049
+C3: go -56.00
+C3: at -56.02
+tilt   +10 pan  -56.0  snr  13.3  11.2  dDB  +2.11  el   6.6 dEl  -5.60  shake yaw 0.005 pitch 0.031
+C3: go -54.00
+C3: at -54.00
+tilt   +10 pan  -54.0  snr  13.5   9.2  dDB  +4.27  el   8.4 dEl  -3.01  shake yaw 0.008 pitch 0.037
+C3: go -52.00
+C3: at -51.97
+tilt   +10 pan  -52.0  snr  13.6   7.7  dDB  +5.92  el  10.0 dEl  -0.66  shake yaw 0.007 pitch 0.103
+C3: go -50.00
+C3: at -50.01
+tilt   +10 pan  -50.0  snr  13.5   8.9  dDB  +4.58  el  11.6 dEl  +0.43  shake yaw 0.004 pitch 0.036
+C3: go -48.00
+C3: at -47.98
+tilt   +10 pan  -48.0  snr  13.2  10.4  dDB  +2.88  el  13.2 dEl  +1.43  shake yaw 0.002 pitch 0.039
+C3: go -46.00
+C3: at -46.01
+tilt   +10 pan  -46.0  snr  13.2  12.2  dDB  +0.96  el  14.5 dEl  +1.76  shake yaw 0.003 pitch 0.035
+C3: go -44.00
+C3: at -43.99
+tilt   +10 pan  -44.0  snr  14.4  13.1  dDB  +1.27  el  15.1 dEl  +1.37  shake yaw 0.008 pitch 0.043
+C3: go -42.00
+C3: at -42.02
+tilt   +10 pan  -42.0  snr  15.1  12.8  dDB  +2.32  el  14.7 dEl  +0.78  shake yaw 0.005 pitch 0.037
+C3: go -40.00
+C3: at -39.99
+tilt   +10 pan  -40.0  snr  16.0  12.3  dDB  +3.66  el  15.0 dEl  +0.88  shake yaw 0.004 pitch 0.045
+C3: go -38.00
+C3: at -38.02
+tilt   +10 pan  -38.0  snr  16.6  12.3  dDB  +4.31  el  15.5 dEl  +1.08  shake yaw 0.003 pitch 0.036
+C3: go -36.00
+C3: at -36.00
+tilt   +10 pan  -36.0  snr  17.2  12.6  dDB  +4.69  el  16.7 dEl  +1.80  shake yaw 0.002 pitch 0.023
+C3: go -34.00
+C3: at -33.97
+tilt   +10 pan  -34.0  snr  17.7  11.2  dDB  +6.48  el  17.9 dEl  +3.47  shake yaw 0.003 pitch 0.036
+C3: go -32.00
+C3: at -32.01
+tilt   +10 pan  -32.0  snr  18.0  12.0  dDB  +6.01  el  19.1 dEl  +4.18  shake yaw 0.005 pitch 0.048
+C3: go -30.00
+C3: at -29.98
+tilt   +10 pan  -30.0  snr  18.3  10.8  dDB  +7.57  el  19.4 dEl  +4.91  shake yaw 0.005 pitch 0.039
+C3: go -28.00
+C3: at -28.01
+tilt   +10 pan  -28.0  snr  18.9   9.3  dDB  +9.63  el  20.1 dEl  +5.96  shake yaw 0.004 pitch 0.039
+C3: go -26.00
+C3: at -25.99
+tilt   +10 pan  -26.0  snr  19.3   8.0  dDB +11.24  el  20.4 dEl  +6.76  shake yaw 0.004 pitch 0.043
+C3: go -24.00
+C3: at -24.02
+tilt   +10 pan  -24.0  snr  19.7   7.0  dDB +12.73  el  21.2 dEl  +7.88  shake yaw 0.005 pitch 0.051
+C3: go -22.00
+C3: at -21.99
+tilt   +10 pan  -22.0  snr  20.1   6.2  dDB +13.96  el  21.5 dEl  +8.31  shake yaw 0.001 pitch 0.027
+C3: go -20.00
+C3: at -20.02
+tilt   +10 pan  -20.0  snr  20.8   6.8  dDB +13.92  el  22.6 dEl  +8.86  shake yaw 0.007 pitch 0.045
+C3: go -18.00
+C3: at -18.00
+tilt   +10 pan  -18.0  snr  21.0   7.7  dDB +13.32  el  23.2 dEl  +8.81  shake yaw 0.004 pitch 0.036
+C3: go -16.00
+C3: at -15.97
+tilt   +10 pan  -16.0  snr  21.5  10.4  dDB +11.08  el  24.1 dEl  +8.19  shake yaw 0.002 pitch 0.027
+C3: go -14.00
+C3: at -14.01
+tilt   +10 pan  -14.0  snr  21.7  11.9  dDB  +9.80  el  24.9 dEl  +8.10  shake yaw 0.004 pitch 0.04
+C3: go -12.00
+C3: at -11.98
+tilt   +10 pan  -12.0  snr  21.8  13.2  dDB  +8.60  el  24.9 dEl  +7.41  shake yaw 0.002 pitch 0.008
+C3: go -10.00
+C3: at -10.01
+tilt   +10 pan  -10.0  snr  22.1  13.1  dDB  +8.93  el  25.7 dEl  +8.13  shake yaw 0.007 pitch 0.047
+C3: go -8.00
+C3: at -7.99
+tilt   +10 pan   -8.0  snr  22.1  16.2  dDB  +5.87  el  25.9 dEl  +6.75  shake yaw 0.001 pitch 0.027
+C3: go -6.00
+C3: at -6.02
+tilt   +10 pan   -6.0  snr  22.0  16.9  dDB  +5.13  el  25.6 dEl  +6.14  shake yaw 0.007 pitch 0.044
+C3: go -4.00
+C3: at -3.99
+tilt   +10 pan   -4.0  snr  21.5  18.0  dDB  +3.55  el  25.2 dEl  +5.52  shake yaw 0.007 pitch 0.049
+C3: go -2.00
+C3: at -2.02
+tilt   +10 pan   -2.0  snr  21.4  18.1  dDB  +3.23  el  25.0 dEl  +5.25  shake yaw 0.009 pitch 0.036
+C3: go 0.00
+C3: at 0.00
+tilt   +10 pan   +0.0  snr  20.7  18.5  dDB  +2.18  el  24.9 dEl  +5.31  shake yaw 0.009 pitch 0.049
+C3: go 2.00
+C3: at 2.02
+tilt   +10 pan   +2.0  snr  19.8  18.9  dDB  +0.89  el  24.9 dEl  +5.55  shake yaw 0.007 pitch 0.051
+C3: go 4.00
+C3: at 3.99
+tilt   +10 pan   +4.0  snr  19.0  19.5  dDB  -0.46  el  24.9 dEl  +5.61  shake yaw 0.002 pitch 0.026
+C3: go 6.00
+C3: at 6.02
+tilt   +10 pan   +6.0  snr  18.2  19.6  dDB  -1.43  el  24.6 dEl  +5.72  shake yaw 0.007 pitch 0.042
+C3: go 8.00
+C3: at 7.99
+tilt   +10 pan   +8.0  snr  17.4  20.0  dDB  -2.59  el  24.6 dEl  +5.92  shake yaw 0.007 pitch 0.057
+C3: go 10.00
+C3: at 10.01
+tilt   +10 pan  +10.0  snr  16.5  20.1  dDB  -3.63  el  24.2 dEl  +5.92  shake yaw 0.002 pitch 0.024
+C3: at 11.98
+tilt   +10 pan  +12.0  snr  16.0  20.3  dDB  -4.28  el  24.1 dEl  +5.96  shake yaw 0.006 pitch 0.039
+C3: go 14.00
+C3: at 14.01
+tilt   +10 pan  +14.0  snr  14.8  20.2  dDB  -5.39  el  24.1 dEl  +6.65  shake yaw 0.002 pitch 0.029
+C3: go 16.00
+C3: at 15.97
+tilt   +10 pan  +16.0  snr  13.6  19.9  dDB  -6.30  el  24.0 dEl  +7.30  shake yaw 0.005 pitch 0.041
+C3: go 18.00
+C3: at 18.00
+tilt   +10 pan  +18.0  snr  12.4  19.3  dDB  -6.85  el  23.5 dEl  +7.62  shake yaw 0.002 pitch 0.021
+C3: go 20.00
+C3: at 20.02
+tilt   +10 pan  +20.0  snr  11.6  19.0  dDB  -7.48  el  23.1 dEl  +7.85  shake yaw 0.004 pitch 0.044
+C3: go 22.00
+C3: at 21.99
+tilt   +10 pan  +22.0  snr  10.5  18.1  dDB  -7.60  el  22.4 dEl  +8.11  shake yaw 0.003 pitch 0.07
+C3: go 24.00
+C3: at 24.02
+tilt   +10 pan  +24.0  snr   8.1  18.2  dDB -10.10  el  21.2 dEl  +8.05  shake yaw 0.004 pitch 0.052
+C3: go 26.00
+C3: at 25.99
+tilt   +10 pan  +26.0  snr  10.5  17.5  dDB  -6.97  el  20.0 dEl  +5.99  shake yaw 0.005 pitch 0.054
+C3: go 28.00
+C3: at 28.01
+tilt   +10 pan  +28.0  snr  11.5  17.0  dDB  -5.50  el  18.2 dEl  +3.95  shake yaw 0.005 pitch 0.052
+C3: go 30.00
+C3: at 29.98
+tilt   +10 pan  +30.0  snr  11.5  16.5  dDB  -4.92  el  14.8 dEl  +0.81  shake yaw 0.007 pitch 0.048
+C3: go 32.00
+C3: at 32.01
+tilt   +10 pan  +32.0  snr  11.8  15.8  dDB  -3.99  el  11.5 dEl  -2.34  shake yaw 0.005 pitch 0.049
+C3: go 34.00
+C3: at 33.97
+tilt   +10 pan  +34.0  snr  12.2  16.2  dDB  -4.01  el   6.9 dEl  -7.30  shake yaw 0.005 pitch 0.047
+C3: go 36.00
+C3: at 36.00
+tilt   +10 pan  +36.0  snr  11.7  15.9  dDB  -4.19  el   5.4 dEl  -8.47  shake yaw 0.005 pitch 0.042
+C3: go 38.00
+C3: at 38.02
+tilt   +10 pan  +38.0  snr  11.5  15.7  dDB  -4.22  el   5.8 dEl  -7.73  shake yaw 0.005 pitch 0.06
+C3: go 40.00
+C3: at 39.99
+tilt   +10 pan  +40.0  snr  11.8  16.0  dDB  -4.20  el   7.0 dEl  -6.93  shake yaw 0.006 pitch 0.042
+C3: go 42.00
+C3: at 42.02
+tilt   +10 pan  +42.0  snr  11.3  15.9  dDB  -4.61  el   5.5 dEl  -8.10  shake yaw 0.005 pitch 0.063
+C3: go 44.00
+C3: at 43.99
+tilt   +10 pan  +44.0  snr  11.5  15.4  dDB  -3.94  el   5.4 dEl  -8.00  shake yaw None pitch None
+calibration stopped: no C3 state for 2.2 s
+CAL EXIT 0
+helmet-scan restarted

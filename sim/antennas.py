@@ -340,6 +340,43 @@ def _trim_cal4(angs: np.ndarray, rc: np.ndarray, lc: np.ndarray):
     return (dense, np.interp(dense, angs, rc), np.interp(dense, angs, lc))
 
 
+_PORT_ALIASES: dict[str, str] = {
+    "r": "az0",
+    "az0": "az0",
+    "l": "az1",
+    "az1": "az1",
+    "c": "c",
+    "u": "el",
+    "el": "el",
+}
+_DEFAULT_INVERTED_T_ORDER: tuple[str, ...] = ("az0", "el", "c", "az1")
+
+
+def _parse_port_order(port_order: str | tuple[str, ...] | list[str] | None) -> list[str]:
+    """Parse an HMC7992 RF1..RF4 port order (e.g. 'U,R,L,C' or ('el', 'az0', 'az1', 'c'))."""
+    if port_order is None:
+        return list(_DEFAULT_INVERTED_T_ORDER)
+    if isinstance(port_order, str):
+        s = port_order.strip()
+        if "," in s:
+            raw = [tok.strip() for tok in s.split(",") if tok.strip()]
+        elif len(s) == 4 and set(s.lower()).issubset({"r", "l", "c", "u"}):
+            raw = list(s)
+        else:
+            raw = s.split()
+    else:
+        raw = [str(tok).strip() for tok in port_order]
+    out: list[str] = []
+    for tok in raw:
+        key = tok.lower()
+        if key not in _PORT_ALIASES:
+            raise ValueError(f"Unknown antenna port token: {tok!r} (expected R/az0, L/az1, C/c, U/el)")
+        out.append(_PORT_ALIASES[key])
+    if len(out) != 4 or set(out) != set(_DEFAULT_INVERTED_T_ORDER):
+        raise ValueError(f"port_order must contain all 4 ports once, got {port_order!r} -> {out}")
+    return out
+
+
 def inverted_t_array(splay_deg: float = 30.0, el_tilt_deg: float = 25.0,
                      pattern: MaplePatch2D | None = None,
                      gain_offsets: dict[str, float] | None = None,
@@ -349,29 +386,71 @@ def inverted_t_array(splay_deg: float = 30.0, el_tilt_deg: float = 25.0,
                      head_shadow: bool = True,
                      rear_ripple_db: float = 1.5,
                      rear_c_shadow_db: float = 0.0,
-                     rear_seed: int | None = None) -> AntennaArray:
-    """Build 4-antenna Inverted-T array in HMC7992 RF1..RF4 order (`R,U,C,L`): az0, el, c, az1.
+                     rear_seed: int | None = None,
+                     port_order: str | tuple[str, ...] | list[str] | None = None) -> AntennaArray:
+    """Build 4-antenna Inverted-T array in HMC7992 RF1..RF4 order.
 
-    Matches `head_app.DEFAULT_SP4T_MAP` (`docs/HMC7992.pdf` Fig. 4 & 8-12): separates `(R, L)` onto
-    opposite top QFN corners `(RF1, RF4)` and `(U, C)` onto opposite bottom QFN corners `(RF2, RF3)`.
+    Default `port_order=None` uses `R,U,C,L` (`az0, el, c, az1`), matching `head_app.DEFAULT_SP4T_MAP`
+    (`docs/HMC7992.pdf` Fig. 4 & 8-12). Pass e.g. `port_order="U,R,L,C"` or `("el", "az0", "az1", "c")`
+    to match a helmet wired with a different HMC7992 RF1..RF4 pin order so `asymmetric_iso=True`
+    models true adjacent-pin QFN coupling.
     """
     go = gain_offsets or {}
     se = squint_errors or {}
     bs = bw_scales or {}
     fs = freq_slopes or {}
-    ports = [
-        AntennaPort("az0", -splay_deg + se.get("az0", 0.0), 0.0, go.get("az0", 0.0), (0.00, -0.075, 0.00),
-                    bw_scale=bs.get("az0", 1.0), freq_slope_db_per_100mhz=fs.get("az0", 0.0)),
-        AntennaPort("el",   0.0       + se.get("el",  0.0), el_tilt_deg, go.get("el", 0.0), (0.01, 0.000, 0.085),
-                    bw_scale=bs.get("el",  1.0), freq_slope_db_per_100mhz=fs.get("el",  0.0)),
-        AntennaPort("c",    0.0       + se.get("c",   0.0), 0.0, go.get("c",   0.0), (0.02,  0.000, 0.00),
-                    bw_scale=bs.get("c",   1.0), freq_slope_db_per_100mhz=fs.get("c",   0.0)),
-        AntennaPort("az1", +splay_deg + se.get("az1", 0.0), 0.0, go.get("az1", 0.0), (0.00, +0.075, 0.00),
-                    bw_scale=bs.get("az1", 1.0), freq_slope_db_per_100mhz=fs.get("az1", 0.0)),
-    ]
+    ports_by_name = {
+        "az0": AntennaPort("az0", -splay_deg + se.get("az0", 0.0), 0.0, go.get("az0", 0.0), (0.00, -0.075, 0.00),
+                           bw_scale=bs.get("az0", 1.0), freq_slope_db_per_100mhz=fs.get("az0", 0.0)),
+        "el":  AntennaPort("el",   0.0       + se.get("el",  0.0), el_tilt_deg, go.get("el", 0.0), (0.01, 0.000, 0.085),
+                           bw_scale=bs.get("el",  1.0), freq_slope_db_per_100mhz=fs.get("el",  0.0)),
+        "c":   AntennaPort("c",    0.0       + se.get("c",   0.0), 0.0, go.get("c",   0.0), (0.02,  0.000, 0.00),
+                           bw_scale=bs.get("c",   1.0), freq_slope_db_per_100mhz=fs.get("c",   0.0)),
+        "az1": AntennaPort("az1", +splay_deg + se.get("az1", 0.0), 0.0, go.get("az1", 0.0), (0.00, +0.075, 0.00),
+                           bw_scale=bs.get("az1", 1.0), freq_slope_db_per_100mhz=fs.get("az1", 0.0)),
+    }
+    order = _parse_port_order(port_order)
+    ports = [ports_by_name[nm] for nm in order]
     return AntennaArray(
         ports, pattern=pattern, head_shadow=head_shadow,
         rear_ripple_db=rear_ripple_db, rear_c_shadow_db=rear_c_shadow_db, rear_seed=rear_seed,
+    )
+
+
+def field_helmet_20261206_array(freq_band: str = "r1_5658",
+                                pattern: MaplePatch2D | None = None,
+                                splay_deg: float = 30.0,
+                                el_tilt_deg: float = 25.0,
+                                port_order: str | tuple[str, ...] | list[str] = "U,R,L,C",
+                                gain_offsets: dict[str, float] | None = None,
+                                bw_scales: dict[str, float] | None = None,
+                                **kwargs) -> AntennaArray:
+    """Active 6 Dec 2026 4-antenna helmet build (HMC7992 `U,R,L,C` order + field-fitted port gains/beamwidths).
+
+    Measured from 2026-12-06 GPS outdoor flights (Pack 1 LOG00019 + Pack 2 LOG00020 at R1 5658 MHz):
+      - Port order: `U,R,L,C` (`el, az0, az1, c`)
+      - Relative port gain offsets vs C: `R=+0.10`, `C=0.00`, `L=+2.08`, `U=+3.48` dB
+      - Beamwidth scales at `freq_band="r1_5658"`: `R=0.88`, `C=0.92`, `L=0.92`, `U=1.00`
+        (use `freq_band="nominal"` for unity 5.8 GHz band-center beamwidth scales).
+    """
+    pat = pattern if pattern is not None else MaplePatch2D.from_measured()
+    go = {"az0": +0.10, "c": 0.0, "az1": +2.08, "el": +3.48} if gain_offsets is None else dict(gain_offsets)
+    if bw_scales is not None:
+        bs = dict(bw_scales)
+    elif freq_band == "r1_5658":
+        bs = {"az0": 0.88, "c": 0.92, "az1": 0.92, "el": 1.00}
+    elif freq_band in ("nominal", "5800", "band_center"):
+        bs = {"az0": 1.0, "c": 1.0, "az1": 1.0, "el": 1.0}
+    else:
+        raise ValueError(f"Unknown freq_band: {freq_band!r} (expected 'r1_5658' or 'nominal')")
+    return inverted_t_array(
+        splay_deg=splay_deg,
+        el_tilt_deg=el_tilt_deg,
+        pattern=pat,
+        gain_offsets=go,
+        bw_scales=bs,
+        port_order=port_order,
+        **kwargs,
     )
 
 
